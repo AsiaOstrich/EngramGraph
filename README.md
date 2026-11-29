@@ -352,7 +352,9 @@ low. Since 0.17 `explore` asks Claude Code to load it from the first turn instea
 on demand (`_meta` `anthropic/alwaysLoad`): with it deferred, 0 of 8 runs on one
 project called it; with it loaded, 8 of 8 did. That is one project, two
 questions, one model and one Claude Code version, and it shows the assistant uses
-`explore` when it can see it, not that its answers are better. The cost is that its
+`explore` when it can see it, not that its answers are better. On a second project (gin,
+two simpler questions) it was called 0 times loaded or deferred: when the assistant can
+answer by reading files, loading `explore` does not make it use it. The cost is that its
 definition (about 3,200 characters) is in every conversation, and a run cost 0.10
 USD (about 16%) and 0.02 USD (about 5%) more than with it deferred. Set
 `ENGRAM_MCP_ALWAYS_LOAD=none` to turn it off (evidence, limits and what turning
