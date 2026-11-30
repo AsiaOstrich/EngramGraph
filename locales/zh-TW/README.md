@@ -145,6 +145,21 @@ gyp verb find VS - found VC++ toolset: v143
 所以永遠不會讓發布失敗，也不掛在 `release: published` 觸發條件上，確保真正的發布不會被它卡住。若你特別
 需要確認 Intel Mac 支援狀況，可手動觸發該 job 查看結果——但發布流程本身不依賴它。
 
+#### macOS：啟用 Dart 文法
+
+Dart 編譯若在**連結**步驟失敗、訊息是
+`ld: tapi error: malformed file … libSystem.B.tbd: unknown architecture arm64e…`，
+文法本身沒問題，是工具鏈新舊混用：`xcode-select` 指向較舊的 Xcode，它的 `ld` 讀不懂
+Command Line Tools 裝的新版 SDK。用 Command Line Tools 的工具鏈跑一次安裝即可：
+
+```bash
+DEVELOPER_DIR=/Library/Developer/CommandLineTools npm install -g engramgraph
+```
+
+這只影響這一條指令，不改系統設定。要永久生效可執行
+`sudo xcode-select -s /Library/Developer/CommandLineTools`（或更新 Xcode 讓 `ld` 跟上 SDK）。
+2026-11-30 於 macOS 27.2（Apple Silicon）實測：不加前綴連結失敗；加了 Dart 文法能編譯並載入。
+
 ### 疑難排解：容易誤導人的原生二進位檔錯誤
 
 Linux 上的原生二進位檔載入失敗，會透過 Node 的 `dlopen` 呈現，其錯誤文字不見得能反映真正的原因：

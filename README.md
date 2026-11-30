@@ -210,6 +210,23 @@ release is never left waiting on it. If you specifically need Intel Mac support
 confirmed, trigger that job manually and check its result — but the release process
 itself doesn't depend on it.
 
+#### macOS: enabling the Dart grammar
+
+If the Dart build fails at the **link** step with
+`ld: tapi error: malformed file … libSystem.B.tbd: unknown architecture arm64e…`, the
+grammar is fine — your toolchain is mixed. `xcode-select` points at an older Xcode whose
+`ld` cannot read the newer SDK that Command Line Tools installed. Run the install once
+with the Command Line Tools toolchain:
+
+```bash
+DEVELOPER_DIR=/Library/Developer/CommandLineTools npm install -g engramgraph
+```
+
+This changes nothing system-wide; it applies to that one command. To make it permanent,
+`sudo xcode-select -s /Library/Developer/CommandLineTools` (or update Xcode so its `ld`
+matches the SDK). Checked on 2026-11-30 on macOS 27.2 (Apple Silicon): without the prefix
+the link fails; with it the Dart grammar builds and loads.
+
 ### Troubleshooting: misleading native-binary errors
 
 Native binary loading failures on Linux surface through Node's `dlopen`, whose error
