@@ -477,15 +477,16 @@ egr diff-impact origin/main
 #      direct callers: (none in the graph)
 #
 #  no test caller: scale, helper
+#  …（节选：实际输出还会列出不是源代码的文件，结尾另有两行说明「签名」的定义与测试判断方式）
 egr diff-impact HEAD~3 --json      # 同样的内容，输出成数据
 ```
 
 - **什么算改到。** 对工作树（已暂存与未暂存的修改）跑 `git diff -U0 <git-ref>`，再加上未被忽略的未跟踪文件（新文件整份都是新的）。改动的某一行落在函数的 `start_line` 到 `end_line` 之间，该函数就算改到；嵌套在另一个函数里的函数会与外层一并列出。**不属于任何函数**的改动行（顶层代码、import）列在“changed lines in no function”（`outsideFunctions`），在那里删掉的行也一样。
 - **签名还是函数体。** `signature`：有改动行盖到定义的**第一行**（`signatureChanged`；新函数标 `added`）。`body`：只有后面的行被改。只看第一行：多行参数列表的第二行被改算 `body`；写在同一行的函数，签名与函数体都在那一行，所以任何改动都算 `signature`。
 - **直接调用者**是图里对它有调用边的函数，附上每个调用者的文件、行号与该边的置信度。“这个文件定义了这个函数”那条边不是调用，不计入；函数调用自己也不列。测试判断**只看直接调用者**：测试若是经由另一个函数才走到它，这里就不算有测试调用者。
-- **哪些调用者是测试，是从文件路径猜的**（`test/`、`tests/`、`__tests__/`、`*_test.*`、`*.test.*`、`*.spec.*`、`test_*.py`，另加 `examples/` 与 `benches/`，那里的调用者同样会执行到该函数），因为图里没有测试标记；输出会明说这一点。写在匿名回调里的调用（`it("...", () => add(1, 2))`）在图里没有调用者节点，这类测试看不到；具名测试函数看得到。测试文件里的函数不列入“no test caller”（`--json` 的 `untestedFunctions` 放的是它们的 id）。
+- **哪些调用者是测试，是从文件路径猜的**（例如 `test/`、`tests/`、`__tests__/`、`*_test.*`、`*.test.*`、`*.spec.*`、`test_*.py`，另加 `examples/` 与 `benches/`，那里的调用者同样会执行到该函数），因为图里没有测试标记；输出会明说这一点。写在匿名回调里的调用（`it("...", () => add(1, 2))`）在图里没有调用者节点，这类测试看不到；具名测试函数看得到。测试文件里的函数不列入“no test caller”（`--json` 的 `untestedFunctions` 放的是它们的 id）。
 - **图必须和文件对得上。** 图里的行号是文件**建立索引当下**的行号。建立索引之后又被改过的源代码文件（与“index is behind”提示相同的文件时间规则）**不分析**：列在“NOT analysed”，并附上要跑的 `egr index <dir> --incremental`，答案标为 `incomplete`。同样列在那里的还有：没有任何索引运行包含的源代码文件、已删除的文件（当前的图已不含它的函数）、解析失败的文件，以及没有记录结束行的函数。不是源代码的改动文件（`README.md`）以 `ignoredFiles` 连同原因列出，不会悄悄略过。
-- **退出码。** 每个改动的源代码文件都分析得了时为 `0`，不论有没有发现。有文件分析不了时为 `1`，**完整报告印在 stdout**，stderr 每个文件一行 `egr: diff-impact: INCOMPLETE — <file> [<reason>]: <要跑的命令>`（`--json` 也一样，其 `status` 为 `"incomplete"`，`notAnalysed` 列出这些文件）。命令根本跑不起来时为 `1` 且没有报告：git 不认得的 ref、目录不在 git 工作树内、图被另一个进程锁住，或图是在 `Function.end_line` 出现之前写的（查询不会改图：跑一次 `egr index <dir>`，它会加上这个字段并为读到的文件填值，不需要 `--clean`）。
+- **退出码。** 每个改动的源代码文件都分析得了时为 `0`，不论有没有发现。有文件分析不了时为 `1`，**完整报告印在 stdout**，stderr 每个文件一行 `egr: diff-impact: INCOMPLETE — <file> [<reason>]: <要跑的命令>`（`<reason>` 为 `stale`、`not-in-graph`、`deleted`、`parse-failed`、`unknown-range` 之一）（`--json` 也一样，其 `status` 为 `"incomplete"`，`notAnalysed` 列出这些文件）。命令根本跑不起来时为 `1` 且没有报告：git 不认得的 ref、目录不在 git 工作树内、图被另一个进程锁住，或图是在 `Function.end_line` 出现之前写的（查询不会改图：跑一次 `egr index <dir>`，它会加上这个字段并为读到的文件填值，不需要 `--clean`）。
 - `--json` 带有 `ref`、`status`、`filesChanged`、`functions`（`id`、`name`、`file`、`startLine`、`endLine`、`change`、`signatureChanged`、`bodyChanged`、`added`、`isTest`、`callers` [`id`、`name`、`file`、`line`、`isTest`、`confidence`]、`hasTestCaller`）、`untestedFunctions`、`outsideFunctions`、`ignoredFiles`、`notAnalysed`、`testJudgment`，以及图的索引健康度在答案附近有话要说时的 `indexHealth`。
 - 这个命令不做的事（决定不做，不是漏掉）：建议审查者（git blame 统计）与改动文件名对得上的文档（那是 `egr refs check` 的工作）。
 
