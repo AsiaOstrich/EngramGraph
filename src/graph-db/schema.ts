@@ -25,7 +25,12 @@ export const NODE_TABLE_DDL: readonly string[] = [
   // Python redefinition or two Go methods named alike get the same `<file>#<Class>.<name>` id and are one row;
   // `start_line` keeps the last of them, as it always did, and this column is the only place the others survive.
   // NULL = one definition, or a row from before the column existed (it reads back as the single `start_line`).
-  `CREATE NODE TABLE Function(id STRING, name STRING, file STRING, start_line INT64, confidence DOUBLE, provider STRING, definition_lines STRING, PRIMARY KEY(id))`,
+  // `end_line` / `definition_end_lines` (DEC-152 L1, `egr diff-impact`): the last line of the definition, and — written only
+  // when `definition_lines` is — the last line of EACH same-id definition, in the same order as `definition_lines`. They are
+  // what lets a changed line be matched to the function that holds it. `end_line` belongs to the same definition as
+  // `start_line` (the last one written). NULL = a row from before the columns existed, or one a provider that does not
+  // know the extent (SCIP gap-fill) wrote; `diff-impact` says so for such a row instead of guessing a range.
+  `CREATE NODE TABLE Function(id STRING, name STRING, file STRING, start_line INT64, confidence DOUBLE, provider STRING, definition_lines STRING, end_line INT64, definition_end_lines STRING, PRIMARY KEY(id))`,
   `CREATE NODE TABLE Class(id STRING, name STRING, file STRING, provider STRING, PRIMARY KEY(id))`,
   `CREATE NODE TABLE Module(id STRING, path STRING, PRIMARY KEY(id))`,
   // `path` (XSPEC-481 R4): where the document that declared this node was read from — the absolute path `egr index

@@ -519,14 +519,20 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
   // definition writes NULL, which also clears a list left by an earlier index of the file when an overload is
   // removed.
   const linesById = new Map<string, number[]>();
+  // The last line of each of those definitions, in the same order (DEC-152 L1: `end_line`, `definition_end_lines`).
+  const endLinesById = new Map<string, number[]>();
   for (const fn of functions) {
     const lines = linesById.get(fn.id) ?? [];
     lines.push(fn.startLine);
     linesById.set(fn.id, lines);
+    const ends = endLinesById.get(fn.id) ?? [];
+    ends.push(fn.endLine);
+    endLinesById.set(fn.id, ends);
   }
 
   for (const fn of functions) {
     const lines = linesById.get(fn.id) ?? [];
+    const endLines = endLinesById.get(fn.id) ?? [];
     nodes.push({
       label: "Function",
       id: fn.id,
@@ -537,6 +543,8 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
         confidence: 1,
         provider: PROVIDER,
         definition_lines: lines.length > 1 ? JSON.stringify(lines) : null,
+        end_line: fn.endLine,
+        definition_end_lines: endLines.length > 1 ? JSON.stringify(endLines) : null,
       },
     });
     defines.push({

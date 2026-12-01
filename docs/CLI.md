@@ -702,6 +702,39 @@ egr cochange --json -- -odd-name.py      # a file name that starts with "-": opt
 - **無法判定 (cannot determine) is exit 1, never an empty list.** The directory is not inside a git work tree; no commit reachable from `HEAD` touches the file (never committed, or a path that does not exist); the path is a directory or outside the repository; `git` is missing, fails, or does not finish within 60 s (it is killed); or every commit that touched the file was skipped (as too big, or as the shallow boundary). The message goes to stderr as `egr: cochange: 無法判定 (cannot determine) — <reason>`; with `--json`, stdout also carries `{ "status": "undetermined", "file", "reason" }`. `(none)` with exit `0` means the file has usable history and nothing else ever changed with it.
 - Measured, not promised: on 40 later commits of one repository, adding the two files this ranks first to the call graph's answer raised the F1 from 0.20 to 0.23 (experiment 3, facts F27; one repository, not yet a result of XSPEC-514 R4). It is a signal to read next to the call graph, not a replacement for it.
 
+### `diff-impact <git-ref> [--json]`
+
+The functions your working tree changed since `<git-ref>`, read from the **indexed graph** (DEC-152 L1; the idea of answering "who is hurt by this PR" in one call is borrowed from CodeGraph's `pr_context`). Reviewers and agents used to ask `callers` one symbol at a time; this asks git which lines differ, finds the functions those lines are in, and answers for each: did the change reach the **signature line** or only the **body**, who calls it **directly**, and does any **test** call it. Read-only: it runs `git diff` and plain graph queries and writes neither.
+
+```bash
+egr index . --incremental          # bring the graph up to the files you edited
+egr diff-impact origin/main
+#  diff-impact vs origin/main (working tree): 3 changed function(s) in 1 file(s); 2 file(s) differ in all
+#
+#  src/calc.ts
+#    add (src/calc.ts:1-3)  signature line changed (and the body)
+#      direct callers (1):
+#        testAdd (test/calc.test.ts:2) [test]
+#    scale (src/calc.ts:5-8)  body only
+#      direct callers (1):
+#        compute (src/app.ts:2)
+#    helper (src/calc.ts:10-12)  body only
+#      direct callers: (none in the graph)
+#
+#  no test caller: scale, helper
+#  … (abridged: the real output also lists the files that are not source code, and ends with two lines explaining "signature" and the test judgment)
+egr diff-impact HEAD~3 --json      # the same, as data
+```
+
+- **What counts as changed.** `git diff -U0 <git-ref>` against the working tree (staged and unstaged edits), plus untracked files that are not ignored (a new file is entirely new). A function is changed when a changed line falls inside its `start_line` to `end_line`; a function nested in another is reported with it. Changed lines that sit in **no** function (top-level code, imports) are listed under "changed lines in no function" (`outsideFunctions`), including lines deleted there.
+- **Signature or body.** `signature`: a changed line covers the **first line** of the definition (`signatureChanged`; a new function is marked `added`). `body`: only later lines changed. This is the first line only: a change to the second line of a multi-line parameter list is a `body` change, and a function written on one line has its signature and body on that line, so any change to it is `signature`.
+- **Direct callers** are the functions with a call edge to it, from the graph, with the file and line of each caller and the confidence of the edge. The edge that says "this file defines this function" is not a call and is not counted; a function's call to itself is left out. The test is **direct callers only**: a function a test reaches through another function has no test caller here.
+- **Which callers are tests is a guess from the file path** (for example `test/`, `tests/`, `__tests__/`, `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py`, plus `examples/` and `benches/`, where a caller exercises the function too), because the graph has no test marker. The output says so. A call made inside an anonymous callback (`it("...", () => add(1, 2))`) has no caller node in the graph, so such a test is not seen; a named test function is. A function in a test file is not listed under "no test caller" (`untestedFunctions` in `--json` holds the ids).
+- **The graph has to match the files.** The graph holds the line numbers of the files **as they were indexed**. A source file edited after the index (the same file-time rule as the "index is behind" note) is **not analysed**: it is listed under "NOT analysed" with `egr index <dir> --incremental` as the command to run, and the answer is `incomplete`. Also listed there: a source file no index run holds, a deleted file (its functions are no longer in a current graph), a file that failed to parse, and a function with no recorded end line. Changed files that are not source code (`README.md`) are named under `ignoredFiles` with the reason, not skipped silently.
+- **Exit status.** `0` when every changed source file was analysed, with or without findings. `1` with the **full report on stdout** and one `egr: diff-impact: INCOMPLETE — <file> [<reason>]: <what to run>` (`<reason>` is one of `stale`, `not-in-graph`, `deleted`, `parse-failed`, `unknown-range`) line per file on stderr when some file could not be analysed (also under `--json`, whose `status` is `"incomplete"` and `notAnalysed` lists them). `1` with no report when the command could not run: a ref git does not know, a directory that is not a git work tree, a graph that another process holds locked, or a graph written before `Function.end_line` existed (a query does not change the graph: run `egr index <dir>` once, which adds the column and fills it for the files it reads; `--clean` is not needed).
+- `--json` carries `ref`, `status`, `filesChanged`, `functions` (`id`, `name`, `file`, `startLine`, `endLine`, `change`, `signatureChanged`, `bodyChanged`, `added`, `isTest`, `callers` [`id`, `name`, `file`, `line`, `isTest`, `confidence`], `hasTestCaller`), `untestedFunctions`, `outsideFunctions`, `ignoredFiles`, `notAnalysed`, `testJudgment` and, when the graph's index health has something to say near the answer, `indexHealth`.
+- Not covered by this command (decided, not forgotten): a suggested reviewer (git blame statistics) and the documents a changed file name matches (that is `egr refs check`).
+
 ### `lint <dir> [--exclude <glob>]... [--json]`
 
 Two ways the replacement relations of the spec/decision documents under `<dir>` disagree with themselves (DEC-140). It reads the same Markdown documents `egr index <dir> --docs` reads (same walk, same `--exclude` globs, same id rules) with the same parser, in memory: **no model, no network, the graph is not opened or written** (it works with no `.engram/graph.db` and while another process holds it), and **findings do not block** (it exits 0 when every document could be judged).
@@ -833,4 +866,4 @@ an input the graph does not contain — a symbol (`callers`, `callees`), a spec 
 (`impact`, `implementers`), a node id (`feedback`, `related`) or a module path
 (`implemented-by`). Through 0.12.0 several of these printed a message and exited
 `0`; scripts that relied on that must now handle exit `1`. `(none)` with exit `0`
-always means "it is in the graph and has no results". `cochange` reads git, not the graph: it exits `1` with `無法判定 (cannot determine)` when the directory is not a git work tree, no commit touches the file, or every commit that did was skipped; its `(none)` means the file has usable history and nothing else ever changed with it. `lint` reads documents, not the graph: it exits `0` when every document was judged, with or without findings (it reports, it does not block), and `1` with the full report when a document has no status or no spec/decision document was found (無法判定), findings or not; `1` without a report means it could not run.
+always means "it is in the graph and has no results". `cochange` reads git, not the graph: it exits `1` with `無法判定 (cannot determine)` when the directory is not a git work tree, no commit touches the file, or every commit that did was skipped; its `(none)` means the file has usable history and nothing else ever changed with it. `diff-impact` reads the graph and git: it exits `1` with the full report when some changed source file could not be analysed (edited after the index, not in the graph, deleted, failed to parse), and `1` without a report for a ref git does not know, a directory that is not a git work tree, a locked graph, or a graph written before `Function.end_line` existed. `lint` reads documents, not the graph: it exits `0` when every document was judged, with or without findings (it reports, it does not block), and `1` with the full report when a document has no status or no spec/decision document was found (無法判定), findings or not; `1` without a report means it could not run.

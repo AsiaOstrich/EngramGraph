@@ -46,7 +46,7 @@ Persist a provider-agnostic `{ nodes, edges }` fragment.
 ### Schema (DDL)
 
 ```
-NODE Function(id, name, file, start_line, confidence, provider, definition_lines)   PK id
+NODE Function(id, name, file, start_line, confidence, provider, definition_lines, end_line, definition_end_lines)   PK id
 NODE Class(id, name, file, provider)                              PK id
 NODE Module(id, path)                                             PK id
 NODE Spec(id, title, status, confidence, origin, path)            PK id
