@@ -46,4 +46,9 @@ export const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // writer); its ranking is computed in process. Executed against a read-only connection in
   // `test/read-only-command-list.test.ts`.
   "explore",
+  // DEC-152 L1: `diff-impact` runs `git diff` / `git ls-files` and plain MATCH queries (the functions of the changed files,
+  // the CALLS edges into them). It never writes the graph; an older graph that lacks `end_line` is refused with the command
+  // that rebuilds it, not migrated by a query. Executed against a read-only connection in
+  // `test/read-only-command-list.test.ts`.
+  "diff-impact",
 ]);

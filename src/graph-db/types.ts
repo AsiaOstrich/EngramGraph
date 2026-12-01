@@ -23,6 +23,13 @@ export interface FunctionNode {
    * is the last of them). `null` = one definition, or a row written before this column existed.
    */
   definition_lines?: string | null;
+  /**
+   * The last line (1-based, inclusive) of the definition `start_line` belongs to. `null` / absent = a row written before
+   * the column existed, or by a provider that does not know the extent (DEC-152 L1).
+   */
+  end_line?: number | null;
+  /** JSON array of the last lines of every same-id definition, in the order of `definition_lines`; written iff that is. */
+  definition_end_lines?: string | null;
   /** SAGE confidence score in [0, 1]; defaults to 1.0 on creation. */
   confidence: number;
   /**

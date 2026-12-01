@@ -122,7 +122,7 @@ describe("parseDeclaredColumns", () => {
     const byTable = Object.fromEntries(
       [...NODE_TABLE_DDL, ...REL_TABLE_DDL].map(parseDeclaredColumns).map((d) => [d.table, d.columns.map((c) => c.name)]),
     );
-    expect(byTable.Function).toEqual(["id", "name", "file", "start_line", "confidence", "provider", "definition_lines"]);
+    expect(byTable.Function).toEqual(["id", "name", "file", "start_line", "confidence", "provider", "definition_lines", "end_line", "definition_end_lines"]);
     expect(byTable.Class).toEqual(["id", "name", "file", "provider"]);
     expect(byTable.CALLS).toEqual(["call_count", "confidence", "provider"]);
   });
@@ -270,11 +270,14 @@ describe("migrateSchemaColumns — end-to-end against a simulated pre-migration 
         { table: "Function", column: "provider", type: "STRING" },
         // issue #23: the column that records every start line of a same-id definition
         { table: "Function", column: "definition_lines", type: "STRING" },
+        // DEC-152 L1: where a definition ends, so a changed line can be matched to the function that holds it
+        { table: "Function", column: "end_line", type: "INT64" },
+        { table: "Function", column: "definition_end_lines", type: "STRING" },
         { table: "CALLS", column: "confidence", type: "DOUBLE" },
         { table: "CALLS", column: "provider", type: "STRING" },
       ]),
     );
-    expect(pending).toHaveLength(4);
+    expect(pending).toHaveLength(6);
   });
 
   it("reports zero pending migrations against a freshly-created current-schema DB", async () => {

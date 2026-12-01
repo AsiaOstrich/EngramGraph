@@ -14,7 +14,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
-import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
+import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
@@ -30,6 +30,7 @@ import { isLockContention } from "../graph-db/lease.js";
 import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS, DEFAULT_COCHANGE_MAX_FILES, DEFAULT_COCHANGE_LIMIT } from "../cochange/index.js";
 import { checkpointOrWarn } from "../graph-db/checkpoint.js";
 import { startWatch, parseDebounceMs } from "./watch.js";
+import { formatDiffImpact } from "./diff-impact.js";
 import { ignoreClosedOutput } from "./closed-output.js";
 import type { GraphConnection } from "../graph-db/connection.js";
 
@@ -147,6 +148,27 @@ Commands:
                                   test code like any other. "NO MATCH" means no
                                   symbol or path carried the words, not that
                                   the code does not exist. Read-only.
+  diff-impact <git-ref>           The functions the working tree changed since
+                                  <git-ref> (a branch, tag or commit), read from
+                                  the indexed graph: for each, whether the
+                                  change reached its signature line (the first
+                                  line of the definition) or only the body, its
+                                  direct callers, and which changed functions
+                                  have no test among their callers. Changed
+                                  lines in no function, and changed files that
+                                  are not source code, are listed too. Not
+                                  analysed, and named with what to run (exit 1,
+                                  report in full): a source file edited after
+                                  the index (run "egr index <dir>
+                                  --incremental" first), one the graph does not
+                                  hold, a deleted one, one that failed to parse,
+                                  a function with no recorded end line. A
+                                  graph written before end_line existed is
+                                  refused: "egr index <dir>" once adds it. A ref git
+                                  does not know is an error (exit 1). The test
+                                  judgment is a guess from the file path (the
+                                  graph has no test marker) and only direct
+                                  callers count; the output says so. Read-only.
   refs check <path...>            Check file-path/symbol references (in
                                   backticks) inside Markdown files or
                                   directories against the graph + git —
@@ -1018,6 +1040,18 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
         : (r: Parameters<typeof formatExplore>[0]) => formatExplore(r).length + 1;
       const r = await explore(conn, { topic, path: values.path, limit, maxChars, includeTests: values["include-tests"] === true, includeTestsFlag: "`--include-tests`", manifestPath: manifestPathForDb(resolveDbPath(loc)), measure });
       out(r, values.json, (d) => formatExplore(d as typeof r));
+      break;
+    }
+    case "diff-impact": {
+      if (!a1) throw new Error("diff-impact requires a <git-ref> (a branch, tag or commit to compare the working tree with, for example: egr diff-impact origin/main)");
+      const r = await cmdDiffImpact(conn, a1, manifestPathForDb(resolveDbPath(loc)));
+      out(r, values.json, (d) => formatDiffImpact(d as typeof r));
+      // An answer that could not cover every changed file is not a pass: the report is printed in full above, stderr says
+      // which files and what to run (also under --json, whose stdout is the JSON alone), and the exit status is 1.
+      if (r.status === "incomplete") {
+        exitCode = 1;
+        for (const n of r.notAnalysed) process.stderr.write(`egr: diff-impact: INCOMPLETE — ${n.file} [${n.reason}]: ${n.detail} (exit 1)\n`);
+      }
       break;
     }
     case "refs": {

@@ -457,6 +457,38 @@ egr cochange --json -- -odd-name.py      # 文件名以 "-" 开头：选项在�
 - **无法判定（cannot determine）是退出码 1，不是空列表。** 情况包括：目录不在 git 工作树内；`HEAD` 可达的提交里没有任何一个碰过该文件（从未提交，或路径不存在）；路径是目录或在仓库之外；`git` 不存在、失败，或 60 秒内没有结束（会被终止）；或碰过该文件的每个提交都被跳过（因过大，或是浅克隆边界）。消息写到 stderr：`egr: cochange: 无法判定 (cannot determine) — <原因>`；加 `--json` 时 stdout 也会有 `{ "status": "undetermined", "file", "reason" }`。退出码 `0` 的 `(none)` 表示：该文件有可用的历史，而且从来没有别的文件跟它一起改过。
 - 量过，不是承诺：在同一个仓库之后的 40 个提交上，把这个排名前两名的文件加进调用图的答案，F1 从 0.20 升到 0.23（实验 3，facts F27；只有一个仓库，还不是 XSPEC-514 R4 的结果）。它是与调用图并读的信号，不是取代调用图。
 
+### `diff-impact <git-ref> [--json]`
+
+工作树相对于 `<git-ref>` 改到了哪些函数，从**已建立的索引图**读出来（DEC-152 L1；“一次回答这个 PR 弄坏谁”的做法借自 CodeGraph 的 `pr_context`）。审查者与代理过去得一个符号一个符号地问 `callers`；这个命令改成先问 git 哪几行不同，找出这些行所在的函数，再对每个函数回答：改动碰到的是**签名那一行**还是只有**函数体**、谁**直接调用**它、有没有**测试**调用它。只读：只跑 `git diff` 与单纯的图查询，两边都不写。
+
+```bash
+egr index . --incremental          # 先让图跟上你改过的文件
+egr diff-impact origin/main
+#  diff-impact vs origin/main (working tree): 3 changed function(s) in 1 file(s); 2 file(s) differ in all
+#
+#  src/calc.ts
+#    add (src/calc.ts:1-3)  signature line changed (and the body)
+#      direct callers (1):
+#        testAdd (test/calc.test.ts:2) [test]
+#    scale (src/calc.ts:5-8)  body only
+#      direct callers (1):
+#        compute (src/app.ts:2)
+#    helper (src/calc.ts:10-12)  body only
+#      direct callers: (none in the graph)
+#
+#  no test caller: scale, helper
+egr diff-impact HEAD~3 --json      # 同样的内容，输出成数据
+```
+
+- **什么算改到。** 对工作树（已暂存与未暂存的修改）跑 `git diff -U0 <git-ref>`，再加上未被忽略的未跟踪文件（新文件整份都是新的）。改动的某一行落在函数的 `start_line` 到 `end_line` 之间，该函数就算改到；嵌套在另一个函数里的函数会与外层一并列出。**不属于任何函数**的改动行（顶层代码、import）列在“changed lines in no function”（`outsideFunctions`），在那里删掉的行也一样。
+- **签名还是函数体。** `signature`：有改动行盖到定义的**第一行**（`signatureChanged`；新函数标 `added`）。`body`：只有后面的行被改。只看第一行：多行参数列表的第二行被改算 `body`；写在同一行的函数，签名与函数体都在那一行，所以任何改动都算 `signature`。
+- **直接调用者**是图里对它有调用边的函数，附上每个调用者的文件、行号与该边的置信度。“这个文件定义了这个函数”那条边不是调用，不计入；函数调用自己也不列。测试判断**只看直接调用者**：测试若是经由另一个函数才走到它，这里就不算有测试调用者。
+- **哪些调用者是测试，是从文件路径猜的**（`test/`、`tests/`、`__tests__/`、`*_test.*`、`*.test.*`、`*.spec.*`、`test_*.py`，另加 `examples/` 与 `benches/`，那里的调用者同样会执行到该函数），因为图里没有测试标记；输出会明说这一点。写在匿名回调里的调用（`it("...", () => add(1, 2))`）在图里没有调用者节点，这类测试看不到；具名测试函数看得到。测试文件里的函数不列入“no test caller”（`--json` 的 `untestedFunctions` 放的是它们的 id）。
+- **图必须和文件对得上。** 图里的行号是文件**建立索引当下**的行号。建立索引之后又被改过的源代码文件（与“index is behind”提示相同的文件时间规则）**不分析**：列在“NOT analysed”，并附上要跑的 `egr index <dir> --incremental`，答案标为 `incomplete`。同样列在那里的还有：没有任何索引运行包含的源代码文件、已删除的文件（当前的图已不含它的函数）、解析失败的文件，以及没有记录结束行的函数。不是源代码的改动文件（`README.md`）以 `ignoredFiles` 连同原因列出，不会悄悄略过。
+- **退出码。** 每个改动的源代码文件都分析得了时为 `0`，不论有没有发现。有文件分析不了时为 `1`，**完整报告印在 stdout**，stderr 每个文件一行 `egr: diff-impact: INCOMPLETE — <file> [<reason>]: <要跑的命令>`（`--json` 也一样，其 `status` 为 `"incomplete"`，`notAnalysed` 列出这些文件）。命令根本跑不起来时为 `1` 且没有报告：git 不认得的 ref、目录不在 git 工作树内、图被另一个进程锁住，或图是在 `Function.end_line` 出现之前写的（查询不会改图：跑一次 `egr index <dir>`，它会加上这个字段并为读到的文件填值，不需要 `--clean`）。
+- `--json` 带有 `ref`、`status`、`filesChanged`、`functions`（`id`、`name`、`file`、`startLine`、`endLine`、`change`、`signatureChanged`、`bodyChanged`、`added`、`isTest`、`callers` [`id`、`name`、`file`、`line`、`isTest`、`confidence`]、`hasTestCaller`）、`untestedFunctions`、`outsideFunctions`、`ignoredFiles`、`notAnalysed`、`testJudgment`，以及图的索引健康度在答案附近有话要说时的 `indexHealth`。
+- 这个命令不做的事（决定不做，不是漏掉）：建议审查者（git blame 统计）与改动文件名对得上的文档（那是 `egr refs check` 的工作）。
+
 ### `lint <dir> [--exclude <glob>]... [--json]`
 
 检查 `<dir>` 下规格／决策文档的“取代关系”有没有自相矛盾（DEC-140）。它用与 `egr index <dir> --docs` 相同的遍历、相同的 `--exclude` 规则、相同的 id 规则和同一个解析器读同一批 Markdown，全程在内存中：**不用模型、不联网、不打开也不写入图**（没有 `.engram/graph.db` 也能跑，别的进程握着图时也能跑），而且**发现本身不拦**（每份文档都判得出时退出码 0）。
@@ -563,4 +595,4 @@ egr callers paymentGateway --depth 3 --json > callers.json
 成功为 `0`；错误为 `1`（消息以 `egr: <message>` 写到 stderr）。错误包括：图被另一个进程锁住，以及
 图里没有的输入——符号（`callers`、`callees`）、spec id（`impact`、`implementers`）、节点 id
 （`feedback`、`related`）或模块路径（`implemented-by`）。到 0.12.0 为止，其中好几个会打印一行消息然后以 `0`
-退出；依赖那个行为的脚本现在必须处理退出码 `1`。退出码 `0` 的 `(none)` 永远表示“它在图里，只是没有结果”。`cochange` 读的是 git 不是图：目录不在 git 工作树内、没有任何提交碰过该文件、或碰过它的提交全被跳过时，以退出码 `1` 与“无法判定 (cannot determine)”结束；它的 `(none)` 表示该文件有可用的历史，而且从来没有别的文件跟它一起改过。`lint` 读的是文档不是图：每份文档都判得出时退出码 `0`，不论有没有发现（只报告、不拦）；有文档没有状态、或找不到任何规格／决策文档（无法判定）时退出码 `1` 并打印完整报告，不论有没有发现；`1` 且没有报告代表它跑不起来。
+退出；依赖那个行为的脚本现在必须处理退出码 `1`。退出码 `0` 的 `(none)` 永远表示“它在图里，只是没有结果”。`cochange` 读的是 git 不是图：目录不在 git 工作树内、没有任何提交碰过该文件、或碰过它的提交全被跳过时，以退出码 `1` 与“无法判定 (cannot determine)”结束；它的 `(none)` 表示该文件有可用的历史，而且从来没有别的文件跟它一起改过。`diff-impact` 读的是图与 git：有改动的源代码文件分析不了（建立索引后又被改过、不在图里、已删除、解析失败）时退出码 `1` 并印出完整报告；git 不认得的 ref、目录不在 git 工作树内、图被锁住、或图是在 `Function.end_line` 出现之前写的，则退出码 `1` 且没有报告。`lint` 读的是文档不是图：每份文档都判得出时退出码 `0`，不论有没有发现（只报告、不拦）；有文档没有状态、或找不到任何规格／决策文档（无法判定）时退出码 `1` 并打印完整报告，不论有没有发现；`1` 且没有报告代表它跑不起来。

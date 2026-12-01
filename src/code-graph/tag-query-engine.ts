@@ -299,11 +299,24 @@ function isPlainAssignmentTarget(node: Parser.SyntaxNode): boolean {
   return false;
 }
 
+/**
+ * The last line (1-based, inclusive) a node covers. A node that ends at column 0 of a row (a Python block, a Ruby
+ * `end`-less body, anything whose last token is a newline) ends on the row BEFORE it: `endPosition` is exclusive, and
+ * counting that row would make a function swallow the first line of whatever follows it.
+ */
+export function lastLineOf(node: Parser.SyntaxNode): number {
+  const end = node.endPosition;
+  const row = end.column === 0 && end.row > node.startPosition.row ? end.row - 1 : end.row;
+  return row + 1;
+}
+
 /** A function definition after scope-qualification. */
 export interface QualifiedFunction {
   id: string;
   name: string;
   startLine: number;
+  /** Last line (1-based, inclusive) of the definition — see {@link lastLineOf}. */
+  endLine: number;
   node: Parser.SyntaxNode;
   /**
    * True when some ENCLOSING definition is itself a function (a `function` in a `function`, a
@@ -373,6 +386,7 @@ export function qualifyFunctions(
       id: `${filePath}#${qualified}`,
       name: def.name,
       startLine: def.node.startPosition.row + 1,
+      endLine: lastLineOf(def.node),
       node: def.node,
       nested: ancestors.some((a) => a.kind === "function"),
     });

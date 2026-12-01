@@ -457,6 +457,38 @@ egr cochange --json -- -odd-name.py      # 檔名以 "-" 開頭：選項在前�
 - **無法判定（cannot determine）是結束碼 1，不是空清單。** 情況包括：目錄不在 git 工作樹內；`HEAD` 可達的提交沒有任何一個碰過該檔（從未提交，或路徑不存在）；路徑是目錄或在 repo 之外；`git` 不存在、失敗，或 60 秒內沒結束（會被終止）；或碰過該檔的每個提交都被略過（因過大，或是淺層邊界）。訊息寫到 stderr：`egr: cochange: 無法判定 (cannot determine) — <原因>`；加 `--json` 時 stdout 也會有 `{ "status": "undetermined", "file", "reason" }`。結束碼 `0` 的 `(none)` 代表：該檔有可用的歷史，而且從來沒有別的檔案跟它一起改過。
 - 量過，不是承諾：在同一個 repo 之後的 40 個提交上，把這個排名前兩名的檔案加進呼叫圖的答案，F1 從 0.20 升到 0.23（實驗 3，facts F27；只有一個 repo，還不是 XSPEC-514 R4 的結果）。它是與呼叫圖並讀的訊號，不是取代呼叫圖。
 
+### `diff-impact <git-ref> [--json]`
+
+工作樹相對於 `<git-ref>` 改到哪些函式，從**已建立的索引圖**讀出來（DEC-152 L1；「一次回答這個 PR 弄壞誰」的做法借自 CodeGraph 的 `pr_context`）。審查者與代理過去得一個符號一個符號問 `callers`；這個指令改成先問 git 哪幾行不同，找出這些行所在的函式，再對每個函式回答：改動碰到的是**簽名那一行**還是只有**本體**、誰**直接呼叫**它、有沒有**測試**呼叫它。唯讀：只跑 `git diff` 與單純的圖查詢，兩邊都不寫。
+
+```bash
+egr index . --incremental          # 先讓圖跟上你改過的檔案
+egr diff-impact origin/main
+#  diff-impact vs origin/main (working tree): 3 changed function(s) in 1 file(s); 2 file(s) differ in all
+#
+#  src/calc.ts
+#    add (src/calc.ts:1-3)  signature line changed (and the body)
+#      direct callers (1):
+#        testAdd (test/calc.test.ts:2) [test]
+#    scale (src/calc.ts:5-8)  body only
+#      direct callers (1):
+#        compute (src/app.ts:2)
+#    helper (src/calc.ts:10-12)  body only
+#      direct callers: (none in the graph)
+#
+#  no test caller: scale, helper
+egr diff-impact HEAD~3 --json      # 同樣的內容，輸出成資料
+```
+
+- **什麼算改到。** 對工作樹（已暫存與未暫存的修改）跑 `git diff -U0 <git-ref>`，再加上未被忽略的未追蹤檔案（新檔案整份都是新的）。改動的某一行落在函式的 `start_line` 到 `end_line` 之間，該函式就算改到；巢狀在另一個函式裡的函式會與外層一併列出。**不屬於任何函式**的改動行（頂層程式碼、import）列在「changed lines in no function」（`outsideFunctions`），在那裡刪掉的行也一樣。
+- **簽名或本體。** `signature`：有改動行蓋到定義的**第一行**（`signatureChanged`；新函式標 `added`）。`body`：只有後面的行被改。只看第一行：多行參數列的第二行被改算 `body`；寫在同一行的函式，簽名與本體都在那一行，所以任何改動都算 `signature`。
+- **直接呼叫者**是圖裡對它有呼叫邊的函式，附上每個呼叫者的檔案、行號與該邊的信心值。「這個檔案定義了這個函式」那條邊不是呼叫，不計入；函式呼叫自己也不列。測試判斷**只看直接呼叫者**：測試若是經由另一個函式才走到它，這裡就不算有測試呼叫者。
+- **哪些呼叫者是測試，是從檔案路徑猜的**（`test/`、`tests/`、`__tests__/`、`*_test.*`、`*.test.*`、`*.spec.*`、`test_*.py`，另加 `examples/` 與 `benches/`，那裡的呼叫者同樣會執行到該函式），因為圖裡沒有測試標記；輸出會明說這一點。寫在匿名回呼裡的呼叫（`it("...", () => add(1, 2))`）在圖裡沒有呼叫者節點，這類測試看不到；具名測試函式看得到。測試檔裡的函式不列入「no test caller」（`--json` 的 `untestedFunctions` 放的是它們的 id）。
+- **圖必須和檔案對得上。** 圖裡的行號是檔案**建索引當下**的行號。建索引之後又被改過的原始碼檔（與「index is behind」提示相同的檔案時間規則）**不分析**：列在「NOT analysed」，並附上要跑的 `egr index <dir> --incremental`，答案標為 `incomplete`。同樣列在那裡的還有：沒有任何索引執行包含的原始碼檔、已刪除的檔案（目前的圖已不含它的函式）、解析失敗的檔案，以及沒有記錄結束行的函式。不是原始碼的改動檔（`README.md`）以 `ignoredFiles` 連同原因列出，不會悄悄略過。
+- **結束碼。** 每個改動的原始碼檔都分析得了時為 `0`，不論有沒有發現。有檔案分析不了時為 `1`，**完整報告印在 stdout**，stderr 每個檔案一行 `egr: diff-impact: INCOMPLETE — <file> [<reason>]: <要跑的指令>`（`--json` 也一樣，其 `status` 為 `"incomplete"`，`notAnalysed` 列出這些檔案）。指令根本跑不起來時為 `1` 且沒有報告：git 不認得的 ref、目錄不在 git 工作樹內、圖被另一個行程鎖住，或圖是在 `Function.end_line` 出現之前寫的（查詢不會改圖：跑一次 `egr index <dir>`，它會加上這個欄位並替讀到的檔案填值，不需要 `--clean`）。
+- `--json` 帶有 `ref`、`status`、`filesChanged`、`functions`（`id`、`name`、`file`、`startLine`、`endLine`、`change`、`signatureChanged`、`bodyChanged`、`added`、`isTest`、`callers` [`id`、`name`、`file`、`line`、`isTest`、`confidence`]、`hasTestCaller`）、`untestedFunctions`、`outsideFunctions`、`ignoredFiles`、`notAnalysed`、`testJudgment`，以及圖的索引健康度在答案附近有話要說時的 `indexHealth`。
+- 這個指令不做的事（決定不做，不是漏掉）：建議審查者（git blame 統計）與改動檔名對得上的文件（那是 `egr refs check` 的工作）。
+
 ### `lint <dir> [--exclude <glob>]... [--json]`
 
 檢查 `<dir>` 底下規格／決策文件的「取代關係」有沒有自相矛盾（DEC-140）。它用與 `egr index <dir> --docs` 相同的走訪、相同的 `--exclude` 規則、相同的 id 規則與同一個解析器讀同一批 Markdown，全程在記憶體內：**不用模型、不連網、不開啟也不寫入圖**（沒有 `.engram/graph.db` 也能跑，別的行程握著圖時也能跑），而且**發現本身不擋**（每份文件都判得出時結束碼 0）。
@@ -563,4 +595,4 @@ egr callers paymentGateway --depth 3 --json > callers.json
 成功為 `0`；錯誤為 `1`（訊息以 `egr: <message>` 寫到 stderr）。錯誤包括：圖被另一個行程鎖住，以及
 圖裡沒有的輸入——符號（`callers`、`callees`）、spec id（`impact`、`implementers`）、節點 id
 （`feedback`、`related`）或模組路徑（`implemented-by`）。到 0.12.0 為止，其中好幾個會印一行訊息然後以 `0`
-結束；依賴那個行為的腳本現在必須處理結束碼 `1`。結束碼 `0` 的 `(none)` 永遠代表「它在圖裡，只是沒有結果」。`cochange` 讀的是 git 不是圖：目錄不在 git 工作樹內、沒有任何提交碰過該檔、或碰過它的提交全被略過時，以結束碼 `1` 與「無法判定 (cannot determine)」結束；它的 `(none)` 代表該檔有可用的歷史，而且從來沒有別的檔案跟它一起改過。`lint` 讀的是文件不是圖：每份文件都判得出時結束碼 `0`，不論有沒有發現（只報告、不擋）；有文件沒有狀態、或找不到任何規格／決策文件（無法判定）時結束碼 `1` 並印出完整報告，不論有沒有發現；`1` 且沒有報告代表它跑不起來。
+結束；依賴那個行為的腳本現在必須處理結束碼 `1`。結束碼 `0` 的 `(none)` 永遠代表「它在圖裡，只是沒有結果」。`cochange` 讀的是 git 不是圖：目錄不在 git 工作樹內、沒有任何提交碰過該檔、或碰過它的提交全被略過時，以結束碼 `1` 與「無法判定 (cannot determine)」結束；它的 `(none)` 代表該檔有可用的歷史，而且從來沒有別的檔案跟它一起改過。`diff-impact` 讀的是圖與 git：有改動的原始碼檔分析不了（建索引後又被改過、不在圖裡、已刪除、解析失敗）時結束碼 `1` 並印出完整報告；git 不認得的 ref、目錄不在 git 工作樹內、圖被鎖住、或圖是在 `Function.end_line` 出現之前寫的，則結束碼 `1` 且沒有報告。`lint` 讀的是文件不是圖：每份文件都判得出時結束碼 `0`，不論有沒有發現（只報告、不擋）；有文件沒有狀態、或找不到任何規格／決策文件（無法判定）時結束碼 `1` 並印出完整報告，不論有沒有發現；`1` 且沒有報告代表它跑不起來。
