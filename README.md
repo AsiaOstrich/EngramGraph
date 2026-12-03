@@ -260,7 +260,7 @@ and an `overrides` entry in this package does not reach your install
 engramgraph now depends on [`@asiaostrich/ryugraph`](https://github.com/AsiaOstrich/ryugraph/tree/asiaostrich/v25.9.1),
 a security repack of `ryugraph@25.9.1`: upstream's own tarball and engine binaries, byte for
 byte, with `cmake-js` raised to `^8.0.0`. It is declared as an npm alias
-(`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.1"`), so it still installs at
+(`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.2"`), so it still installs at
 `node_modules/ryugraph`. A consumer install no longer carries the tar/cmake-js advisories; the
 release gate (`npm run audit:ship`) checks that against a packed tarball installed into an
 empty directory, and `security/accepted-advisories.json` no longer accepts them. engramgraph

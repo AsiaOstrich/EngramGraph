@@ -190,7 +190,7 @@ cmake-js 8 修好了，但 ryugraph 的版本範圍搆不到它，而本套件�
 engramgraph 現在改相依 [`@asiaostrich/ryugraph`](https://github.com/AsiaOstrich/ryugraph/tree/asiaostrich/v25.9.1)：
 `ryugraph@25.9.1` 的安全重新打包版——上游自己的 tarball 與引擎二進位檔，一個位元組都沒改，
 只把 `cmake-js` 升到 `^8.0.0`。它以 npm 別名宣告
-（`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.1"`），所以仍安裝在
+（`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.2"`），所以仍安裝在
 `node_modules/ryugraph`。使用者安裝後不再帶有 tar／cmake-js 的公告；發版閘門
 （`npm run audit:ship`）會把打包好的 tarball 裝進空目錄來檢查這一點，
 `security/accepted-advisories.json` 也不再接受它們。上游發布修正版本範圍的版本後，
