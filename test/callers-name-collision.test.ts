@@ -207,6 +207,25 @@ const files: Record<string, string> = {
   // a file's own definition and a same-name one elsewhere
   "pkg/_utils.py": ["def trace(msg):", "    pass", ""].join("\n"),
   "pkg/_main.py": ["def trace(event):", "    pass", "", "", "def main():", '    trace("x")', ""].join("\n"),
+  // a parameter and a local passed as an argument share their name with the project's `handle` (click's
+  // `getattr(self._f, name)` and `ReadConsoleW(.., buffer, ..)`); `wire` passes the real `handle` by reference
+  "pkg/_handlers.py": ["def handle(event):", "    return event", ""].join("\n"),
+  "pkg/_forward.py": [
+    "from ._handlers import handle as _real",
+    "",
+    "",
+    "def forward(stream, handle):",
+    "    return getattr(stream, handle)",
+    "",
+    "",
+    "def pump(sink):",
+    "    handle = sink.open()",
+    "    return sink.write(handle)",
+    "",
+  ].join("\n"),
+  "pkg/_wire.py": ["from ._handlers import handle", "", "", "def wire(app):", "    return app.register(handle)", ""].join("\n"),
+  // a local that is called, not passed: it may hold the project's `handle`, so tree-sitter's link stays
+  "pkg/_runner.py": ["def run(cb):", "    handle = cb", "    return handle()", ""].join("\n"),
 };
 
 // ---- a synthetic SCIP index, shaped like scip-python's ------------------------------------------------------------
@@ -278,6 +297,16 @@ const occurrences: Occ[] = [
   ["pkg/_session.py", "def fresh", "fresh", sym("pkg._session", "SessionMixin#fresh()."), true],
   ["pkg/_session.py", 'cls.get(None, "_fresh")', "get", `${STDLIB} typing/Mapping#get().`],
   ["pkg/_session.py", "self.get(key)", "get", `${STDLIB} builtins/dict#get().`],
+  ["pkg/_handlers.py", "def handle", "handle", sym("pkg._handlers", "handle()."), true],
+  ["pkg/_forward.py", "def forward", "forward", sym("pkg._forward", "forward()."), true],
+  ["pkg/_forward.py", "def pump", "pump", sym("pkg._forward", "pump()."), true],
+  ["pkg/_forward.py", "getattr(stream, handle)", "getattr", `${STDLIB} builtins/getattr().`],
+  ["pkg/_forward.py", "getattr(stream, handle)", "handle", sym("pkg._forward", "forward().(handle)")],
+  ["pkg/_forward.py", "sink.write(handle)", "handle", "local 3"],
+  ["pkg/_wire.py", "def wire", "wire", sym("pkg._wire", "wire()."), true],
+  ["pkg/_wire.py", "app.register(handle)", "handle", sym("pkg._handlers", "handle().")],
+  ["pkg/_runner.py", "def run", "run", sym("pkg._runner", "run()."), true],
+  ["pkg/_runner.py", "return handle()", "handle", "local 1"],
   // pkg/_untyped.py: the document is there (its definition above) but has no occurrence at `thing.decode(1)` — the
   // indexer could not type `thing`, so tree-sitter's name match is all there is
 ];
@@ -500,6 +529,14 @@ describe("a polymorphic true caller is kept (egr callers)", () => {
     for (const file of [undefined, "pkg/_session.py"]) {
       expect(callerIds(dbScip, "get", file)).toEqual(["pkg/_session.py#SessionMixin.fresh", "pkg/_session.py#SessionMixin.permanent"]);
     }
+  });
+
+  it("no SCIP: a parameter or local passed as an argument is linked by name to the project's `handle` (what --scip corrects) [collide-byref-variable-plain]", () => {
+    expect(callerIds(dbPlain, "handle")).toEqual(["pkg/_forward.py#forward", "pkg/_forward.py#pump", "pkg/_runner.py#run", "pkg/_wire.py#wire"]);
+  });
+
+  it("SCIP: an argument the index says is a parameter or a local is not a caller; the function passed by reference and a called local stay [collide-byref-variable-scip]", () => {
+    for (const file of [undefined, "pkg/_handlers.py"]) expect(callerIds(dbScip, "handle", file)).toEqual(["pkg/_runner.py#run", "pkg/_wire.py#wire"]);
   });
 
   it("the --json answer is still the bare array of {id, name, file} [collide-json-shape]", () => {
