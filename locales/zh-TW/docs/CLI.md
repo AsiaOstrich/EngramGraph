@@ -171,6 +171,8 @@ SCIP 索引都在被呼叫名稱的位置上有函式參照時，tree-sitter 從
 透過其他接收者的呼叫，索引解析成函式庫方法、而專案類別覆寫了那個方法時，連到覆寫版本的邊仍會被移除，
 那個呼叫者因此會漏掉：SCIP 索引有答案的地方，就採用它的答案。之後不加 `--scip` 再跑 `egr index`
 （包括 `--incremental` 與 `egr watch`）會把 tree-sitter 的名稱比對寫回去；要再加 `--scip` 索引一次才會移除。
+舊版 egr 索引出來的圖也會留著舊規則畫過的邊：`egr index` 只會新增與更新邊，不會移除目前規則已不再畫的邊，
+所以要用 `egr index <dir> --clean` 重建一次（若你使用 SCIP，再加 `--scip <file>`）。
 
 [SCIP]: https://github.com/sourcegraph/scip
 

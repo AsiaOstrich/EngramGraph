@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -85,6 +85,9 @@ const files: Record<string, string> = {
     "    return decoder.decode(data)",
     "",
   ].join("\n"),
+  // `util.squeeze()` through a project module the file imports: import-resolved, not a method-name-only match
+  "pkg/util.py": ["def squeeze(data):", "    return data", ""].join("\n"),
+  "pkg/_viaimport.py": ["from pkg import util", "", "", "def via_module(data):", "    return util.squeeze(data)", ""].join("\n"),
   // an untyped receiver the SCIP index says nothing about: tree-sitter's link stays
   "pkg/_untyped.py": ["def run_any(thing):", "    return thing.decode(1)", ""].join("\n"),
   // imported from outside the project vs from the project
@@ -408,6 +411,8 @@ describe("a built-in method is not a call to the project's function of that name
       expect(await read("pkg/_auth.py#plain_bytes")).toBe(0.4);
       expect(await read("pkg/_untyped.py#run_any")).toBe(0.4);
       expect(await read("pkg/_main.py#main")).toBe(0.8);
+      // `from pkg import util` + `util.squeeze()`: a module the file imports, so import-resolved (0.7), not the method-name-only 0.4
+      expect(await read("pkg/_viaimport.py#via_module")).toBe(0.7);
     } finally {
       await conn.close();
     }
@@ -505,5 +510,93 @@ describe("a polymorphic true caller is kept (egr callers)", () => {
     for (const row of parsed as Array<Record<string, unknown>>) expect(Object.keys(row).sort()).toEqual(["file", "id", "name"]);
     // the scip fixture really is what the tests above read
     expect(readFileSync(join(work, "fx.scip")).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a SCIP overlay is not remembered by a later index without it (egr index / egr callers)", () => {
+  // Each case builds its own graph, so it runs alone. The edge read back is `basic_auth -> decode` (`b64encode(user).decode()`):
+  // tree-sitter links it by name, the SCIP index says it is `bytes.decode`, so `--scip` removes it.
+  const EDGE = "pkg/_auth.py#basic_auth";
+  const scipFile = (): string => join(work, "fx.scip");
+
+  function indexed(name: string, ...args: string[]): string {
+    const db = join(work, `${name}.db`);
+    const r = egrOn(db, "index", proj, ...args);
+    expect(r.status, r.stderr).toBe(0);
+    return db;
+  }
+
+  it("a plain `egr index` after `--scip` writes the name-matched edge back [scip-then-plain-index-restores]", () => {
+    const db = indexed("roundtrip-plain", "--scip", scipFile());
+    expect(callerIds(db, "decode")).not.toContain(EDGE); // the overlay removed it
+    indexed("roundtrip-plain"); // same graph file, no --scip
+    expect(callerIds(db, "decode")).toContain(EDGE);
+  });
+
+  it("`egr index --incremental` after `--scip` writes the name-matched edge back [scip-then-incremental-restores]", () => {
+    const db = indexed("roundtrip-incremental", "--scip", scipFile());
+    expect(callerIds(db, "decode")).not.toContain(EDGE);
+    indexed("roundtrip-incremental", "--incremental");
+    expect(callerIds(db, "decode")).toContain(EDGE);
+  });
+
+  it("`egr watch` catching up after `--scip` writes the name-matched edge back [scip-then-watch-restores]", async () => {
+    const db = indexed("roundtrip-watch", "--scip", scipFile());
+    expect(callerIds(db, "decode")).not.toContain(EDGE);
+    const child = spawn(process.execPath, [built.cli, "watch", proj], { cwd: work, env: { ...env, ENGRAM_DB: db }, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout!.on("data", (d) => (output += String(d)));
+    child.stderr!.on("data", (d) => (output += String(d)));
+    try {
+      let restored = false;
+      const end = Date.now() + 90_000;
+      while (!restored && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (child.exitCode !== null) throw new Error(`egr watch exited ${child.exitCode}: ${output}`);
+        const r = egrOn(db, "callers", "decode", "--depth", "1", "--json");
+        if (r.status === 0) restored = (JSON.parse(r.stdout) as Row[]).some((x) => x.id === EDGE); // a refused open (the writer is busy) is retried
+      }
+      expect(restored, output).toBe(true);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  }, 120_000);
+
+  it("`egr index --scip` again removes it once more [scip-again-removes]", () => {
+    const db = indexed("roundtrip-again", "--scip", scipFile());
+    indexed("roundtrip-again");
+    expect(callerIds(db, "decode")).toContain(EDGE);
+    indexed("roundtrip-again", "--scip", scipFile());
+    expect(callerIds(db, "decode")).not.toContain(EDGE);
+  });
+});
+
+describe("an existing graph keeps an edge the current rules no longer draw, until --clean (egr index)", () => {
+  // The edge an earlier egr drew and this one does not: `ascii_text` calling `IdentityDecoder.decode` through `b"abc".decode()`.
+  // It is written into the graph here by hand (the only way to have "an edge an earlier egr wrote" without an earlier egr).
+  const STALE_FROM = "pkg/_literal.py#ascii_text";
+  const STALE_TO = "pkg/_decoders.py#IdentityDecoder.decode";
+
+  async function plantStaleEdge(db: string): Promise<void> {
+    const conn = GraphConnection.open(db);
+    try {
+      await conn.execute(`MATCH (a:Function {id: $from}), (b:Function {id: $to}) CREATE (a)-[:CALLS {call_count: 1}]->(b)`, { from: STALE_FROM, to: STALE_TO });
+    } finally {
+      await conn.close();
+    }
+  }
+
+  it("a plain `egr index` leaves the stale edge; `egr index --clean` removes it [clean-removes-stale-edge]", async () => {
+    const db = join(work, "stale.db");
+    expect(egrOn(db, "index", proj).status).toBe(0);
+    expect(callerIds(db, "decode")).not.toContain(STALE_FROM);
+    await plantStaleEdge(db);
+    expect(callerIds(db, "decode")).toContain(STALE_FROM); // the planted edge is visible to the CLI
+    expect(egrOn(db, "index", proj).status).toBe(0);
+    expect(callerIds(db, "decode")).toContain(STALE_FROM); // a plain index never prunes it
+    const r = egrOn(db, "index", proj, "--clean");
+    expect(r.status, r.stderr).toBe(0);
+    expect(callerIds(db, "decode")).not.toContain(STALE_FROM); // --clean rebuilt the graph from the sources
+    expect(callerIds(db, "decode")).toContain("pkg/_stream.py#decompress"); // and the real edges are back
   });
 });

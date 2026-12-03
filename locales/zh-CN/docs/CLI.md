@@ -171,6 +171,8 @@ SCIP 索引都在被调用名称的位置上有函数引用时，tree-sitter 从
 通过其他接收者的调用，索引解析成库方法、而项目类覆写了那个方法时，连到覆写版本的边仍会被移除，
 那个调用者因此会漏掉：SCIP 索引有答案的地方，就采用它的答案。之后不加 `--scip` 再跑 `egr index`
 （包括 `--incremental` 与 `egr watch`）会把 tree-sitter 的名称匹配写回去；要再加 `--scip` 索引一次才会移除。
+旧版 egr 索引出来的图也会留着旧规则画过的边：`egr index` 只会新增与更新边，不会移除当前规则已不再画的边，
+所以要用 `egr index <dir> --clean` 重建一次（若你使用 SCIP，再加 `--scip <file>`）。
 
 [SCIP]: https://github.com/sourcegraph/scip
 

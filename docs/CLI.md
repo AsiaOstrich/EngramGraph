@@ -277,6 +277,10 @@ library method that a project class overrides still loses the edge to the
 override: where the SCIP index has an answer, its answer is taken. A later
 `egr index` without `--scip` (including `--incremental` and `egr watch`) writes
 tree-sitter's name matches back; index with `--scip` again to remove them.
+A graph an earlier egr indexed also keeps the edges the earlier rules drew:
+`egr index` adds and updates edges but never removes one the current rules no
+longer draw, so rebuild once with `egr index <dir> --clean` (add `--scip <file>`
+if you use it).
 
 [SCIP]: https://github.com/sourcegraph/scip
 
