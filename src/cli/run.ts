@@ -115,7 +115,15 @@ export interface IndexResultSummary {
   // the type instead of repeating it.
   knowledge?: KnowledgeIndexResult;
   /** Present only when `--scip` was given. See {@link ingestScipOverlay}. */
-  scip?: ScipIngestStats & { documentsInIndex: number; filesMatched: number };
+  scip?: ScipIngestStats & {
+    documentsInIndex: number;
+    filesMatched: number;
+    /**
+     * tree-sitter CALLS edges removed because the SCIP index resolved every call site behind them itself (to another
+     * function, or outside the project). See {@link ingestScipOverlay}.
+     */
+    nameMatchedCallsReplaced: number;
+  };
   /**
    * Parse-health rollup (XSPEC-334 R1b/R1d): the coarse clean/partial/failed
    * counts derived from this run's per-file health, plus the healed/regressed
@@ -393,15 +401,52 @@ export async function ingestScipOverlay(
     );
   }
 
-  const { fragment, stats } = ingestScipIndex(index, scipFiles);
+  const { fragment, stats, decided } = ingestScipIndex(index, scipFiles);
   try {
     await writeFragment(conn, fragment);
   } catch (err) {
     if (isMissingProvenanceColumnError(err)) rethrowAsSchemaMigrationError(err);
     throw err;
   }
+  const nameMatchedCallsReplaced = await dropCallsScipDecided(conn, decided);
 
-  return { ...stats, documentsInIndex: docPaths.size, filesMatched: scipFiles.length };
+  return { ...stats, documentsInIndex: docPaths.size, filesMatched: scipFiles.length, nameMatchedCallsReplaced };
+}
+
+/**
+ * Where SCIP resolved a call site itself, its answer replaces tree-sitter's name match: remove the tree-sitter CALLS
+ * edges from each decided caller to functions of the decided name. A pair SCIP also found was already rewritten by
+ * the fragment above (its provider is `scip` now, so it is kept); a pair SCIP resolved to something outside the
+ * project — `bytes.decode`, `urllib.parse.urlencode` — has no SCIP edge, and tree-sitter's guess goes.
+ *
+ * Before this, the overlay only added: it upgraded the edges it agreed with and left every other name match standing,
+ * so `egr callers decode` answered the same with and without `--scip`.
+ *
+ * @returns how many edges were removed.
+ */
+async function dropCallsScipDecided(conn: GraphConnection, decided: ReadonlyArray<{ from: string; name: string }>): Promise<number> {
+  if (decided.length === 0) return 0;
+  const namesByCaller = new Map<string, Set<string>>();
+  for (const d of decided) {
+    const names = namesByCaller.get(d.from) ?? new Set<string>();
+    names.add(d.name);
+    namesByCaller.set(d.from, names);
+  }
+  const callers = [...namesByCaller.keys()];
+  const drop: Array<{ src: string; dst: string }> = [];
+  for (let i = 0; i < callers.length; i += 200) {
+    const rows = await conn.query(
+      `MATCH (a:Function)-[r:CALLS]->(b:Function) WHERE a.id IN $ids AND r.provider = 'tree-sitter' RETURN a.id AS src, b.id AS dst, b.name AS name`,
+      { ids: callers.slice(i, i + 200) },
+    );
+    for (const row of rows) {
+      if (namesByCaller.get(String(row.src))?.has(String(row.name))) drop.push({ src: String(row.src), dst: String(row.dst) });
+    }
+  }
+  for (const e of drop) {
+    await conn.execute(`MATCH (a:Function {id: $src})-[r:CALLS]->(b:Function {id: $dst}) WHERE r.provider = 'tree-sitter' DELETE r`, e);
+  }
+  return drop.length;
 }
 
 /** Why a graph with nodes shared between roots cannot be updated in place, and what to do about it. */

@@ -6,8 +6,10 @@ a same-file match wins (lexical shadowing), else a globally unique match
 across the whole project, else — since 0.17, for Python and TypeScript /
 JavaScript only — the definition the caller's own imports name when the name has
 several, else the call is dropped as ambiguous/unresolved (precision over
-recall — no type inference). The numbers below were measured before the import
-step existed.
+recall — no type inference). Since 0.17 a method called on a literal and a Python
+name imported from outside the project are not linked by name at all, and
+`self.x()` goes to the caller's own class first. The numbers below were measured
+before the import step and these rules existed.
 
 The bare-name steps are identical across all 13 non-JS/TS languages `egr` supports
 (C#, Python, Go, Java, Kotlin, Rust, C++, C, Ruby, PHP, Dart, Swift, Bash) —

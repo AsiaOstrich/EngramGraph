@@ -126,15 +126,32 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 ```
 
 輸出計數：`files`、`functions`、`classes`、`calls`，以及 `ambiguous`（被呼叫名稱比對到
-> 1 個函式，且呼叫端的 import 也挑不出其中一個——略過）與 `unresolved`（比對不到——略過）；加上 `--docs` 時還有
+> 1 個函式，且呼叫端的 import 也挑不出其中一個——略過）與 `unresolved`（比對不到，或已知不是本專案的函式——略過）；加上 `--docs` 時還有
 `specs` / `decisions` / `impacts` / `supersedes` / `relates` / `decisionRelates`。
 
 名稱比對到多個函式時，由呼叫端自己的 import 決定（0.17 起；Python、TypeScript、JavaScript）：
 `from a.util import render`、`import b.util as bu` 後的 `bu.render()`、`import { render } from "./a"`
 都會把這次呼叫連到那個模組裡的 `render`，並沿著 `__init__.py` 與 barrel `index.ts` 的再匯出找下去。
 這種邊的 `confidence` 是 0.7（同檔 0.8、全專案唯一名稱 0.5）。import 挑不出唯一定義時——
-套件在 repo 之外、變數上的 `obj.render()`、兩個互相衝突的 import、`tsconfig` 路徑別名——
+變數上的 `obj.render()`、兩個互相衝突的 import、`tsconfig` 路徑別名、TypeScript 套件——
 這次呼叫仍然是 `ambiguous`，不猜。Go 與其他語言不在範圍內。
+
+有兩種呼叫不論名稱多唯一，都不會依名稱連到本專案的函式（0.17 起），計入 `unresolved`：
+
+- **在字面值上呼叫的方法**（`"".join(parts)`、`b"..".decode()`、`[1, 2].index(x)`；Python、TypeScript、
+  JavaScript）：那是語言內建的方法。
+- **從專案外 import 的 Python 名稱**：`from urllib.parse import urlencode` 後的 `urlencode(...)`，或
+  `import json` 後的 `json.dumps(...)`。「專案外」指的是：絕對 import、解析不到索引裡任何檔案，而且第一段
+  不是專案任何 Python 檔用到的目錄名或檔名（所以 namespace package 或 `sys.path` 配置不會被當成專案外）。
+  對檔案自己定義的函式做的裸呼叫，仍然連到那個定義。從專案外模組取出一個名稱再在它上面呼叫
+  （`from flask import current_app` 後的 `current_app.f()`）不在範圍內：它可能是專案類別的物件。
+
+`self.x()` / `cls.x()` / `this.x()` 會先連到呼叫端所在類別的方法 `x`（該類別在同一檔定義了它時）；
+以前是連到該檔最後一個名叫 `x` 的函式，可能屬於另一個類別。
+
+在型別無從判斷的接收者上呼叫（`value.decode()`、`transport.handle_request()`、`f().decode()`），
+全專案只有一個函式叫這個名字時仍然會連上，因為它可能是真的呼叫者；但 `confidence` 是 0.4，
+是這個解析器寫出的最低值。`callers` 會列出它；SCIP 覆蓋層在知道型別的地方會取代它。
 
 #### `--scip <path>` —— 疊加 SCIP 索引以提升 CALLS 精確度
 
@@ -143,6 +160,14 @@ tree-sitter 自身以名稱比對的 CALLS 解析刻意保守：當被呼叫的�
 `ambiguous`）。[SCIP] 索引——由該語言真正基於編譯器/型別檢查器的索引工具產生
 ——帶有無歧義的符號參照，因此 `--scip` 會把它疊加在 tree-sitter pass 之上，
 解析出 tree-sitter 單獨無法解析的呼叫，並提升它已解析呼叫的信心值。
+
+0.17 起，覆蓋層也會**取代**它不同意的 tree-sitter 名稱比對。某個呼叫端對某個名稱的每一處呼叫，
+SCIP 索引都在被呼叫名稱的位置上有函式參照時，tree-sitter 從這個呼叫端連到同名函式的邊會被移除，
+以 SCIP 的邊為準：索引解析成 `bytes.decode` 的 `b64encode(s).decode()`，不再算是專案 `decode`
+的呼叫者。索引沒有函式參照的呼叫處（型別不明的接收者、存放函式的參數）保留 tree-sitter 的邊。
+索引摘要那一行結尾會多出 `, N name-matched call(s) replaced by what the SCIP index resolved`。
+索引把呼叫解析成某個函式庫方法、而專案類別覆寫了那個方法時，連到覆寫版本的邊也會被移除，
+那個呼叫者因此會漏掉：SCIP 索引有答案的地方，就採用它的答案。
 
 [SCIP]: https://github.com/sourcegraph/scip
 

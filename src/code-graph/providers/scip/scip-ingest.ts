@@ -97,8 +97,10 @@ import type { SupportedLanguage } from "../../types.js";
 import { detectLanguage, languageFor, parserFor } from "../../extractor.js";
 import { tagsQuerySourceFor } from "../../queries/index.js";
 import {
+  findEnclosingFunction,
   qualifyFunctions,
   runTagQuery,
+  type CallSiteCapture,
   type QualifiedClass,
   type QualifiedFunction,
 } from "../../tag-query-engine.js";
@@ -129,6 +131,8 @@ export interface ScipSourceFile {
 interface FileScope {
   functions: QualifiedFunction[];
   classes: QualifiedClass[];
+  /** tree-sitter's call sites of the file, the same ones `extractor.ts` resolves by name. */
+  callSites: CallSiteCapture[];
 }
 
 function buildFileScope(file: ScipSourceFile): FileScope {
@@ -146,8 +150,8 @@ function buildFileScope(file: ScipSourceFile): FileScope {
     );
   }
   const tree = parserFor(language).parse(file.source);
-  const { definitions } = runTagQuery(languageFor(language), language, tagsQuerySourceFor(language), tree.rootNode);
-  return qualifyFunctions(file.relativePath, definitions);
+  const { definitions, callSites } = runTagQuery(languageFor(language), language, tagsQuerySourceFor(language), tree.rootNode);
+  return { ...qualifyFunctions(file.relativePath, definitions), callSites };
 }
 
 /** Smallest tree-sitter definition whose full node span contains 0-indexed `row`, or `null`. */
@@ -182,9 +186,21 @@ export interface ScipIngestStats {
   callsSkippedUnresolvedTarget: number;
 }
 
+/**
+ * A caller and a callee name whose every tree-sitter call site the SCIP index resolved itself: tree-sitter's
+ * name-matched CALLS edges from `from` to functions named `name` are to be replaced by what SCIP says (the SCIP edges
+ * in the same fragment, or none when SCIP resolved the sites outside the project). See {@link decidedCallSites}.
+ */
+export interface ScipDecidedCall {
+  from: string;
+  name: string;
+}
+
 export interface ScipIngestResult {
   fragment: GraphFragment;
   stats: ScipIngestStats;
+  /** Callers whose calls to a name SCIP resolved at every call site; the overlay drops tree-sitter's guesses for them. */
+  decided: ScipDecidedCall[];
 }
 
 /** Resolved identity of a SCIP symbol whose OWN definition maps onto a tree-sitter node. */
@@ -339,6 +355,7 @@ export function ingestScipIndex(index: ScipIndex, files: ScipSourceFile[]): Scip
       nodes: [...moduleNodes, ...nodesById.values()],
       edges: [...definesEdges, ...callsEdges],
     },
+    decided: decidedCallSites(index, fileByPath, scopeByPath, resolved),
     stats: {
       filesParsed: files.length,
       definitionsResolved,
@@ -348,4 +365,91 @@ export function ingestScipIndex(index: ScipIndex, files: ScipSourceFile[]): Scip
       callsSkippedUnresolvedTarget,
     },
   };
+}
+
+/** The name a function-kind SCIP symbol carries (its last descriptor), or `null` for any other symbol. */
+function functionNameOf(symbol: string): string | null {
+  const parsed = parseSymbol(symbol);
+  if (!parsed || classifySymbol(parsed) !== "function") return null;
+  return parsed.descriptors.at(-1)?.name ?? null;
+}
+
+/**
+ * Which of tree-sitter's call sites the SCIP index resolved itself, per (caller, callee name).
+ *
+ * tree-sitter links a call by its bare name: `b64encode(s).decode()` and `value.decode()` reach the project's only
+ * `decode` because nothing else is called that. A SCIP indexer knows the receiver's type, so for such a call site
+ * it emits a reference to `bytes#decode()` — a symbol defined nowhere in the project — and Pass 4 writes no edge.
+ * Writing only what SCIP found left tree-sitter's guess in place beside it. This says, for each caller and callee
+ * name, whether SCIP resolved EVERY tree-sitter call site of that name in that caller; when it did, the overlay
+ * removes tree-sitter's name-matched edges for them and SCIP's own edges (or their absence) stand.
+ *
+ * A call site counts as resolved by SCIP only when a non-local, function-kind reference occurrence sits on the
+ * callee's name token: matched by exact position, else — when the column units differ on a non-ASCII line (tree-sitter's
+ * Node binding counts UTF-16 code units, an indexer may declare UTF-8 bytes) — by line and name when exactly one site
+ * and one reference of that name share the line. Anything else leaves the site to tree-sitter: no occurrence there (an untyped receiver the
+ * indexer could not resolve), a `local N` symbol (a parameter or local holding a function), a class or attribute
+ * symbol. One unresolved site keeps tree-sitter's edges for the whole (caller, name) pair: an edge is not
+ * per call site, and removing it would lose that site's caller.
+ */
+export function decidedCallSites(
+  index: ScipIndex,
+  fileByPath: ReadonlyMap<string, ScipSourceFile>,
+  scopeByPath: ReadonlyMap<string, FileScope>,
+  resolved: ReadonlyMap<string, ResolvedDefinition>,
+): ScipDecidedCall[] {
+  // A reference decides its call site when its target is known: a project function this ingest mapped to a graph
+  // node, or a symbol no document of the index defines (a library's, the standard library's). A symbol the index
+  // defines in the project but that did not map to a node (an overload stub, a definition this parse placed
+  // differently) says nothing usable, and tree-sitter's edge stays.
+  const definedInIndex = new Set<string>();
+  for (const doc of index.documents) for (const occ of doc.occurrences) if (isDefinitionOccurrence(occ)) definedInIndex.add(occ.symbol);
+  const knownTarget = (symbol: string): boolean => {
+    const target = resolved.get(symbol);
+    return target !== undefined ? target.graphKind === "function" : !definedInIndex.has(symbol);
+  };
+  const totals = new Map<string, { from: string; name: string; sites: number; decided: number }>();
+  for (const doc of index.documents) {
+    if (!fileByPath.has(doc.relativePath)) continue;
+    const scope = scopeByPath.get(doc.relativePath);
+    if (!scope) continue;
+    // Function-kind references of this document, by exact position and by line.
+    const byPosition = new Map<string, string>();
+    const byLine = new Map<number, Array<{ name: string }>>();
+    for (const occ of doc.occurrences) {
+      if (isDefinitionOccurrence(occ) || isLocalSymbol(occ.symbol)) continue;
+      const name = functionNameOf(occ.symbol);
+      if (name === null || !knownTarget(occ.symbol)) continue;
+      const range = occurrenceRange(occ);
+      const line = range[0];
+      const col = range[1];
+      if (line === undefined || col === undefined) continue;
+      byPosition.set(`${line}:${col}`, name);
+      const list = byLine.get(line) ?? [];
+      list.push({ name });
+      byLine.set(line, list);
+    }
+    const sitesByLineName = new Map<string, number>();
+    for (const site of scope.callSites) {
+      if (!site.nameNode) continue;
+      const key = `${site.nameNode.startPosition.row}\u0000${site.name}`;
+      sitesByLineName.set(key, (sitesByLineName.get(key) ?? 0) + 1);
+    }
+    for (const site of scope.callSites) {
+      const caller = findEnclosingFunction(scope.functions, site.node);
+      if (!caller) continue;
+      const key = `${caller.id}\u0000${site.name}`;
+      const entry = totals.get(key) ?? { from: caller.id, name: site.name, sites: 0, decided: 0 };
+      totals.set(key, entry);
+      entry.sites += 1;
+      if (!site.nameNode) continue;
+      const { row, column } = site.nameNode.startPosition;
+      let resolvedHere = byPosition.get(`${row}:${column}`) === site.name;
+      if (!resolvedHere && sitesByLineName.get(`${row}\u0000${site.name}`) === 1) {
+        resolvedHere = (byLine.get(row) ?? []).filter((o) => o.name === site.name).length === 1;
+      }
+      if (resolvedHere) entry.decided += 1;
+    }
+  }
+  return [...totals.values()].filter((t) => t.sites > 0 && t.decided === t.sites).map(({ from, name }) => ({ from, name }));
 }

@@ -161,8 +161,10 @@ describe("decision 736A: a same-name call is tied to the definition its file imp
       expect(some).not.toContain("page_unknown");
       expect(some).not.toContain("page_ext");
     }
-    // they are counted as ambiguous in the index summary: page_unknown, page_ext (python), pageX (ts)
-    expect(indexOut).toMatch(/\(ambiguous 3, unresolved \d+\)/);
+    // page_unknown (python) and pageX (ts) are counted as ambiguous in the index summary; page_ext imports from a
+    // Python package outside the project, so it is known to reach no project function and counts as unresolved
+    // (callers-name-collision.test.ts)
+    expect(indexOut).toMatch(/\(ambiguous 2, unresolved \d+\)/);
   });
 
   it("TypeScript: named import, barrel re-export and namespace import each pick their definition; an external package does not [import-disambiguation-ts]", () => {

@@ -57,10 +57,44 @@ export interface CallSiteCapture {
    * {@link UNKNOWN_RECEIVER} for a receiver that is not a plain name chain (`f().g()`, `x[0].g()`).
    */
   receiver?: string;
+  /**
+   * The callee's name token itself (`decode` in `x.decode()`; the identifier passed by reference), where the grammar
+   * captured one. A SCIP overlay matches its reference occurrences to call sites by this token's position.
+   */
+  nameNode?: Parser.SyntaxNode;
 }
 
 /** `receiver` of a call made on something that is not a plain chain of names, so no import can say what it is. */
 export const UNKNOWN_RECEIVER = "?";
+
+/**
+ * `receiver` of a call made directly on a literal: `"".join(x)`, `b"..".decode()`, `[1, 2].index(x)`, `` `t`.trim() ``.
+ * Its type is the language's own string / number / list / dict type, so the method is a built-in one and never a
+ * function of the project, whatever its name. Starts with `?` like {@link UNKNOWN_RECEIVER}, so every reader that
+ * treats a `?`-receiver as "no import can say what this is" keeps doing so; a plain name never contains `?`.
+ */
+export const LITERAL_RECEIVER = "?literal";
+
+/** Literal node types of the grammars whose receivers are read (Python, TypeScript / JavaScript). */
+const LITERAL_NODE_TYPES = new Set([
+  // Python
+  "string",
+  "concatenated_string",
+  "integer",
+  "float",
+  "list",
+  "dictionary",
+  "set",
+  "tuple",
+  "list_comprehension",
+  "dictionary_comprehension",
+  "set_comprehension",
+  // TypeScript / JavaScript (`string` is shared with Python)
+  "template_string",
+  "number",
+  "array",
+  "regex",
+]);
 
 /**
  * Member-access node types of the grammars whose imports egr reads (Python `attribute`, TypeScript / JavaScript
@@ -104,7 +138,10 @@ export function receiverOf(nameNode: Parser.SyntaxNode): string | undefined {
   const member = parent.childForFieldName(MEMBER_FIELD[parent.type]!);
   if (!member || member.id !== nameNode.id) return undefined; // the name is the object side (`name.x`), not the member
   const object = parent.childForFieldName(field);
-  return object ? chainText(object) : UNKNOWN_RECEIVER;
+  if (!object) return UNKNOWN_RECEIVER;
+  // A literal receiver is told apart from any other unplain one: no project function can be called on it.
+  if (LITERAL_NODE_TYPES.has(object.type)) return LITERAL_RECEIVER;
+  return chainText(object);
 }
 
 /**
@@ -220,7 +257,7 @@ export function runTagQuery(
           callNode = capture.node;
           break;
         case "reference.call.arg":
-          callSites.push({ name: capture.node.text, node: capture.node });
+          callSites.push({ name: capture.node.text, node: capture.node, nameNode: capture.node });
           break;
       }
     }
@@ -230,7 +267,7 @@ export function runTagQuery(
     } else if (callNode && name) {
       if (!isPlainAssignmentTarget(callNode)) {
         const receiver = nameNode ? receiverOf(nameNode) : undefined;
-        callSites.push({ name, node: callNode, ...(receiver !== undefined ? { receiver } : {}) });
+        callSites.push({ name, node: callNode, ...(receiver !== undefined ? { receiver } : {}), ...(nameNode ? { nameNode } : {}) });
       }
     }
   }

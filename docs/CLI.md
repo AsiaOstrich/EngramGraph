@@ -212,7 +212,8 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 
 Output counts: `files`, `functions`, `classes`, `calls`, plus `ambiguous`
 (callee name matched > 1 function and the caller's imports did not pick one —
-skipped) and `unresolved` (callee matched none — skipped); with `--docs`, `specs` / `decisions` / `impacts` / `supersedes` / `relates` / `decisionRelates`.
+skipped) and `unresolved` (callee matched none, or is known not to be a function
+of the project — skipped); with `--docs`, `specs` / `decisions` / `impacts` / `supersedes` / `relates` / `decisionRelates`.
 
 When a name matches more than one function, the caller's own imports decide
 (since 0.17; Python, TypeScript and JavaScript): `from a.util import render`,
@@ -220,9 +221,35 @@ When a name matches more than one function, the caller's own imports decide
 the call to the `render` of that module, following `__init__.py` and barrel
 `index.ts` re-exports. Such an edge has `confidence` 0.7 (a same-file edge 0.8,
 a name that is unique project-wide 0.5). When the imports do not name exactly
-one definition — a package outside the repo, `obj.render()` on a variable, two
-conflicting imports, a `tsconfig` path alias — the call stays `ambiguous` and
-is not guessed. Go and the other languages are not covered.
+one definition — `obj.render()` on a variable, two conflicting imports, a
+`tsconfig` path alias, a TypeScript package — the call stays `ambiguous` and is
+not guessed. Go and the other languages are not covered.
+
+Two kinds of call are never linked to a project function by name (since 0.17),
+however unique the name is; they are counted under `unresolved`:
+
+- **A method called on a literal** (`"".join(parts)`, `b"..".decode()`,
+  `[1, 2].index(x)`; Python, TypeScript, JavaScript): it is the language's own
+  method.
+- **A Python name imported from outside the project**: `from urllib.parse import
+  urlencode` then `urlencode(...)`, or `import json` then `json.dumps(...)`. Outside
+  means an absolute import that resolves to no file of the index and whose first
+  segment is no directory or file name the project's Python files use (so a
+  namespace package or a `sys.path` layout is not treated as outside). A bare call
+  to a function the file itself defines still goes to that definition. A name
+  taken *from* an outside module and then called on (`from flask import
+  current_app` then `current_app.f()`) is not covered: it can be an object of a
+  project class.
+
+`self.x()` / `cls.x()` / `this.x()` goes to the method `x` of the class the
+caller is written in when that class defines one in the same file (before, it
+went to the file's last function named `x`, which may belong to another class).
+
+A call on a receiver whose type nothing here can tell (`value.decode()`,
+`transport.handle_request()`, `f().decode()`) is still linked when only one
+function of the project carries the name, because it may be a true caller, but
+with `confidence` 0.4, the lowest this resolver writes. `callers` lists it; a
+SCIP overlay replaces it where the SCIP index knows the type.
 
 #### `--scip <path>` — overlay a SCIP index for higher-precision CALLS
 
@@ -233,6 +260,18 @@ index — produced by a real compiler/type-checker-backed indexer for the
 language in question — carries unambiguous symbol references, so `--scip`
 overlays it on top of the tree-sitter pass to resolve calls tree-sitter alone
 can't, and to upgrade the confidence of ones it already resolved.
+
+Since 0.17 the overlay also **replaces** tree-sitter's name matches it disagrees
+with. When the SCIP index has a function reference on the callee's name token at
+every call site of a name in a caller, tree-sitter's edges from that caller to
+functions of that name are removed and the SCIP edges stand: `b64encode(s).decode()`
+that the index resolved to `bytes.decode` is no longer a caller of the project's
+`decode`. A call site the index has no function reference for (an untyped
+receiver, a parameter holding a function) keeps tree-sitter's edge. The index
+summary line then ends with `, N name-matched call(s) replaced by what the SCIP
+index resolved`. Where the index resolves a call to a library method that a
+project class overrides, the edge to the override is removed too, so that
+caller is lost: where the SCIP index has an answer, its answer is taken.
 
 [SCIP]: https://github.com/sourcegraph/scip
 

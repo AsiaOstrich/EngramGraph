@@ -126,15 +126,32 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 ```
 
 输出计数：`files`、`functions`、`classes`、`calls`，以及 `ambiguous`（被调用名称匹配到
-> 1 个函数，且调用方的 import 也挑不出其中一个——跳过）与 `unresolved`（匹配不到——跳过）；加上 `--docs` 时还有
+> 1 个函数，且调用方的 import 也挑不出其中一个——跳过）与 `unresolved`（匹配不到，或已知不是本项目的函数——跳过）；加上 `--docs` 时还有
 `specs` / `decisions` / `impacts` / `supersedes` / `relates` / `decisionRelates`。
 
 名称匹配到多个函数时，由调用方自己的 import 决定（0.17 起；Python、TypeScript、JavaScript）：
 `from a.util import render`、`import b.util as bu` 之后的 `bu.render()`、`import { render } from "./a"`
 都会把这次调用连到那个模块里的 `render`，并沿着 `__init__.py` 与 barrel `index.ts` 的再导出找下去。
 这种边的 `confidence` 是 0.7（同文件 0.8、全项目唯一名称 0.5）。import 挑不出唯一定义时——
-包在 repo 之外、变量上的 `obj.render()`、两个互相冲突的 import、`tsconfig` 路径别名——
+变量上的 `obj.render()`、两个互相冲突的 import、`tsconfig` 路径别名、TypeScript 包——
 这次调用仍然是 `ambiguous`，不猜。Go 与其他语言不在范围内。
+
+有两种调用不论名称多唯一，都不会按名称连到本项目的函数（0.17 起），计入 `unresolved`：
+
+- **在字面量上调用的方法**（`"".join(parts)`、`b"..".decode()`、`[1, 2].index(x)`；Python、TypeScript、
+  JavaScript）：那是语言内置的方法。
+- **从项目外 import 的 Python 名称**：`from urllib.parse import urlencode` 之后的 `urlencode(...)`，或
+  `import json` 之后的 `json.dumps(...)`。“项目外”指的是：绝对 import、解析不到索引里任何文件，而且第一段
+  不是项目任何 Python 文件用到的目录名或文件名（所以 namespace package 或 `sys.path` 配置不会被当成项目外）。
+  对文件自己定义的函数做的裸调用，仍然连到那个定义。从项目外模块取出一个名称再在它上面调用
+  （`from flask import current_app` 之后的 `current_app.f()`）不在范围内：它可能是项目类的对象。
+
+`self.x()` / `cls.x()` / `this.x()` 会先连到调用方所在类的方法 `x`（该类在同一文件定义了它时）；
+以前是连到该文件最后一个名叫 `x` 的函数，可能属于另一个类。
+
+在类型无从判断的接收者上调用（`value.decode()`、`transport.handle_request()`、`f().decode()`），
+全项目只有一个函数叫这个名字时仍然会连上，因为它可能是真的调用者；但 `confidence` 是 0.4，
+是这个解析器写出的最低值。`callers` 会列出它；SCIP 覆盖层在知道类型的地方会取代它。
 
 #### `--scip <path>` —— 叠加 SCIP 索引以提升 CALLS 精确度
 
@@ -143,6 +160,14 @@ repo 中匹配到不止一个函数时，它会跳过该调用而不是去猜（
 `ambiguous`）。[SCIP] 索引——由该语言真正基于编译器/类型检查器的索引工具
 产生——带有无歧义的符号引用，因此 `--scip` 会把它叠加在 tree-sitter pass
 之上，解析出 tree-sitter 单独无法解析的调用，并提升它已解析调用的置信度。
+
+0.17 起，覆盖层也会**取代**它不同意的 tree-sitter 名称匹配。某个调用方对某个名称的每一处调用，
+SCIP 索引都在被调用名称的位置上有函数引用时，tree-sitter 从这个调用方连到同名函数的边会被移除，
+以 SCIP 的边为准：索引解析成 `bytes.decode` 的 `b64encode(s).decode()`，不再算是项目 `decode`
+的调用者。索引没有函数引用的调用处（类型不明的接收者、存放函数的参数）保留 tree-sitter 的边。
+索引摘要那一行结尾会多出 `, N name-matched call(s) replaced by what the SCIP index resolved`。
+索引把调用解析成某个库方法、而项目类覆写了那个方法时，连到覆写版本的边也会被移除，
+那个调用者因此会漏掉：SCIP 索引有答案的地方，就采用它的答案。
 
 [SCIP]: https://github.com/sourcegraph/scip
 
