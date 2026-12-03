@@ -70,7 +70,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tree-sitter-grammars/tree-sitter-kotlin": "1.1.0",
     "hono": "^4.13.1",
-    "ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.1",
+    "ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.2",
     "tree-sitter": "0.22.4",
     "tree-sitter-bash": "0.23.3",
     "tree-sitter-c": "0.23.6",
@@ -102,7 +102,7 @@
     "vitest": "^4.0.0"
   },
   "allowScripts": {
-    "@asiaostrich/ryugraph@25.9.1-asiaostrich.1": true,
+    "@asiaostrich/ryugraph@25.9.1-asiaostrich.2": true,
     "tree-sitter@0.22.4": true,
     "tree-sitter-c-sharp@0.23.1": true,
     "tree-sitter-cpp@0.23.4": true,

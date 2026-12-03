@@ -5,7 +5,7 @@ import { join } from "node:path";
 /**
  * engramgraph depends on the security repack `@asiaostrich/ryugraph`, not on
  * upstream `ryugraph@25.9.1`, whose `cmake-js ^7.3.0` range pulls tar 6
- * (critical in `npm audit`). See README "Dependency vulnerability warnings".
+ * (critical in `npm audit`). The repack ships without cmake-js and tar. See README "Dependency vulnerability warnings".
  *
  * The repack is declared as an npm alias so the install path and every
  * `import ... from "ryugraph"` are unchanged. That is also why nothing else in
@@ -43,15 +43,19 @@ describe("ryugraph resolves to the security repack", () => {
     expect(installed.version).toBe(match?.[2]);
   });
 
-  it("the installed engine declares cmake-js 8, so tar 6 is out of the tree without any override", () => {
-    expect(installed.dependencies["cmake-js"]).toMatch(/^\^8\./);
+  it("the installed engine needs neither cmake-js nor tar at run time, so neither is in the tree", () => {
+    // 25.9.1-asiaostrich.2 moved cmake-js (needed only to build from source) to
+    // devDependencies; .1 still declared cmake-js ^8 and pulled tar with it.
+    expect(Object.keys(installed.dependencies ?? {})).toEqual(["node-addon-api"]);
     // The old workaround only ever cleaned this repo's own tree. Keeping it would
-    // let this repo stay clean even if the repack's range regressed.
+    // let this repo stay clean even if the repack's dependencies regressed.
     expect(pkg.overrides?.["cmake-js"]).toBeUndefined();
-    const cmakeJs = JSON.parse(
-      readFileSync(join(ROOT, "node_modules", "cmake-js", "package.json"), "utf8"),
-    ) as { version: string };
-    expect(cmakeJs.version.split(".")[0]).toBe("8");
+    expect(pkg.overrides?.["tar"]).toBeUndefined();
+    const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8")) as {
+      packages: Record<string, unknown>;
+    };
+    const paths = Object.keys(lock.packages);
+    expect(paths.filter((p) => /(^|\/)node_modules\/(cmake-js|tar)$/.test(p))).toEqual([]);
   });
 
   it("allowScripts approves the repack's install script under the key npm uses (real name@version)", () => {
