@@ -94,7 +94,7 @@ import type Parser from "tree-sitter";
 
 import type { GraphEdge, GraphFragment, GraphNode } from "../../../graph-db/types.js";
 import type { SupportedLanguage } from "../../types.js";
-import { detectLanguage, languageFor, parserFor } from "../../extractor.js";
+import { detectLanguage, languageFor, OWN_RECEIVERS, parserFor } from "../../extractor.js";
 import { tagsQuerySourceFor } from "../../queries/index.js";
 import {
   findEnclosingFunction,
@@ -104,7 +104,7 @@ import {
   type QualifiedClass,
   type QualifiedFunction,
 } from "../../tag-query-engine.js";
-import { classifySymbol, parseSymbol } from "./scip-symbol.js";
+import { classifySymbol, parseDescriptors, parseSymbol } from "./scip-symbol.js";
 import { isDefinitionOccurrence, isLocalSymbol, occurrenceRange, type ScipIndex } from "./scip-reader.js";
 
 export const SCIP_PROVIDER = "scip";
@@ -391,6 +391,13 @@ function functionNameOf(symbol: string): string | null {
  * indexer could not resolve), a `local N` symbol (a parameter or local holding a function), a class or attribute
  * symbol. One unresolved site keeps tree-sitter's edges for the whole (caller, name) pair: an edge is not
  * per call site, and removing it would lose that site's caller.
+ *
+ * One resolved site still does not decide: `self.m()` / `cls.m()` / `this.m()` that the index resolved to a method
+ * outside the project, in a caller whose class has a project subclass (per the index's `is_implementation`
+ * relationships, at any depth) defining `m`. The indexer names the method of the static type — flask's
+ * `SessionMixin(MutableMapping).permanent` calling `self.get()` is `Mapping.get` to it — but at run time `self` can be
+ * that subclass (`SecureCookieSession`, which overrides `get`), so the call can reach a project function the index
+ * cannot name. tree-sitter's edges stay for that pair.
  */
 export function decidedCallSites(
   index: ScipIndex,
@@ -408,14 +415,15 @@ export function decidedCallSites(
     const target = resolved.get(symbol);
     return target !== undefined ? target.graphKind === "function" : !definedInIndex.has(symbol);
   };
+  const overriddenBelow = projectOverrides(index, definedInIndex, resolved);
   const totals = new Map<string, { from: string; name: string; sites: number; decided: number }>();
   for (const doc of index.documents) {
     if (!fileByPath.has(doc.relativePath)) continue;
     const scope = scopeByPath.get(doc.relativePath);
     if (!scope) continue;
     // Function-kind references of this document, by exact position and by line.
-    const byPosition = new Map<string, string>();
-    const byLine = new Map<number, Array<{ name: string }>>();
+    const byPosition = new Map<string, { name: string; symbol: string }>();
+    const byLine = new Map<number, Array<{ name: string; symbol: string }>>();
     for (const occ of doc.occurrences) {
       if (isDefinitionOccurrence(occ) || isLocalSymbol(occ.symbol)) continue;
       const name = functionNameOf(occ.symbol);
@@ -424,9 +432,9 @@ export function decidedCallSites(
       const line = range[0];
       const col = range[1];
       if (line === undefined || col === undefined) continue;
-      byPosition.set(`${line}:${col}`, name);
+      byPosition.set(`${line}:${col}`, { name, symbol: occ.symbol });
       const list = byLine.get(line) ?? [];
-      list.push({ name });
+      list.push({ name, symbol: occ.symbol });
       byLine.set(line, list);
     }
     const sitesByLineName = new Map<string, number>();
@@ -444,12 +452,75 @@ export function decidedCallSites(
       entry.sites += 1;
       if (!site.nameNode) continue;
       const { row, column } = site.nameNode.startPosition;
-      let resolvedHere = byPosition.get(`${row}:${column}`) === site.name;
-      if (!resolvedHere && sitesByLineName.get(`${row}\u0000${site.name}`) === 1) {
-        resolvedHere = (byLine.get(row) ?? []).filter((o) => o.name === site.name).length === 1;
+      const exact = byPosition.get(`${row}:${column}`);
+      let reference = exact?.name === site.name ? exact : undefined;
+      if (!reference && sitesByLineName.get(`${row}\u0000${site.name}`) === 1) {
+        const onLine = (byLine.get(row) ?? []).filter((o) => o.name === site.name);
+        if (onLine.length === 1) reference = onLine[0];
       }
-      if (resolvedHere) entry.decided += 1;
+      if (!reference) continue;
+      // `self.m()` the index resolved outside the project, while a project subclass of the caller's class defines `m`.
+      const outside = !definedInIndex.has(reference.symbol);
+      if (outside && site.receiver !== undefined && OWN_RECEIVERS.has(site.receiver) && overriddenBelow(caller.id, site.name)) continue;
+      entry.decided += 1;
     }
   }
   return [...totals.values()].filter((t) => t.sites > 0 && t.decided === t.sites).map(({ from, name }) => ({ from, name }));
+}
+
+/** `pkg/mod/Cls#` for a method symbol `pkg/mod/Cls#m().` (a method directly on a class), else `null`. */
+function ownerClassOf(symbol: string): string | null {
+  const hash = symbol.lastIndexOf("#");
+  if (hash < 0) return null;
+  const rest = parseDescriptors(symbol.slice(hash + 1));
+  return rest.length === 1 && rest[0]!.kind === "method" ? symbol.slice(0, hash + 1) : null;
+}
+
+/**
+ * `(callerId, name) => boolean`: whether some project subclass of the caller's class — at any depth, per the index's
+ * `is_implementation` relationships between class symbols — defines a method `name`. `false` when the caller is not a
+ * method the index defined directly on a class. See {@link decidedCallSites}.
+ */
+function projectOverrides(
+  index: ScipIndex,
+  definedInIndex: ReadonlySet<string>,
+  resolved: ReadonlyMap<string, ResolvedDefinition>,
+): (callerId: string, name: string) => boolean {
+  const subclasses = new Map<string, string[]>();
+  for (const doc of index.documents) {
+    for (const info of doc.symbols) {
+      for (const rel of info.relationships) {
+        if (!rel.isImplementation || ownerClassOf(info.symbol) !== null || !info.symbol.endsWith("#")) continue;
+        const list = subclasses.get(rel.symbol) ?? [];
+        list.push(info.symbol);
+        subclasses.set(rel.symbol, list);
+      }
+    }
+  }
+  const methodsOf = new Map<string, Set<string>>();
+  for (const symbol of definedInIndex) {
+    const owner = ownerClassOf(symbol);
+    const name = owner === null ? null : functionNameOf(symbol);
+    if (owner === null || name === null) continue;
+    const names = methodsOf.get(owner) ?? new Set<string>();
+    names.add(name);
+    methodsOf.set(owner, names);
+  }
+  const symbolOfId = new Map<string, string>();
+  for (const [symbol, def] of resolved) if (def.graphKind === "function" && !symbolOfId.has(def.id)) symbolOfId.set(def.id, symbol);
+  return (callerId, name) => {
+    const symbol = symbolOfId.get(callerId);
+    const cls = symbol === undefined ? null : ownerClassOf(symbol);
+    if (cls === null) return false;
+    const seen = new Set<string>([cls]);
+    const queue = [...(subclasses.get(cls) ?? [])];
+    while (queue.length > 0) {
+      const sub = queue.pop()!;
+      if (seen.has(sub)) continue;
+      seen.add(sub);
+      if (methodsOf.get(sub)?.has(name)) return true;
+      queue.push(...(subclasses.get(sub) ?? []));
+    }
+    return false;
+  };
 }

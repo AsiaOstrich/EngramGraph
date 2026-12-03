@@ -634,7 +634,7 @@ export function resolveInFile(
 }
 
 /** The receivers that name the caller's own instance or class: Python `self` / `cls`, TypeScript / JavaScript `this`. */
-const OWN_RECEIVERS = new Set(["self", "cls", "this"]);
+export const OWN_RECEIVERS: ReadonlySet<string> = new Set(["self", "cls", "this"]);
 
 /**
  * `self.x()` / `cls.x()` / `this.x()`: the method `x` of the class the caller is written in, when that class defines

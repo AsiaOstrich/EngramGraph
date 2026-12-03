@@ -7,7 +7,14 @@ import { dirname, join } from "node:path";
 import { create, toBinary } from "@bufbuild/protobuf";
 
 import { GraphConnection } from "../src/graph-db/connection.js";
-import { DocumentSchema, IndexSchema, OccurrenceSchema, SymbolRole } from "../src/code-graph/providers/scip/scip_pb.js";
+import {
+  DocumentSchema,
+  IndexSchema,
+  OccurrenceSchema,
+  RelationshipSchema,
+  SymbolInformationSchema,
+  SymbolRole,
+} from "../src/code-graph/providers/scip/scip_pb.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 import { runEgr } from "./helpers/run-egr.js";
 
@@ -164,6 +171,36 @@ const files: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  // `self.get()` in a mixin whose base is outside the project (flask's `SessionMixin(MutableMapping)`): the SCIP index
+  // resolves it to the outside `Mapping.get`, but a project subclass overrides `get`, so at run time it can be that
+  // override. `Bag(dict)` calls `self.get()` too, and no project subclass of `Bag` defines `get`.
+  "pkg/_session.py": [
+    "from typing import MutableMapping",
+    "",
+    "",
+    "class SessionMixin(MutableMapping):",
+    "    def permanent(self):",
+    '        return self.get("_permanent", False)',
+    "",
+    "    @classmethod",
+    "    def fresh(cls):",
+    '        return cls.get(None, "_fresh")',
+    "",
+    "",
+    "class SecureSession(SessionMixin):",
+    "    def get(self, key, default=None):",
+    "        return default",
+    "",
+    "",
+    "class Bag(dict):",
+    "    def peek(self, key):",
+    "        return self.get(key)",
+    "",
+  ].join("\n"),
+  // `widget.render()` in a file that defines its own top-level `render`: tree-sitter takes the file's `render`; the SCIP
+  // index says it is `Widget.render` of another file
+  "pkg/_widgets.py": ["class Widget:", "    def render(self):", "        return 1", ""].join("\n"),
+  "pkg/_render.py": ["def render(x):", "    return x", "", "", "def show(widget):", "    return widget.render()", ""].join("\n"),
   // a file's own definition and a same-name one elsewhere
   "pkg/_utils.py": ["def trace(msg):", "    pass", ""].join("\n"),
   "pkg/_main.py": ["def trace(event):", "    pass", "", "", "def main():", '    trace("x")', ""].join("\n"),
@@ -227,8 +264,26 @@ const occurrences: Occ[] = [
   ["pkg/_hooks.py", "# event hooks", "event", sym("pkg._hooks", "on_event()."), true],
   ["pkg/_hook_user.py", "def fire", "fire", sym("pkg._hook_user", "fire()."), true],
   ["pkg/_hook_user.py", "holder.on_event(1)", "on_event", sym("pkg._hooks", "on_event().")],
+  ["pkg/_widgets.py", "def render", "render", sym("pkg._widgets", "Widget#render()."), true],
+  ["pkg/_render.py", "def render", "render", sym("pkg._render", "render()."), true],
+  ["pkg/_render.py", "def show", "show", sym("pkg._render", "show()."), true],
+  ["pkg/_render.py", "widget.render()", "render", sym("pkg._widgets", "Widget#render().")],
+  ["pkg/_session.py", "def permanent", "permanent", sym("pkg._session", "SessionMixin#permanent()."), true],
+  ["pkg/_session.py", "def get", "get", sym("pkg._session", "SecureSession#get()."), true],
+  ["pkg/_session.py", "def peek", "peek", sym("pkg._session", "Bag#peek()."), true],
+  ["pkg/_session.py", 'self.get("_permanent"', "get", `${STDLIB} typing/Mapping#get().`],
+  ["pkg/_session.py", "def fresh", "fresh", sym("pkg._session", "SessionMixin#fresh()."), true],
+  ["pkg/_session.py", 'cls.get(None, "_fresh")', "get", `${STDLIB} typing/Mapping#get().`],
+  ["pkg/_session.py", "self.get(key)", "get", `${STDLIB} builtins/dict#get().`],
   // pkg/_untyped.py: the document is there (its definition above) but has no occurrence at `thing.decode(1)` — the
   // indexer could not type `thing`, so tree-sitter's name match is all there is
+];
+
+/** Class hierarchy, as scip-python records it: the subclass's SymbolInformation, `is_implementation` of each base. */
+const classBases: Array<[file: string, cls: string, base: string]> = [
+  ["pkg/_session.py", sym("pkg._session", "SessionMixin#"), `${STDLIB} typing/MutableMapping#`],
+  ["pkg/_session.py", sym("pkg._session", "SecureSession#"), sym("pkg._session", "SessionMixin#")],
+  ["pkg/_session.py", sym("pkg._session", "Bag#"), `${STDLIB} builtins/dict#`],
 ];
 
 function writeScip(path: string): void {
@@ -246,6 +301,11 @@ function writeScip(path: string): void {
         symbolRoles: definition ? SymbolRole.Definition : 0,
         typedRange: { case: "singleLineRange", value: { line: line!, startCharacter: start!, endCharacter: end! } },
       }),
+    );
+  }
+  for (const [file, cls, base] of classBases) {
+    docs.get(file)!.symbols.push(
+      create(SymbolInformationSchema, { symbol: cls, relationships: [create(RelationshipSchema, { symbol: base, isImplementation: true })] }),
     );
   }
   writeFileSync(path, toBinary(IndexSchema, create(IndexSchema, { documents: [...docs.values()] })));
@@ -414,6 +474,27 @@ describe("a polymorphic true caller is kept (egr callers)", () => {
     expect(callerFiles(dbScip, "handle_request")).toEqual(["pkg/_client.py"]);
     expect(callerFiles(dbScip, "handle_request", "pkg/_transports/base.py")).toEqual(["pkg/_client.py"]);
     expect(callerFiles(dbScip, "close", "pkg/_models.py")).toEqual(["pkg/_client.py"]);
+  });
+
+  it("SCIP: a call the index resolved to another same-name project function is linked there, not to the file's own one [collide-scip-other-project-function]", () => {
+    // tree-sitter alone: the file's own `render` (the wrong one)
+    expect(callerIds(dbPlain, "render", "pkg/_render.py")).toEqual(["pkg/_render.py#show"]);
+    // with SCIP: only `Widget.render`
+    expect(callerIds(dbScip, "render", "pkg/_render.py")).toEqual([]);
+    expect(callerIds(dbScip, "render", "pkg/_widgets.py")).toEqual(["pkg/_render.py#show"]);
+  });
+
+  it("SCIP: `self.get()` / `cls.get()` resolved to an outside base's method stay callers when a project subclass overrides `get` [collide-self-outside-base-overridden]", () => {
+    // tree-sitter alone lists all three (sanity: the edges exist before the overlay)
+    expect(callerIds(dbPlain, "get")).toEqual([
+      "pkg/_session.py#Bag.peek",
+      "pkg/_session.py#SessionMixin.fresh",
+      "pkg/_session.py#SessionMixin.permanent",
+    ]);
+    // with SCIP: `SessionMixin`'s methods can reach `SecureSession.get` at run time, so they stay; `Bag.peek` is `dict.get`
+    for (const file of [undefined, "pkg/_session.py"]) {
+      expect(callerIds(dbScip, "get", file)).toEqual(["pkg/_session.py#SessionMixin.fresh", "pkg/_session.py#SessionMixin.permanent"]);
+    }
   });
 
   it("the --json answer is still the bare array of {id, name, file} [collide-json-shape]", () => {

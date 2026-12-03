@@ -166,7 +166,9 @@ SCIP 索引都在被呼叫名稱的位置上有函式參照時，tree-sitter 從
 以 SCIP 的邊為準：索引解析成 `bytes.decode` 的 `b64encode(s).decode()`，不再算是專案 `decode`
 的呼叫者。索引沒有函式參照的呼叫處（型別不明的接收者、存放函式的參數）保留 tree-sitter 的邊。
 索引摘要那一行結尾會多出 `, N name-matched call(s) replaced by what the SCIP index resolved`。
-索引把呼叫解析成某個函式庫方法、而專案類別覆寫了那個方法時，連到覆寫版本的邊也會被移除，
+有一個例外保留 tree-sitter 的邊：索引解析成函式庫方法的 `self.m()`（`cls.m()`、`this.m()`），
+而它所在的類別有一個專案子類別（依索引記錄的繼承關係）定義了 `m`——執行時 `self` 可能就是那個子類別。
+透過其他接收者的呼叫，索引解析成函式庫方法、而專案類別覆寫了那個方法時，連到覆寫版本的邊仍會被移除，
 那個呼叫者因此會漏掉：SCIP 索引有答案的地方，就採用它的答案。之後不加 `--scip` 再跑 `egr index`
 （包括 `--incremental` 與 `egr watch`）會把 tree-sitter 的名稱比對寫回去；要再加 `--scip` 索引一次才會移除。
 
