@@ -190,6 +190,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { cleanGitEnv } from "../code-graph/incremental.js";
 import { homedir } from "node:os";
 
 import type { GraphConnection } from "../graph-db/connection.js";
@@ -480,7 +481,7 @@ function renamesForRoot(repoRoot: string, cache: RenameCache): Map<string, strin
   let result: Map<string, string> | "unavailable";
   try {
     const out = execFileSync("git", ["-C", repoRoot, "log", "--diff-filter=R", "-M", "--name-status", "--format="], {
-      encoding: "utf8",
+      env: cleanGitEnv(), encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
     const map = new Map<string, string>();
@@ -642,7 +643,7 @@ function gitToplevel(dir: string, cache: ToplevelCache): string {
   let result: string;
   try {
     const out = execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
+      env: cleanGitEnv(), encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
     result = out.length > 0 ? out : dir;
@@ -734,7 +735,7 @@ function historyPathSet(repoRoot: string, cache: HistoryCache): HistoryIndex | "
   let result: HistoryIndex | "unavailable";
   try {
     const out = execFileSync("git", ["-C", repoRoot, "log", "--all", "--name-only", "--format=%x00%h"], {
-      encoding: "utf8",
+      env: cleanGitEnv(), encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 256 * 1024 * 1024,
     });
@@ -1340,7 +1341,7 @@ function scanDefinitions(root: string, names: readonly string[], excludePatterns
           "-C", root, "log", "--all", "-G", chunk.map((n) => `(${definitionPattern(n)})`).join("|"),
           "--format=%x00%h", "-p", "-U0", "--no-color", "--no-ext-diff", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--", ...CODE_PATHSPECS,
         ],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 512 * 1024 * 1024 },
+        { env: cleanGitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 512 * 1024 * 1024 },
       );
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOBUFS") return "unavailable";
@@ -1351,7 +1352,7 @@ function scanDefinitions(root: string, names: readonly string[], excludePatterns
           const hash = execFileSync(
             "git",
             ["-C", root, "log", "--all", "-G", definitionPattern(n), "--format=%h", "-1", "--", ...CODE_PATHSPECS],
-            { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+            { env: cleanGitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
           ).trim();
           result.set(n, hash.length > 0 ? { commit: hash, files: [] } : null);
         } catch {

@@ -219,6 +219,31 @@ describe("refs check", () => {
     expect(result.items[0]).toMatchObject({ status: "moved", location: "src/new.ts" });
   });
 
+  it("ignores the git variables a hook exports, which would point its git calls at another repository [refs-hook-env]", async () => {
+    // A pre-commit hook runs the suite (and a user's hook may run `egr refs check`) with GIT_DIR / GIT_INDEX_FILE set
+    // to the repository being committed. Left in the child's environment, every `git -C <repo>` call answers about
+    // THAT repository instead, and the rename below is reported as missing.
+    const repo = gitRepoWithRename("src/old.ts", "src/new.ts");
+    const other = emptyGitRepo();
+    const { conn } = await openFixtureGraph({ nodes: [], edges: [] });
+    const notesDir = tmpDir("engram-refs-notes-");
+    const md = writeMd(notesDir, "note.md", "See `src/old.ts` for details.\n");
+
+    const saved = { GIT_DIR: process.env.GIT_DIR, GIT_INDEX_FILE: process.env.GIT_INDEX_FILE };
+    process.env.GIT_DIR = join(other, ".git");
+    process.env.GIT_INDEX_FILE = join(other, ".git", "index");
+    try {
+      const result = await checkRefs(conn, [md], { roots: [repo], cwd: repo });
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toMatchObject({ status: "moved", location: "src/new.ts" });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
   it("reports a bare filename with no directory as unresolvable, even one git could otherwise find a rename for", async () => {
     // DEC-115 H1: bare filenames (`App.tsx`, `graph.db`, no directory) were
     // the largest false-`missing` bucket in the real baseline run. There is
