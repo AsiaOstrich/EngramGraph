@@ -374,6 +374,11 @@ function functionNameOf(symbol: string): string | null {
   return parsed.descriptors.at(-1)?.name ?? null;
 }
 
+/** True for a parameter symbol (`pkg/mod/f().(name)`): its last descriptor is a parameter. */
+function isParameterSymbol(symbol: string): boolean {
+  return parseSymbol(symbol)?.descriptors.at(-1)?.kind === "parameter";
+}
+
 /**
  * Which of tree-sitter's call sites the SCIP index resolved itself, per (caller, callee name).
  *
@@ -391,6 +396,14 @@ function functionNameOf(symbol: string): string | null {
  * indexer could not resolve), a `local N` symbol (a parameter or local holding a function), a class or attribute
  * symbol. One unresolved site keeps tree-sitter's edges for the whole (caller, name) pair: an edge is not
  * per call site, and removing it would lose that site's caller.
+ *
+ * A function passed by reference (`register(handler)`, a bare identifier as a direct argument) is the exception to
+ * the `local N` rule: when the index puts a `local N` or a parameter symbol (`f().(name)`) on that identifier, the
+ * argument is a variable of the caller — click's `buffer = get_buffer(..)` then `ReadConsoleW(.., buffer, ..)`, or
+ * `getattr(self._f, name)` with the parameter `name` — and not a reference to the project function that happens to
+ * share its name, so the site is decided and no edge is written for it. Matched by exact position only: these
+ * symbols carry no name to match by line. A call `f()` on such a variable still leaves the site to tree-sitter (the
+ * variable may hold that function).
  *
  * One resolved site still does not decide: `self.m()` / `cls.m()` / `this.m()` that the index resolved to a method
  * outside the project, in a caller whose class has a project subclass (per the index's `is_implementation`
@@ -424,8 +437,15 @@ export function decidedCallSites(
     // Function-kind references of this document, by exact position and by line.
     const byPosition = new Map<string, { name: string; symbol: string }>();
     const byLine = new Map<number, Array<{ name: string; symbol: string }>>();
+    // Positions where the index says the identifier is a variable of the caller (a `local N` or a parameter).
+    const variableAt = new Set<string>();
     for (const occ of doc.occurrences) {
-      if (isDefinitionOccurrence(occ) || isLocalSymbol(occ.symbol)) continue;
+      if (isDefinitionOccurrence(occ)) continue;
+      if (isLocalSymbol(occ.symbol) || isParameterSymbol(occ.symbol)) {
+        const [line, col] = occurrenceRange(occ);
+        if (line !== undefined && col !== undefined) variableAt.add(`${line}:${col}`);
+        continue;
+      }
       const name = functionNameOf(occ.symbol);
       if (name === null || !knownTarget(occ.symbol)) continue;
       const range = occurrenceRange(occ);
@@ -458,7 +478,12 @@ export function decidedCallSites(
         const onLine = (byLine.get(row) ?? []).filter((o) => o.name === site.name);
         if (onLine.length === 1) reference = onLine[0];
       }
-      if (!reference) continue;
+      if (!reference) {
+        // A bare identifier passed as an argument that the index says is a variable: not a reference to `name`.
+        const byReference = site.node === site.nameNode && site.receiver === undefined;
+        if (byReference && variableAt.has(`${row}:${column}`)) entry.decided += 1;
+        continue;
+      }
       // `self.m()` the index resolved outside the project, while a project subclass of the caller's class defines `m`.
       const outside = !definedInIndex.has(reference.symbol);
       if (outside && site.receiver !== undefined && OWN_RECEIVERS.has(site.receiver) && overriddenBelow(caller.id, site.name)) continue;
