@@ -271,7 +271,9 @@ receiver, a parameter holding a function) keeps tree-sitter's edge. The index
 summary line then ends with `, N name-matched call(s) replaced by what the SCIP
 index resolved`. Where the index resolves a call to a library method that a
 project class overrides, the edge to the override is removed too, so that
-caller is lost: where the SCIP index has an answer, its answer is taken.
+caller is lost: where the SCIP index has an answer, its answer is taken. A later
+`egr index` without `--scip` (including `--incremental` and `egr watch`) writes
+tree-sitter's name matches back; index with `--scip` again to remove them.
 
 [SCIP]: https://github.com/sourcegraph/scip
 

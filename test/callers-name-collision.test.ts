@@ -125,6 +125,45 @@ const files: Record<string, string> = {
   // a project function whose SCIP definition does not map onto a tree-sitter node (here: placed on the comment line)
   "pkg/_hooks.py": ["# event hooks", "def on_event(x):", "    return x", ""].join("\n"),
   "pkg/_hook_user.py": ["def fire(holder):", "    return holder.on_event(1)", ""].join("\n"),
+  // a module-qualified call to an outside module in a file that has a method of the same name: not that method
+  "pkg/_codec.py": [
+    "import json",
+    "",
+    "",
+    "class Codec:",
+    "    def loads(self, text):",
+    "        return text",
+    "",
+    "    def parse(self, text):",
+    "        return json.loads(text)",
+    "",
+  ].join("\n"),
+  // an outside-imported name the file also defines at the top level: the file's own definition wins
+  "pkg/_paths.py": [
+    "from os.path import normpath",
+    "",
+    "",
+    "def normpath(p):",
+    "    return p",
+    "",
+    "",
+    "def clean(p):",
+    "    return normpath(p)",
+    "",
+  ].join("\n"),
+  // TypeScript: a method called on a string literal, and `this.x()` in one of two classes defining `render`
+  "ts/util.ts": "export function repeat(n: number) { return n; }\n",
+  "ts/banner.ts": 'export function banner() { return "-".repeat(3); }\n',
+  "ts/views.ts": [
+    "export class Card {",
+    "  render() { return 1; }",
+    "  paint() { return this.render(); }",
+    "}",
+    "export class Badge {",
+    "  render() { return 2; }",
+    "}",
+    "",
+  ].join("\n"),
   // a file's own definition and a same-name one elsewhere
   "pkg/_utils.py": ["def trace(msg):", "    pass", ""].join("\n"),
   "pkg/_main.py": ["def trace(event):", "    pass", "", "", "def main():", '    trace("x")', ""].join("\n"),
@@ -329,6 +368,22 @@ describe("a name imported from outside the project is not the project's function
   it("SCIP: the same answer [collide-outside-import-scip]", () => {
     expect(callerFiles(dbScip, "urlencode")).toEqual(["pkg/_abs_user.py", "pkg/_request.py"]);
     expect(callerFiles(dbScip, "dumps")).toEqual(["pkg/_serial.py"]);
+  });
+});
+
+describe("outside-import edge cases and TypeScript (egr callers / callees)", () => {
+  it("no SCIP: `json.loads()` in a file whose class defines `loads` is not a call to that method [collide-outside-module-vs-same-file-method]", () => {
+    expect(rows(dbPlain, "callees", "parse").map((r) => r.id)).toEqual([]);
+    expect(callerIds(dbPlain, "loads")).not.toContain("pkg/_codec.py#Codec.parse");
+  });
+
+  it("no SCIP: a bare call to a name the file imports from outside AND defines at the top level goes to the file's definition [collide-outside-shadowed-by-local-def]", () => {
+    expect(rows(dbPlain, "callees", "clean").map((r) => r.id)).toEqual(["pkg/_paths.py#normpath"]);
+  });
+
+  it("TypeScript: a method called on a string literal is not a caller; `this.render()` goes to its own class [collide-ts-literal-and-this]", () => {
+    expect(callerFiles(dbPlain, "repeat")).toEqual([]);
+    expect(rows(dbPlain, "callees", "paint").map((r) => r.id)).toEqual(["ts/views.ts#Card.render"]);
   });
 });
 

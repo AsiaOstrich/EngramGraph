@@ -167,7 +167,8 @@ SCIP 索引都在被呼叫名稱的位置上有函式參照時，tree-sitter 從
 的呼叫者。索引沒有函式參照的呼叫處（型別不明的接收者、存放函式的參數）保留 tree-sitter 的邊。
 索引摘要那一行結尾會多出 `, N name-matched call(s) replaced by what the SCIP index resolved`。
 索引把呼叫解析成某個函式庫方法、而專案類別覆寫了那個方法時，連到覆寫版本的邊也會被移除，
-那個呼叫者因此會漏掉：SCIP 索引有答案的地方，就採用它的答案。
+那個呼叫者因此會漏掉：SCIP 索引有答案的地方，就採用它的答案。之後不加 `--scip` 再跑 `egr index`
+（包括 `--incremental` 與 `egr watch`）會把 tree-sitter 的名稱比對寫回去；要再加 `--scip` 索引一次才會移除。
 
 [SCIP]: https://github.com/sourcegraph/scip
 

@@ -167,7 +167,8 @@ SCIP 索引都在被调用名称的位置上有函数引用时，tree-sitter 从
 的调用者。索引没有函数引用的调用处（类型不明的接收者、存放函数的参数）保留 tree-sitter 的边。
 索引摘要那一行结尾会多出 `, N name-matched call(s) replaced by what the SCIP index resolved`。
 索引把调用解析成某个库方法、而项目类覆写了那个方法时，连到覆写版本的边也会被移除，
-那个调用者因此会漏掉：SCIP 索引有答案的地方，就采用它的答案。
+那个调用者因此会漏掉：SCIP 索引有答案的地方，就采用它的答案。之后不加 `--scip` 再跑 `egr index`
+（包括 `--incremental` 与 `egr watch`）会把 tree-sitter 的名称匹配写回去；要再加 `--scip` 索引一次才会移除。
 
 [SCIP]: https://github.com/sourcegraph/scip
 
