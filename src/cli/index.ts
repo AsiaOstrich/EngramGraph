@@ -763,7 +763,9 @@ async function main(): Promise<void> {
           ? `\nscip: ${s.scip.filesMatched}/${s.scip.documentsInIndex} indexed files matched, ` +
             `${s.scip.definitionsResolved} definitions resolved (${s.scip.definitionsUnresolved} unresolved), ` +
             `${s.scip.callsEmitted} calls emitted (${s.scip.callsSkippedNoEnclosingCaller} skipped: no enclosing caller, ` +
-            `${s.scip.callsSkippedUnresolvedTarget} skipped: unresolved target)${scipWarning}`
+            `${s.scip.callsSkippedUnresolvedTarget} skipped: unresolved target)` +
+            (s.scip.nameMatchedCallsReplaced > 0 ? `, ${s.scip.nameMatchedCallsReplaced} name-matched call(s) replaced by what the SCIP index resolved` : "") +
+            scipWarning
           : "";
         // Parse-health line (XSPEC-334 R1b/R1d): the clean/partial/failed
         // rollup makes silent partial parses visible, and the healed/regressed

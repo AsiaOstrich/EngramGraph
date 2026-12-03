@@ -50,6 +50,12 @@ export interface ImportIndex {
   pythonModules: Map<string, FileFacts[]>;
   fnIds: Map<FileFacts, Set<string>>;
   classIds: Map<FileFacts, Set<string>>;
+  /**
+   * Every directory name and file stem a Python file of the batch sits under or carries (`src/pkg/_models.py` ->
+   * `src`, `pkg`, `_models`). An absolute import whose first segment is none of these cannot name a module of this
+   * project, however the project's packages are laid out (see {@link isOutsideModule}).
+   */
+  pythonNames: Set<string>;
 }
 
 const ECMA_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
@@ -69,6 +75,8 @@ export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
   const packageDirs = new Set<string>();
   for (const f of pythonFiles) if (posix.basename(f.path) === "__init__.py") packageDirs.add(posix.dirname(f.path));
   const pythonModules = new Map<string, FileFacts[]>();
+  const pythonNames = new Set<string>();
+  for (const f of pythonFiles) for (const part of f.path.replace(/\.py$/, "").split("/")) if (part !== "" && part !== ".") pythonNames.add(part);
   const add = (key: string, f: FileFacts): void => {
     const list = pythonModules.get(key);
     if (!list) pythonModules.set(key, [f]);
@@ -89,7 +97,7 @@ export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
     while (start > 0 && packageDirs.has(chain.slice(0, start).join("/"))) start -= 1;
     if (start > 0) add(parts.slice(start).join("."), f);
   }
-  return { byPath, pythonModules, fnIds, classIds };
+  return { byPath, pythonModules, fnIds, classIds, pythonNames };
 }
 
 // -- spec -> file ---------------------------------------------------------------------------------------------------
@@ -217,6 +225,51 @@ function lookupExport(ix: ImportIndex, m: FileFacts, name: string, depth = 0, se
 
 function moduleIdOfFacts(f: FileFacts): string {
   return f.moduleId ?? f.path;
+}
+
+// -- imported from outside the project ------------------------------------------------------------------------------
+
+/**
+ * True when Python module `spec`, as imported by `from`, is certainly not a file of this project: an absolute name
+ * (no leading dot) that resolves to no file of the batch AND whose first segment is no directory or file name of
+ * any Python file of the batch (`urllib.parse`, `base64`, `json` in a project that has no `urllib` / `base64` /
+ * `json` anywhere). A relative import, or an absolute one whose first segment the project does use (a namespace
+ * package without `__init__.py`, a `sys.path` layout this resolver does not model), is not claimed: those may be
+ * the project's own modules, and dropping a call to one would lose a true caller.
+ *
+ * Python only. A TypeScript / JavaScript specifier that is not relative can still be the project's own code (a
+ * `tsconfig` path alias, a workspace package), so no claim is made for it.
+ */
+function isOutsideModule(ix: ImportIndex, from: FileFacts, spec: string): boolean {
+  if (importFamilyOf(from.language) !== "python") return false;
+  if (spec === "" || spec.startsWith(".")) return false;
+  if (resolvePythonModule(ix, from, spec) !== undefined) return false;
+  return !ix.pythonNames.has(spec.split(".")[0]!);
+}
+
+/**
+ * True when the file's own imports say the called thing comes from outside the project, so no function of the
+ * project can be the callee whatever its name:
+ *
+ *  - a bare call `f()` where the file binds `f` with `from <outside> import f` (or `... import g as f`);
+ *  - a call on a whole module the file binds from outside, `import json` + `json.dumps()`,
+ *    `import os.path` + `os.path.join()`, `import base64 as b` + `b.b64encode()`.
+ *
+ * A name taken FROM an outside module and then called on (`from flask import current_app` +
+ * `current_app.f()`) is not claimed: that name may be an object whose class the project defines.
+ * A name the file binds twice to different things (`bindingOf`'s "conflict") is not claimed either.
+ */
+export function isImportedFromOutside(ix: ImportIndex, from: FileFacts, receiver: string | undefined, callee: string): boolean {
+  if (importFamilyOf(from.language) !== "python" || !from.bindings?.length) return false;
+  if (receiver === undefined) {
+    const b = bindingOf(from, callee);
+    if (!b || b === "conflict" || b[0] === "*" || b[2] === "") return false;
+    return isOutsideModule(ix, from, b[1]);
+  }
+  if (receiver.startsWith("?")) return false;
+  const b = bindingOf(from, receiver.split(".")[0]!);
+  if (!b || b === "conflict" || b[0] === "*" || b[2] !== "") return false;
+  return isOutsideModule(ix, from, b[1]);
 }
 
 // -- the call -------------------------------------------------------------------------------------------------------

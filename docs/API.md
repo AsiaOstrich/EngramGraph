@@ -84,7 +84,8 @@ stable across re-indexing — `file#outer.helper`, `file#Class.method`.
   index a whole repo (cross-file CALLS). `ProjectIndexResult = { files,
   functions, classes, calls, ambiguous, unresolved }` (ambiguous = callee name
   matched > 1 function and the caller's imports did not pick one; unresolved =
-  matched none — both skipped).
+  matched none, or is known not to be a project function (a method called on a
+  literal, a Python name imported from outside the project) — both skipped).
 
 `ProjectFile = { path, source, language? }`; `language` is inferred from the
 path extension when omitted.
