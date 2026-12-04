@@ -25,6 +25,7 @@ import { formatLint } from "../knowledge-graph/lint.js";
 import { unresolvedIdClusters, type DocIdConflict, type ReplacedDocument } from "../knowledge-graph/parser.js";
 import { callResolutionHint, knowledgeNamingHint } from "./index-hints.js";
 import { READ_ONLY_COMMANDS } from "./read-only-commands.js";
+import { exitAfterFlush } from "./flush-output.js";
 import { SKIP_DIRS } from "./walk.js";
 import { isLockContention } from "../graph-db/lease.js";
 import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS, DEFAULT_COCHANGE_MAX_FILES, DEFAULT_COCHANGE_LIMIT } from "../cochange/index.js";
@@ -515,7 +516,7 @@ async function main(): Promise<void> {
     });
     process.on("SIGINT", () => w.stop());
     process.on("SIGTERM", () => w.stop());
-    process.exit(await w.done);
+    await exitAfterFlush(await w.done);
   }
 
   // blindspots reads the parse-health manifest, not a graph connection.
@@ -642,7 +643,7 @@ async function main(): Promise<void> {
       stopping = true;
       checkpointOrWarn(conn)
         .catch((err: unknown) => process.stderr.write(`egr: ${err instanceof Error ? err.message : String(err)}\n`))
-        .finally(() => process.exit(0));
+        .finally(() => void exitAfterFlush(0));
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
@@ -1125,7 +1126,9 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
   // A CHECKPOINT that fails for any other reason (disk full) comes after the command did its
   // work and printed its result: it is a warning, not a failure (see `checkpointOrWarn`).
   await checkpointOrWarn(conn);
-  process.exit(exitCode); // do not await conn.close() (ryugraph+tree-sitter teardown caveat)
+  // Do not await conn.close() (ryugraph+tree-sitter teardown caveat). Do wait for stdout/stderr: a pipe takes ~64 KiB at once and
+  // `process.exit` drops the rest of a larger answer (flush-output.ts).
+  await exitAfterFlush(exitCode);
 }
 
 main().catch((err) => {
@@ -1145,5 +1148,5 @@ main().catch((err) => {
   // by another process this cannot take the lock either.
   const writer = openedForWriting;
   const folded = writer ? checkpointOrWarn(writer, () => undefined).catch(() => undefined) : Promise.resolve();
-  folded.finally(() => process.exit(1));
+  folded.finally(() => void exitAfterFlush(1));
 });
