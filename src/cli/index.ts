@@ -187,11 +187,12 @@ Commands:
                                   list may not stand in for the suite: a
                                   changed function no test reaches, a changed
                                   file that is not source code (config,
-                                  dependencies, docs, prompts; but a file that
-                                  no test and no source file mentions by name
-                                  or folder, and that is no fixture,
-                                  translation or config, is no reason), a changed line
-                                  in no function, a file that could not be
+                                  dependencies, docs, prompts; except a
+                                  document (.md, .txt, an image, LICENSE ...)
+                                  that no test and no source file mentions by
+                                  name or folder and that is no fixture,
+                                  translation or config), a changed line in no
+                                  function, a file that could not be
                                   analysed. A changed import or top-level
                                   const / let / var that is not exported is
                                   traced to the functions of the same file

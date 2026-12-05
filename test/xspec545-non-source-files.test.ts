@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
-import { isAlwaysRefused, isTestSource, mentionNeedles, MAX_TEST_SOURCE_BYTES } from "../src/cli/non-source-mentions.js";
+import { isAlwaysRefused, isDocumentLike, isTestSource, mentionNeedles, MAX_TEST_SOURCE_BYTES } from "../src/cli/non-source-mentions.js";
 
 /**
  * XSPEC-545 R2: `egr affected-tests` no longer gives `non-source-file` for a changed file that egr does not index when
@@ -155,25 +155,26 @@ describe("XSPEC-545 R2: egr affected-tests, from the CLI", () => {
   }, 120_000);
 
   it("XSPEC-545 R2: a fixture outside any test directory keeps non-source-file although no test mentions it", () => {
-    const fx = fixture({ "data/fixtures/a.json": "{}\n" });
-    fx.commitEdit({ "data/fixtures/a.json": '{"a":1}\n' });
+    const fx = fixture({ "data/fixtures/a.md": "a\n" });
+    fx.commitEdit({ "data/fixtures/a.md": "a\nmore\n" });
 
     const out = ask(fx);
-    expect(nonSource(out)).toEqual(["data/fixtures/a.json"]);
+    expect(nonSource(out)).toEqual(["data/fixtures/a.md"]);
     expect(out.narrowed).toBe(false);
   }, 120_000);
 
   it("XSPEC-545 R2: a locales file keeps non-source-file although no test mentions it", () => {
-    const fx = fixture({ "locales/zh.json": "{}\n", "src/i18n/en.json": "{}\n" });
-    fx.commitEdit({ "locales/zh.json": '{"a":"b"}\n', "src/i18n/en.json": '{"a":"b"}\n' });
+    const fx = fixture({ "locales/zh.md": "z\n", "src/i18n/en.txt": "e\n" });
+    fx.commitEdit({ "locales/zh.md": "z\nmore\n", "src/i18n/en.txt": "e\nmore\n" });
 
     const out = ask(fx);
-    expect(nonSource(out)).toEqual(["locales/zh.json", "src/i18n/en.json"]);
+    expect(nonSource(out)).toEqual(["locales/zh.md", "src/i18n/en.txt"]);
     expect(out.narrowed).toBe(false);
   }, 120_000);
 
   it("XSPEC-545 R2: configuration, dependency lists and CI files keep non-source-file although no test mentions them", () => {
-    const files = { "tsconfig.json": "{}\n", "package-lock.json": "{}\n", "requirements.txt": "a==1\n", ".github/workflows/ci.yml": "on: push\n", ".env.example": "A=1\n", "Dockerfile": "FROM x\n", "app.config.yaml": "a: 1\n" };
+    // Files whose name looks like a document (so the document rule does not refuse them) but that are configuration or dependency lists.
+    const files = { "requirements.txt": "a==1\n", "constraints.txt": "a<2\n", "CMakeLists.txt": "project(x)\n", ".github/PULL_REQUEST_TEMPLATE.md": "t\n" };
     const fx = fixture(files);
     fx.commitEdit(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v + "# edit\n"])));
 
@@ -183,11 +184,11 @@ describe("XSPEC-545 R2: egr affected-tests, from the CLI", () => {
   }, 120_000);
 
   it("XSPEC-545 R2: a file inside a test directory keeps non-source-file although no test mentions it", () => {
-    const fx = fixture({ "test/data/x.json": "{}\n" });
-    fx.commitEdit({ "test/data/x.json": '{"a":1}\n' });
+    const fx = fixture({ "test/data/x.md": "x\n" });
+    fx.commitEdit({ "test/data/x.md": "x\nmore\n" });
 
     const out = ask(fx);
-    expect(nonSource(out)).toEqual(["test/data/x.json"]);
+    expect(nonSource(out)).toEqual(["test/data/x.md"]);
     expect(out.narrowed).toBe(false);
   }, 120_000);
 
@@ -228,7 +229,7 @@ describe("XSPEC-545 R2: egr affected-tests, from the CLI", () => {
   }, 120_000);
 
   it("XSPEC-545 R2: a test source too large to read counts as mentioning the file, so non-source-file stays", () => {
-    const fx = fixture({ "docs/guide.md": "g\n", "test/big.txt": "x".repeat(MAX_TEST_SOURCE_BYTES + 1) });
+    const fx = fixture({ "docs/guide.md": "g\n", "pytest.ini": "x".repeat(MAX_TEST_SOURCE_BYTES + 1) });
     fx.commitEdit({ "docs/guide.md": "g\nmore\n" });
 
     const out = ask(fx);
@@ -236,25 +237,44 @@ describe("XSPEC-545 R2: egr affected-tests, from the CLI", () => {
   }, 120_000);
 
   it.skipIf(process.getuid?.() === 0)("XSPEC-545 R2: a test source that cannot be read counts as mentioning the file, so non-source-file stays", () => {
-    const fx = fixture({ "docs/guide.md": "g\n", "test/locked.txt": "nothing here\n" });
+    const fx = fixture({ "docs/guide.md": "g\n", "pytest.ini": "nothing here\n" });
     fx.commitEdit({ "docs/guide.md": "g\nmore\n" });
-    chmodSync(join(fx.repo, "test/locked.txt"), 0o000);
+    chmodSync(join(fx.repo, "pytest.ini"), 0o000);
     try {
-      // The mode change makes test/locked.txt a changed file of its own (in a test directory, refused): docs/guide.md must be kept beside it.
-      expect(nonSource(ask(fx))).toEqual(["docs/guide.md", "test/locked.txt"]);
+      // The unreadable test configuration may show up as a changed file of its own (refused); docs/guide.md must be kept either way.
+      expect(nonSource(ask(fx))).toContain("docs/guide.md");
     } finally {
-      chmodSync(join(fx.repo, "test/locked.txt"), 0o644);
+      chmodSync(join(fx.repo, "pytest.ini"), 0o644);
     }
   }, 120_000);
 
   it("XSPEC-545 R2: a test file that git lists but the work tree no longer has is skipped, it does not keep every file", () => {
-    const fx = fixture({ "docs/guide.md": "g\n", "test/gone.txt": "x\n" });
+    const fx = fixture({ "docs/guide.md": "g\n", "pytest.ini": "x\n" });
     fx.commitEdit({ "docs/guide.md": "g\nmore\n" });
-    rmSync(join(fx.repo, "test/gone.txt"));
+    rmSync(join(fx.repo, "pytest.ini"));
 
     const out = ask(fx);
-    // The removed test file is itself a changed file in a test directory (refused); docs/guide.md is let through.
-    expect(nonSource(out)).toEqual(["test/gone.txt"]);
+    // The removed test configuration is itself a changed file (refused); docs/guide.md is let through.
+    expect(nonSource(out)).toEqual(["pytest.ini"]);
+  }, 120_000);
+
+  it("XSPEC-545 R2: a changed file that is not a document (db/migrations/001.sql) keeps non-source-file although nobody mentions it, while docs/guide.md changed with it is let through", () => {
+    const fx = fixture({ "db/migrations/001.sql": "create table t (a int);\n", "docs/guide.md": "g\n" });
+    fx.commitEdit({ "db/migrations/001.sql": "create table t (a int, b int);\n", "docs/guide.md": "g\nmore\n" });
+
+    const out = ask(fx);
+    expect(nonSource(out)).toEqual(["db/migrations/001.sql"]);
+    expect(out.narrowed).toBe(false);
+    expect(fx.egr(["affected-tests", "HEAD^1", "--list"]).stdout).toBe("ALL\n");
+  }, 120_000);
+
+  it("XSPEC-545 R2: a large data file under test/ (test/fixtures/big.bin, over 4 MiB) is not scanned, so an unmentioned docs/guide.md is still let through", () => {
+    const fx = fixture({ "test/fixtures/big.bin": "x".repeat(MAX_TEST_SOURCE_BYTES + 1), "docs/guide.md": "g\n" });
+    fx.commitEdit({ "docs/guide.md": "g\nmore\n" });
+
+    const out = ask(fx);
+    expect(out.reasons).toEqual([]);
+    expect(out.narrowed).toBe(true);
   }, 120_000);
 
   it("XSPEC-545 R2: a prompt file that a source file of the program names keeps non-source-file although no test mentions it, while docs/guide.md changed with it is let through", () => {
@@ -291,6 +311,11 @@ describe("XSPEC-545 R2: the small rules", () => {
     }
   });
 
+  it("XSPEC-545 R2: isDocumentLike takes documents, images and licence-like names, and not scripts, data, styles or source", () => {
+    for (const f of ["docs/guide.md", "a/b.MDX", "x.markdown", "x.rst", "x.adoc", "notes.txt", "logo.png", "a.JPG", "a.jpeg", "a.gif", "a.svg", "a.webp", "favicon.ico", "LICENSE", "LICENSE-MIT", "NOTICE", "AUTHORS", "CODEOWNERS", "README", "shim/egr-mcp/LICENSE"]) expect(isDocumentLike(f), f).toBe(true);
+    for (const f of ["db/migrations/001.sql", "run.sh", "a.css", "a.html", "a.json", "a.yml", "a.yaml", "a.swift", "a.lua", "scripts/hooks/pre-commit", "a.proto", "a.d.mts", "Dockerfile", "a.bin", "LICENSE.sh"]) expect(isDocumentLike(f), f).toBe(false);
+  });
+
   it("XSPEC-545 R2: mentionNeedles gives the file name and each folder above it, and a single-segment folder only with its slash", () => {
     expect(mentionNeedles("CHANGELOG.md")).toEqual(["changelog.md"]);
     expect(mentionNeedles("docs/guide.md")).toEqual(["guide.md", "docs/", "docs\\"]);
@@ -298,7 +323,8 @@ describe("XSPEC-545 R2: the small rules", () => {
   });
 
   it("XSPEC-545 R2: isTestSource takes a file in a test directory and the test tools' configuration, and not source or documents", () => {
-    for (const f of ["test/a.md", "src/a.test.ts", "vitest.config.ts", "jest.config.js", ".mocharc.json", "package.json", "pytest.ini", "sub/package.json"]) expect(isTestSource(f), f).toBe(true);
-    for (const f of ["src/a.ts", "docs/guide.md", "README.md", "tsconfig.json"]) expect(isTestSource(f), f).toBe(false);
+    for (const f of ["test/a.ts", "src/a.test.ts", "vitest.config.ts", "jest.config.js", ".mocharc.json", "package.json", "pytest.ini", "sub/package.json", "ava.config.cjs", "mocha.opts", "phpunit.xml.dist"]) expect(isTestSource(f, [".ts", ".js"]), f).toBe(true);
+    // A data file under test/ is not scanned (a large fixture must not switch the feature off), nor is source outside a test place.
+    for (const f of ["test/a.md", "test/fixtures/big.bin", "test/data.json", "src/a.ts", "docs/guide.md", "README.md", "tsconfig.json"]) expect(isTestSource(f, [".ts", ".js"]), f).toBe(false);
   });
 });

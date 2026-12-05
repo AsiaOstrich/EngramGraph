@@ -20,9 +20,10 @@
  * - `untested-function`: a changed function that is not test code, and no test reaches it within the depth.
  * - `non-source-file`: a changed file egr does not index — configuration, dependencies, documents, prompts. What it
  *   changes is not in the call graph, so no list drawn from the call graph covers it. Except (XSPEC-545 R2): a file
- *   that no test source and no source file of the program mentions by file name or by its folder's path, and that is
- *   not a fixture, a translation, a configuration or dependency file, a dot-file or a file in a test directory, is no
- *   reason (`non-source-mentions.ts` says what is read, how it is matched and what it cannot see).
+ *   that looks like a document (`.md`, `.txt`, an image, `LICENSE` ...), that no test source and no source file of the
+ *   program mentions by file name or by its folder's path, and that is not a fixture, a translation, a configuration
+ *   or dependency file, a dot-file or a file in a test directory, is no reason (`non-source-mentions.ts` says what is
+ *   read, how it is matched and what it cannot see).
  * - `outside-function`: a changed line that belongs to no function (top-level code, an import, a constant). Except
  *   (XSPEC-545 R1, JavaScript / TypeScript / TSX only; every other language keeps this reason): a changed import or
  *   top-level `const` / `let` / `var` whose names are not exported is traced to the functions of the same file that use
