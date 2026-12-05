@@ -10,6 +10,7 @@
  * exist, which the engine refuses with a binder error, the way it refuses a real bad batch.
  *
  *   EGR_FAIL_WRITE_BATCH   which write statement fails (unset = none fails: the control run)
+ *   EGR_FAIL_BEGIN         "1": the engine refuses `BEGIN TRANSACTION` (the first statement of every fragment)
  *   EGR_RYUGRAPH_PATH      absolute path of the ryugraph the CLI loads
  */
 import { createRequire } from "node:module";
@@ -17,6 +18,13 @@ import { createRequire } from "node:module";
 const target = Number(process.env.EGR_FAIL_WRITE_BATCH ?? "0");
 const ryu = createRequire(import.meta.url)(process.env.EGR_RYUGRAPH_PATH);
 const prepare = ryu.Connection.prototype.prepare;
+const query = ryu.Connection.prototype.query;
+if (process.env.EGR_FAIL_BEGIN === "1") {
+  ryu.Connection.prototype.query = function (cypher, ...rest) {
+    if (/^\s*BEGIN TRANSACTION/i.test(cypher)) return Promise.reject(new Error("Runtime exception: injected refusal of BEGIN TRANSACTION"));
+    return query.call(this, cypher, ...rest);
+  };
+}
 let writes = 0;
 
 ryu.Connection.prototype.prepare = function (cypher, ...rest) {

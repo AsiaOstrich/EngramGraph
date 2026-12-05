@@ -373,7 +373,7 @@ describe("XSPEC-547 R3: a batch that fails half way leaves the graph as it was",
         ],
         edges: [],
       };
-      await expect(writeFragment(conn, bad)).rejects.toThrow(/writeFragment: batch 2 of 2: Function nodes \(1 rows\).*nothing of this fragment was written.*no_such_column/s);
+      await expect(writeFragment(conn, bad)).rejects.toThrow(/writeFragment: batch 2 of 2: Function nodes \(1 rows\).*nothing of this fragment was written \(earlier fragments of the same run may already be committed\).*no_such_column/s);
       // The message names tables, never an id: cli/run.ts reads "provider" / "confidence" in a message as a missing column.
       await expect(writeFragment(conn, bad)).rejects.not.toThrow(/providers|confidence-f-bad/);
 
@@ -386,8 +386,12 @@ describe("XSPEC-547 R3: a batch that fails half way leaves the graph as it was",
     });
   });
 
-  const inject = (failBatch: number | null) => ({
-    env: { EGR_RYUGRAPH_PATH: RYU, ...(failBatch ? { EGR_FAIL_WRITE_BATCH: String(failBatch) } : {}) },
+  const inject = (failBatch: number | null, failBegin = false) => ({
+    env: {
+      EGR_RYUGRAPH_PATH: RYU,
+      ...(failBatch ? { EGR_FAIL_WRITE_BATCH: String(failBatch) } : {}),
+      ...(failBegin ? { EGR_FAIL_BEGIN: "1" } : {}),
+    },
     nodeArgs: ["--import", join(REPO_ROOT, "test", "helpers", "fail-nth-write.mjs")],
   });
 
@@ -418,6 +422,21 @@ describe("XSPEC-547 R3: a batch that fails half way leaves the graph as it was",
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/writeFragment: batch 2 of \d+: \w+ nodes /);
     expect(r.stderr).toMatch(/nothing of this fragment was written/);
+    // A run writes several fragments; the message must not read as "the whole run was undone".
+    expect(r.stderr).toMatch(/earlier fragments of the same run may already be committed/);
+    expect(await counts(db)).toEqual({ functions: 0, modules: 1, sentinel: 1 });
+  }, 120_000);
+
+  it("the engine refuses to open the transaction: the error still says writeFragment, exit status is not 0, nothing is written", async () => {
+    const proj = join(scratch, "proj-r3-begin");
+    writeBigProject(proj);
+    const db = join(scratch, "r3-begin.db");
+    await withGraph(db, (conn) => conn.execute("MERGE (:Module {id: 'sentinel', path: 'sentinel'})"));
+    const { env, nodeArgs } = inject(null, true);
+    const r = egr(["index", proj], db, env, nodeArgs);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/writeFragment: opening the transaction failed, nothing of this fragment was written/);
+    expect(r.stderr).toMatch(/injected refusal of BEGIN TRANSACTION/);
     expect(await counts(db)).toEqual({ functions: 0, modules: 1, sentinel: 1 });
   }, 120_000);
 

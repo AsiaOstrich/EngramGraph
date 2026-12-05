@@ -145,7 +145,7 @@ function shouldOverwrite(
 //
 // The overwrite policy above is unchanged. What changed is how many times the engine is asked. The first version
 // of `writeFragment` awaited one read and one MERGE per node and per edge: tens of thousands of round trips for a
-// real repository, which is where the time of `egr index` went (110 Go files: 58 s, of which parsing was under 1 s).
+// real repository, which is where the time of `egr index` went (gin, 99 indexed files: median of 3 runs 50.9 s on a loaded machine; XSPEC-547's CPU profile put parsing and extraction under 1 s of it).
 //
 // Now a fragment is written as a few statements per label:
 //   1. read the provenance of the nodes (edges) about to be written, one `UNWIND` query per chunk;
@@ -405,7 +405,8 @@ const inFlight = new WeakMap<GraphConnection, Promise<unknown>>();
  * (subject to the overwrite policy above for provenance-bearing labels).
  *
  * The fragment is one transaction (XSPEC-547 R3): if any statement fails, nothing of it stays in the graph and the
- * error says which batch it was. Calls on one connection are run one after the other, so a second fragment can
+ * error says which batch it was. The transaction ends at the fragment: one `egr index` writes several (code, documents,
+ * a SCIP overlay) and the ones already committed stay if a later one fails. Calls on one connection are run one after the other, so a second fragment can
  * never end up inside the first one's transaction.
  */
 export async function writeFragment(conn: GraphConnection, fragment: GraphFragment): Promise<void> {
@@ -437,9 +438,10 @@ async function writeInTransaction(conn: GraphConnection, fragment: GraphFragment
     else edgesByKind.set(key, [e]);
   }
 
-  await conn.execute("BEGIN TRANSACTION");
-  let current = "planning the batches";
+  let current = "opening the transaction";
   try {
+    await conn.execute("BEGIN TRANSACTION");
+    current = "planning the batches";
     const steps: Step[] = [];
     for (const [label, nodes] of nodesByLabel) steps.push(...(await planNodes(conn, label, nodes)));
     for (const edges of edgesByKind.values()) steps.push(...(await planEdges(conn, edges)));
@@ -454,6 +456,10 @@ async function writeInTransaction(conn: GraphConnection, fragment: GraphFragment
     // the failures it did not (an error thrown by our own planning between two statements).
     await conn.execute("ROLLBACK").catch(() => undefined);
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`writeFragment: ${current} failed, nothing of this fragment was written: ${msg}`, { cause: err });
+    throw new Error(
+      `writeFragment: ${current} failed, nothing of this fragment was written ` +
+        `(earlier fragments of the same run may already be committed): ${msg}`,
+      { cause: err },
+    );
   }
 }
