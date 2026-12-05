@@ -460,7 +460,7 @@ it("XSPEC-541 R4: egr --help describes affected-tests as a list to run first, sa
   expect(entry).toMatch(/run first/i);
   expect(entry).toMatch(/do not skip the other tests/i);
   // --list: ALL on any error, empty when nothing changed (XSPEC-541 R3).
-  expect(entry).toMatch(/exactly ALL on ANY error/);
+  expect(entry).toMatch(/exactly ALL on ANY failure/);
   expect(entry).toMatch(/when nothing changed, stdout is empty and the exit status is 0/);
   // Nowhere does it say the rest may be skipped.
   expect(entry).not.toMatch(/(?<!do not )skip the (other|remaining) tests|safe to skip|can skip/i);

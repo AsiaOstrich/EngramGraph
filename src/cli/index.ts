@@ -190,13 +190,15 @@ Commands:
                                   analysed. --list prints only the test file
                                   paths, one per line, or exactly ALL (reasons
                                   on stderr) when narrowed is false, and also
-                                  exactly ALL on ANY error (the error on
+                                  exactly ALL on ANY failure (the error on
                                   stderr, exit status not 0); when nothing
                                   changed, stdout is empty and the exit status
                                   is 0. Exit 0 for both answers; 1 for a ref
-                                  git does not know, a bad --depth, a locked
-                                  graph, or a file edited after the index (run
-                                  "egr index <dir> --incremental" first).
+                                  git does not know, a bad --depth, a
+                                  directory that is not a git work tree, a
+                                  locked graph, or a file edited after the
+                                  index (run "egr index <dir> --incremental"
+                                  first).
                                   Its accuracy has not been measured yet:
                                   treat the list as tests to run
                                   first, and do not skip the other tests on
