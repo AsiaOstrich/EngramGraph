@@ -47,7 +47,12 @@ import { /* ... */ } from "engramgraph";
 
 ### `writeFragment(conn, fragment: GraphFragment): Promise<void>`
 
-持久化一个与供应商无关的 `{ nodes, edges }` 片段。
+持久化一个与供应商无关的 `{ nodes, edges }` 片段。数据行分批写入（每个 label、再按值类型分组，
+每 `WRITE_BATCH_SIZE` = 500 行一条 `UNWIND` 语句，而不是每个节点或边一次查询），片段是
+**一个事务**：任何一批失败，这个片段就一行都不会留在图里，错误信息会指出是哪一批
+（`writeFragment: batch 2 of 5: ...`）。事务以单个片段为界：一次 `egr index` 会写多个片段
+（代码、文档、SCIP 叠加），整次运行不是原子的，前面已提交的片段在后面失败时会保留。
+同一连接上的两次 `writeFragment` 会排队，一个做完才做下一个。覆盖规则（`provider` / `confidence` / `origin`）不变。
 
 ### Schema（DDL）
 
