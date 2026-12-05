@@ -69,6 +69,11 @@ function safeDepth(depth: number): number {
   return Math.min(Math.max(Math.trunc(depth), 1), 10);
 }
 
+/**
+ * `line` is selected only to order by: two functions of one file can share a name (the blocks of a test file are named by
+ * their title, XSPEC-544; overloads), and `ORDER BY file, name` alone left the order of such a tie to the database, which
+ * returned it scrambled on a long list and differently from one machine to the next. File, name, line, id is total.
+ */
 function toNodes(rows: Array<Record<string, unknown>>): CallNode[] {
   return rows.map((r) => ({ id: String(r.id), name: String(r.name), file: String(r.file) }));
 }
@@ -99,8 +104,8 @@ export async function callers(
   const t = targetPattern(file);
   const rows = await conn.query(
     `MATCH (c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match})
-     RETURN DISTINCT c.id AS id, c.name AS name, c.file AS file
-     ORDER BY file, name`,
+     RETURN DISTINCT c.id AS id, c.name AS name, c.file AS file, c.start_line AS line
+     ORDER BY file, name, line, id`,
     { name, ...t.params },
   );
   return toNodes(rows);
@@ -117,8 +122,8 @@ export async function callees(
   const t = targetPattern(file);
   const rows = await conn.query(
     `MATCH (f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function)
-     RETURN DISTINCT g.id AS id, g.name AS name, g.file AS file
-     ORDER BY file, name`,
+     RETURN DISTINCT g.id AS id, g.name AS name, g.file AS file, g.start_line AS line
+     ORDER BY file, name, line, id`,
     { name, ...t.params },
   );
   return toNodes(rows);

@@ -313,6 +313,22 @@ it("XSPEC-544 R1: after a line is inserted above an it(...) block, egr index --c
   expect(callers(fx, "sumValues")).toEqual([{ id: "a.test.ts#test@6:14", name: "it: adds", file: "a.test.ts" }]);
 }, 120_000);
 
+it("XSPEC-544: callers lists callers that share a file and a name in the order of their lines, every time (a tie in ORDER BY file, name was left to the database)", () => {
+  // 300 blocks all named `it: same` in one file: the file and the name tie for every pair, so only the line tells them
+  // apart. `ORDER BY file, name` alone left the order of a tie to the database, and it came back scrambled (and on CI
+  // on Linux, in another order than on a developer's machine, which is how this was found with only two blocks).
+  const n = 300;
+  const lines = ['import { sumValues } from "./src/calc";'];
+  for (let i = 0; i < n; i++) lines.push('it("same", () => { sumValues(1, 2); });');
+  const fx = fixture({ files: { "many.test.ts": lines.join("\n") + "\n" } });
+  const ids = callers(fx, "sumValues").filter((c) => c.file === "many.test.ts").map((c) => Number(/@(\d+):/.exec(c.id)![1]));
+  expect(ids).toHaveLength(n);
+  expect(ids).toEqual(Array.from({ length: n }, (_, i) => i + 2));
+  // callees reads the same order rule
+  const callees = fx.egr(["callees", "it: same", "--json", "--file", "many.test.ts"]);
+  expect(callees.status, callees.stderr).toBe(0);
+}, 120_000);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // R3 (the byte-for-byte regression is xspec544-non-test-unchanged.test.ts)
 // ---------------------------------------------------------------------------------------------------------------------
