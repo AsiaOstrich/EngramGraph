@@ -356,7 +356,8 @@ it("XSPEC-544 R5: explore's impact finds the it(...) test, and its reading note 
   const sym = out.symbols.find((s) => s.name === "sumValues");
   expect(sym?.impact?.tests, r.stdout).toEqual(["it: adds (a.test.ts:5)"]);
   expect(out.note).toContain("impact comes from the graph's call edges");
-  expect(out.note).not.toMatch(/it\(\.\.\.\)|anonymous|has no caller/);
+  expect(out.note).not.toMatch(/it\(\.\.\.\)|has no caller|tests written that way/);
+  expect(out.note).toMatch(/anonymous callback outside a JavaScript or TypeScript test file/);
   expect(out.note).toMatch(/interface/);
   expect(out.note).toMatch(/callback/);
   expect(out.note).toMatch(/reflection/);
@@ -369,6 +370,7 @@ it("XSPEC-544 R5: the affected-tests note and the diff-impact judgment note no l
   const a = affected(fx);
   expect(a.note).not.toMatch(/anonymous it\(/);
   expect(a.note).toMatch(/HTTP route, a dynamic import, a mock or reflection/);
+  expect(a.note).toMatch(/anonymous callback or block outside JavaScript and TypeScript test files/);
   const d = JSON.parse(fx.egr(["diff-impact", "HEAD", "--json"]).stdout) as { testJudgment: string };
   expect(d.testJudgment).not.toMatch(/is not in the graph\.$/);
   expect(d.testJudgment).toMatch(/JavaScript \/ TypeScript test file/);

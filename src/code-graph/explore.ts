@@ -842,7 +842,7 @@ function readingNote(testsLeftOut: number, includeTestsFlag: string, withImpact:
   return (
     `Each snippet is the file's own text starting at that line (up to ${MAX_SNIPPET_LINES} lines, to the next definition); it is not the whole file — open the file for the rest. What was not shown is named under notExpanded.` +
     // "none found" is what the call edges say, not a proof: a call through an interface, a callback or reflection has no edge.
-    (withImpact ? ` impact comes from the graph's call edges: "none found" is not "nobody calls it" when the call goes through an interface, a callback passed as an argument or reflection.` : "") +
+    (withImpact ? ` impact comes from the graph's call edges: "none found" is not "nobody calls it" when the call goes through an interface, a callback passed as an argument or reflection, or is made inside an anonymous callback outside a JavaScript or TypeScript test file.` : "") +
     (testsLeftOut > 0 ? ` ${testsLeftOut} test function(s) were left out on purpose; pass ${includeTestsFlag} to list them.` : "")
   );
 }
