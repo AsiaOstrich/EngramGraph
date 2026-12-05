@@ -237,7 +237,7 @@ export function locate(manifest: ParseManifest, topReal: string, relPath: string
 
 const quoteIfSpaced = (p: string): string => (/\s/.test(p) ? `"${p}"` : p);
 
-interface Definition {
+export interface Definition {
   id: string;
   name: string;
   file: string;
@@ -261,6 +261,41 @@ function isExerciseCode(file: string): boolean {
     .split("/")
     .slice(0, -1)
     .some((seg) => ["examples", "example", "benches", "benchmarks"].includes(seg.toLowerCase()));
+}
+
+/**
+ * The rows `MATCH (f:Function) ... RETURN f.id, f.name, f.file, f.start_line, f.end_line, f.definition_lines,
+ * f.definition_end_lines` as definitions per graph file id, and the names per file whose range is not known (no end
+ * line, or lists that do not line up): a guessed range would be a fabricated one. One id with several definitions (an
+ * overload) gives one entry per definition.
+ */
+export function groupDefinitions(rows: ReadonlyArray<Record<string, unknown>>): { definitionsByFile: Map<string, Definition[]>; unknownByFile: Map<string, string[]> } {
+  const definitionsByFile = new Map<string, Definition[]>();
+  const unknownByFile = new Map<string, string[]>();
+  for (const r of rows) {
+    const file = String(r.file);
+    const id = String(r.id);
+    const name = String(r.name);
+    const starts = parseLineList(r.startLines);
+    const ends = parseLineList(r.endLines);
+    const defs: Definition[] = [];
+    if (starts && ends && starts.length === ends.length && starts.length > 1) {
+      starts.forEach((s, i) => defs.push({ id, name, file, startLine: s, endLine: ends[i]! }));
+    } else if (r.startLine != null && r.endLine != null && !starts) {
+      defs.push({ id, name, file, startLine: Number(r.startLine), endLine: Number(r.endLine) });
+    } else {
+      // No end line (a row an older egr wrote and the file was not parsed again since, or one a SCIP overlay filled in), or
+      // a list that does not line up: the range is not known, and a guessed range would be a fabricated one.
+      const list = unknownByFile.get(file) ?? [];
+      list.push(name);
+      unknownByFile.set(file, list);
+      continue;
+    }
+    const list = definitionsByFile.get(file) ?? [];
+    list.push(...defs);
+    definitionsByFile.set(file, list);
+  }
+  return { definitionsByFile, unknownByFile };
 }
 
 export interface DiffImpactOptions {
@@ -375,31 +410,7 @@ export async function diffImpact(conn: GraphConnection, manifest: ParseManifest 
     }
   }
 
-  const definitionsByFile = new Map<string, Definition[]>();
-  const unknownByFile = new Map<string, string[]>();
-  for (const r of rows) {
-    const file = String(r.file);
-    const id = String(r.id);
-    const name = String(r.name);
-    const starts = parseLineList(r.startLines);
-    const ends = parseLineList(r.endLines);
-    const defs: Definition[] = [];
-    if (starts && ends && starts.length === ends.length && starts.length > 1) {
-      starts.forEach((s, i) => defs.push({ id, name, file, startLine: s, endLine: ends[i]! }));
-    } else if (r.startLine != null && r.endLine != null && !starts) {
-      defs.push({ id, name, file, startLine: Number(r.startLine), endLine: Number(r.endLine) });
-    } else {
-      // No end line (a row an older egr wrote and the file was not parsed again since, or one a SCIP overlay filled in), or
-      // a list that does not line up: the range is not known, and a guessed range would be a fabricated one.
-      const list = unknownByFile.get(file) ?? [];
-      list.push(name);
-      unknownByFile.set(file, list);
-      continue;
-    }
-    const list = definitionsByFile.get(file) ?? [];
-    list.push(...defs);
-    definitionsByFile.set(file, list);
-  }
+  const { definitionsByFile, unknownByFile } = groupDefinitions(rows);
 
   const functions: ChangedFunction[] = [];
   const outsideFunctions: DiffImpactResult["outsideFunctions"] = [];
