@@ -1,0 +1,32 @@
+{
+  "name": "egr-mcp",
+  "version": "0.1.0",
+  "description": "Alias for the EngramGraph MCP server. Use: npx -y -p engramgraph egr-mcp",
+  "license": "MIT",
+  "author": "AsiaOstrich",
+  "type": "module",
+  "bin": {
+    "egr-mcp": "index.js"
+  },
+  "files": [
+    "index.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "engramgraph": ">=0.17.0-0 <1.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AsiaOstrich/EngramGraph.git",
+    "directory": "shim/egr-mcp"
+  },
+  "homepage": "https://github.com/AsiaOstrich/EngramGraph#readme",
+  "bugs": {
+    "url": "https://github.com/AsiaOstrich/EngramGraph/issues"
+  },
+  "keywords": ["engramgraph", "mcp", "egr-mcp"]
+}
