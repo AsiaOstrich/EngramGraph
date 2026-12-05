@@ -189,12 +189,16 @@ Commands:
                                   in no function, a file that could not be
                                   analysed. --list prints only the test file
                                   paths, one per line, or exactly ALL (reasons
-                                  on stderr) when narrowed is false. Exit 0
-                                  either way; 1 for a ref git does not know or
-                                  a file edited after the index (run "egr
-                                  index <dir> --incremental" first; --list
-                                  still prints ALL). Its accuracy has not been
-                                  measured yet: treat the list as tests to run
+                                  on stderr) when narrowed is false, and also
+                                  exactly ALL on ANY error (the error on
+                                  stderr, exit status not 0); when nothing
+                                  changed, stdout is empty and the exit status
+                                  is 0. Exit 0 for both answers; 1 for a ref
+                                  git does not know, a bad --depth, a locked
+                                  graph, or a file edited after the index (run
+                                  "egr index <dir> --incremental" first).
+                                  Its accuracy has not been measured yet:
+                                  treat the list as tests to run
                                   first, and do not skip the other tests on
                                   the strength of it (a test that reaches the
                                   code through a route, a dynamic import or a
@@ -416,6 +420,18 @@ function warnIfGraphIsNewer(dbPath: string): void {
  */
 let openedForWriting: GraphConnection | null = null;
 
+/**
+ * `egr affected-tests ... --list` (XSPEC-541 R3): a CI script that reads only stdout takes an empty stdout for "nothing
+ * to run", so EVERY failure under `--list` must still leave stdout exactly `ALL` (exit status and stderr as for any
+ * error). `listMode` says this run is that command; until the arguments are parsed it is a guess from the raw words (an
+ * unknown option makes `parseArgs` throw before there is a `cmd`), then it is set from what was parsed. `listWritten`:
+ * the answer was already printed, so a later failure must not add a second line to it.
+ */
+const affectedList = {
+  listMode: process.argv.slice(2).includes("affected-tests") && process.argv.slice(2).includes("--list"),
+  listWritten: false,
+};
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
@@ -453,6 +469,7 @@ async function main(): Promise<void> {
   });
 
   const [cmd, a1, a2] = positionals;
+  affectedList.listMode = cmd === "affected-tests" && values.list === true;
 
   // A one-shot command whose reader has gone (`| head`, a killed `egr watch` that started this run) still finishes: the
   // checkpoint and the exit status come after the printing. See closed-output.ts. Not for the commands that talk to a
@@ -1101,6 +1118,7 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
         // The CI form: paths only, or exactly ALL. What made it ALL goes to stderr, so stdout stays comparable.
         const text = formatAffectedTestsList(r);
         if (text !== "") process.stdout.write(text + "\n");
+        affectedList.listWritten = true;
         for (const x of r.reasons) process.stderr.write(`egr: affected-tests: narrowed: false — ${x.detail}\n`);
       } else out(r, values.json, (d) => formatAffectedTests(d as typeof r));
       // A file edited after the index is diff-impact's refusal: the report above says "run everything", and the exit
@@ -1186,6 +1204,8 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
 }
 
 main().catch((err) => {
+  // Fail toward running everything: a CI script that compares stdout with ALL must not read an error as "run nothing".
+  if (affectedList.listMode && !affectedList.listWritten) process.stdout.write("ALL\n");
   process.stderr.write(`egr: ${err instanceof Error ? err.message : String(err)}\n`);
   // The engine's own text ("Could not set lock on file") does not say who holds
   // it or what to do. Another process has the graph open for writing — an

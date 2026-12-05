@@ -361,6 +361,48 @@ it("XSPEC-541 R2: a ref git does not know is an error (exit 1, no answer)", () =
   expect(missing.stderr).toMatch(/affected-tests requires a <git-ref>/);
 }, 120_000);
 
+it("XSPEC-541 R3: under --list a ref git does not know still prints exactly ALL on stdout, with the error on stderr and a non-zero exit", () => {
+  const fx = fixture();
+  const r = fx.egr(["affected-tests", "no-such-ref", "--list"]);
+  expect(r.status).not.toBe(0);
+  expect(r.stdout).toBe("ALL\n");
+  expect(r.stderr).toMatch(/no-such-ref/);
+  // A missing <git-ref> is the same: an error, and ALL.
+  const missing = fx.egr(["affected-tests", "--list"]);
+  expect(missing.status).not.toBe(0);
+  expect(missing.stdout).toBe("ALL\n");
+  expect(missing.stderr).toMatch(/affected-tests requires a <git-ref>/);
+}, 120_000);
+
+it("XSPEC-541 R3: under --list a bad --depth or an unknown option still prints exactly ALL on stdout, with the error on stderr and a non-zero exit", () => {
+  const fx = fixture();
+  for (const bad of ["0", "11", "abc"]) {
+    const r = fx.egr(["affected-tests", "HEAD", "--list", "--depth", bad]);
+    expect(r.status, `--depth ${bad}`).not.toBe(0);
+    expect(r.stdout, `--depth ${bad}`).toBe("ALL\n");
+    expect(r.stderr).toMatch(/--depth/);
+  }
+  // An unknown option fails while the arguments are parsed, before the command is known: still ALL.
+  const u = fx.egr(["affected-tests", "HEAD", "--list", "--no-such-option"]);
+  expect(u.status).not.toBe(0);
+  expect(u.stdout).toBe("ALL\n");
+  expect(u.stderr).toMatch(/no-such-option/);
+  // Without --list an error prints nothing on stdout, as before.
+  const plain = fx.egr(["affected-tests", "no-such-ref"]);
+  expect(plain.status).not.toBe(0);
+  expect(plain.stdout).toBe("");
+}, 120_000);
+
+it("XSPEC-541 R3: when nothing changed, --list prints nothing and exits 0 (there is nothing to test)", () => {
+  const fx = fixture();
+  const r = fx.egr(["affected-tests", "HEAD", "--list"]);
+  expect(r.status, r.stderr).toBe(0);
+  expect(r.stdout).toBe("");
+  const j = json(fx.egr(["affected-tests", "HEAD", "--json"]));
+  expect(j.narrowed).toBe(true);
+  expect(j.tests).toEqual([]);
+}, 120_000);
+
 it("XSPEC-541: affected-tests on a graph another process holds open for writing exits 1 and names the lock, not an empty list", async () => {
   const fx = fixture();
   // A real change, so the answer needs the graph (with nothing changed there is nothing to read and nothing to lock).
@@ -394,7 +436,8 @@ it("XSPEC-541: affected-tests on a graph another process holds open for writing 
     const r = fx.egr(["affected-tests", "HEAD", "--list"]);
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(1);
     expect(r.stderr).toMatch(/Could not set lock|another process has this graph open/);
-    expect(r.stdout).toBe("");
+    // R3: an error under --list still leaves stdout exactly ALL, never an empty "nothing to run".
+    expect(r.stdout).toBe("ALL\n");
   } finally {
     holder.kill();
   }
@@ -416,6 +459,9 @@ it("XSPEC-541 R4: egr --help describes affected-tests as a list to run first, sa
   expect(entry).toMatch(/accuracy has not been measured/i);
   expect(entry).toMatch(/run first/i);
   expect(entry).toMatch(/do not skip the other tests/i);
+  // --list: ALL on any error, empty when nothing changed (XSPEC-541 R3).
+  expect(entry).toMatch(/exactly ALL on ANY error/);
+  expect(entry).toMatch(/when nothing changed, stdout is empty and the exit status is 0/);
   // Nowhere does it say the rest may be skipped.
   expect(entry).not.toMatch(/(?<!do not )skip the (other|remaining) tests|safe to skip|can skip/i);
 }, 60_000);
