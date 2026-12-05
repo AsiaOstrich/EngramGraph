@@ -20,7 +20,14 @@
  * - `untested-function`: a changed function that is not test code, and no test reaches it within the depth.
  * - `non-source-file`: a changed file egr does not index — configuration, dependencies, documents, prompts. What it
  *   changes is not in the call graph, so no list drawn from the call graph covers it.
- * - `outside-function`: a changed line that belongs to no function (top-level code, an import, a constant).
+ * - `outside-function`: a changed line that belongs to no function (top-level code, an import, a constant). Except
+ *   (XSPEC-545 R1, JavaScript / TypeScript / TSX only; every other language keeps this reason): a changed import or
+ *   top-level `const` / `let` / `var` whose names are not exported is traced to the functions of the same file that use
+ *   them (`top-level-uses.ts`), those count as changed functions, and the line is no reason when every one of them is
+ *   reached by a test (or is test code). Top-level code that runs (`init()`, an initializer with a call), an exported
+ *   name (`export const`, `export { X }`, `module.exports`), a name no function uses, a use outside every function, a
+ *   deleted line and a file that does not parse are not traced: the reason stays. Following another file's use of the
+ *   name is not done.
  * - `not-analysed`: a changed source file diff-impact could not analyse (see its `notAnalysed`).
  *
  * A changed function that shares its name with another function of the same file (two classes with a `run` method)
@@ -52,7 +59,8 @@ import { cleanGitEnv } from "../code-graph/incremental.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import type { ParseManifest } from "../code-graph/parse-manifest.js";
 import { attemptNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
-import { diffImpact, type DiffImpactResult } from "./diff-impact.js";
+import { diffImpact, groupDefinitions, locate, type DiffImpactResult } from "./diff-impact.js";
+import { isTraceableFile, traceOutsideLines, type UsingFunction } from "./top-level-uses.js";
 
 /** The most calls `--depth` may ask for: the call walk ({@link testsReaching}, through `callers`) goes no further. */
 export const MAX_AFFECTED_DEPTH = 10;
@@ -124,7 +132,13 @@ const range = (a: number, b: number): string => (a === b ? `${a}` : `${a}-${b}`)
  * Every reason the list may not stand in for the suite, from diff-impact's answer and the walk. One rule per
  * {@link NarrowReasonKind}, each on its own line so it can be read (and cut) alone.
  */
-export function narrowReasons(d: DiffImpactResult, reached: ReadonlySet<string>, sharedName: ReadonlySet<string> = new Set()): NarrowReason[] {
+export function narrowReasons(
+  d: DiffImpactResult,
+  reached: ReadonlySet<string>,
+  sharedName: ReadonlySet<string> = new Set(),
+  /** The `outsideFunctions` entries of `d` traced to functions that are all reached (XSPEC-545 R1): no reason for them. */
+  clearedOutside: ReadonlySet<DiffImpactResult["outsideFunctions"][number]> = new Set(),
+): NarrowReason[] {
   const reasons: NarrowReason[] = [];
   const changed = [...new Map(d.functions.map((f) => [f.id, f])).values()]; // two definitions of one id: one reason
   const untestedDetail = (f: DiffImpactResult["functions"][number]): string =>
@@ -133,7 +147,7 @@ export function narrowReasons(d: DiffImpactResult, reached: ReadonlySet<string>,
       : `${f.name} (${f.file}:${range(f.startLine, f.endLine)}) changed and no test reaches it`;
   for (const f of changed) if (!f.isTest && !reached.has(f.id)) reasons.push({ kind: "untested-function", file: f.file, function: f.name, detail: untestedDetail(f) });
   for (const i of d.ignoredFiles) reasons.push({ kind: "non-source-file", file: i.file, detail: `${i.file} changed and is ${i.reason}; what it changes is not in the call graph` });
-  for (const o of d.outsideFunctions) reasons.push({ kind: "outside-function", file: o.file, detail: `${o.file}: changed line(s) in no function (${[...o.lines.map(([a, b]) => `line ${range(a!, b!)}`), ...(o.deletedAfter ?? []).map((n) => `lines deleted after line ${n}`)].join(", ")})` });
+  for (const o of d.outsideFunctions) if (!clearedOutside.has(o)) reasons.push({ kind: "outside-function", file: o.file, detail: `${o.file}: changed line(s) in no function (${[...o.lines.map(([a, b]) => `line ${range(a!, b!)}`), ...(o.deletedAfter ?? []).map((n) => `lines deleted after line ${n}`)].join(", ")})` });
   for (const n of d.notAnalysed) reasons.push({ kind: "not-analysed", file: n.file, detail: `${n.file} could not be analysed [${n.reason}]: ${n.detail}` });
   return reasons;
 }
@@ -161,6 +175,32 @@ async function idsSharingName(conn: GraphConnection, fns: ReadonlyArray<{ id: st
   }
   for (const f of fns) if ((idsByKey.get(`${f.file}\u0000${f.name}`)?.size ?? 0) > 1) shared.add(f.id);
   return shared;
+}
+
+/**
+ * XSPEC-545 R1: for each changed line outside every function, the functions of the same file that use the name those
+ * lines define (see `top-level-uses.ts` for what is traced and what is refused). An entry that is not in the map is not
+ * traced and stays `outside-function`.
+ */
+async function traceOutsideEntries(conn: GraphConnection, manifest: ParseManifest, topReal: string, d: DiffImpactResult): Promise<Map<DiffImpactResult["outsideFunctions"][number], UsingFunction[]>> {
+  const traced = new Map<DiffImpactResult["outsideFunctions"][number], UsingFunction[]>();
+  for (const o of d.outsideFunctions) {
+    if (!isTraceableFile(o.file) || (o.deletedAfter?.length ?? 0) > 0) continue;
+    const located = locate(manifest, topReal, o.file);
+    if (!located) continue;
+    const rows = await conn.query(
+      `MATCH (f:Function) WHERE f.file = $file
+       RETURN f.id AS id, f.name AS name, f.file AS file, f.start_line AS startLine, f.end_line AS endLine,
+              f.definition_lines AS startLines, f.definition_end_lines AS endLines
+       ORDER BY file, startLine, id`,
+      { file: located.id },
+    );
+    const { definitionsByFile, unknownByFile } = groupDefinitions(rows);
+    if ((unknownByFile.get(located.id)?.length ?? 0) > 0) continue; // a function whose range is not known: nothing can be placed
+    const result = traceOutsideLines(located.abs, o.lines, false, definitionsByFile.get(located.id) ?? []);
+    if (result.traced) traced.set(o, result.users);
+  }
+  return traced;
 }
 
 /**
@@ -214,8 +254,13 @@ export async function affectedTests(conn: GraphConnection, manifest: ParseManife
   };
   for (const file of changedTestFiles(d)) fileEntry(file).changed = true;
 
+  // XSPEC-545 R1: a changed line outside every function that defines a name (an import, a top-level const) makes the
+  // functions of the same file that use the name changed functions too, so the same walk finds their tests.
+  const traced = manifest ? await traceOutsideEntries(conn, manifest, realpathSync(gitTop(opts.repoDir ?? process.cwd())), d) : new Map<DiffImpactResult["outsideFunctions"][number], UsingFunction[]>();
   // The walk, once per changed function (two definitions of one id share their callers).
-  const changed = [...new Map(d.functions.map((f) => [f.id, f])).values()];
+  const changedById = new Map<string, { id: string; name: string; file: string }>(d.functions.map((f) => [f.id, f]));
+  for (const users of traced.values()) for (const u of users) if (!changedById.has(u.id)) changedById.set(u.id, u);
+  const changed = [...changedById.values()];
   const reach = new Map<string, ReachingCaller[]>();
   for (const f of changed) reach.set(f.id, (await testsReaching(conn, { id: f.id, name: f.name, file: f.file }, depth)).tests);
   const sharedName = await idsSharingName(conn, changed);
@@ -234,7 +279,9 @@ export async function affectedTests(conn: GraphConnection, manifest: ParseManife
   const tests = [...byFile.values()]
     .map((t) => ({ ...t, reaches: [...t.reaches].sort((a, b) => a.hops - b.hops || (a.function < b.function ? -1 : a.function > b.function ? 1 : 0)) }))
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  const reasons = narrowReasons(d, reached, sharedName);
+  // A traced entry is no reason when every function that uses its names is test code or has a test that reaches it.
+  const clearedOutside = new Set([...traced].filter(([, users]) => users.every((u) => isTestPath(u.file) || reached.has(u.id))).map(([o]) => o));
+  const reasons = narrowReasons(d, reached, sharedName, clearedOutside);
   return {
     ref,
     depth,

@@ -189,7 +189,16 @@ Commands:
                                   file that is not source code (config,
                                   dependencies, docs, prompts), a changed line
                                   in no function, a file that could not be
-                                  analysed. --list prints only the test file
+                                  analysed. A changed import or top-level
+                                  const / let / var that is not exported is
+                                  traced to the functions of the same file
+                                  that use it, and their tests are listed
+                                  (JavaScript and TypeScript only: in every
+                                  other language such a line stays "in no
+                                  function"; top-level code that runs, an
+                                  exported name, a name no function uses, and
+                                  a use outside any function stay too).
+                                  --list prints only the test file
                                   paths, one per line, or exactly ALL (reasons
                                   on stderr) when narrowed is false, and also
                                   exactly ALL on ANY failure (the error on
