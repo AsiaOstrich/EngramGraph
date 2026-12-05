@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: MIT
+// implements XSPEC-545 (R2)
+/**
+ * XSPEC-545 R2: which changed files that `egr` does not index (documents, notes, images ...) are certain to have
+ * nothing to do with any test, so that `egr affected-tests` need not answer "run everything" because of them.
+ *
+ * ## The rule (decision 893)
+ *
+ * A changed non-source file is cleared when BOTH hold:
+ *
+ * 1. It is not one of the files that are always refused ({@link isAlwaysRefused}).
+ * 2. No test source ({@link isTestSource}) of the work tree mentions its file name, or the path of the folder it is in
+ *    (or of a folder above it), see {@link mentionNeedles}.
+ *
+ * Everything else keeps `non-source-file`. The rule only ever removes a reason when it is sure; every doubt keeps it:
+ * a test source that cannot be read counts as mentioning the file, and when the list of files itself cannot be read
+ * nothing is cleared.
+ *
+ * ## Always refused, mentioned or not
+ *
+ * A file a test or the program reads without naming it in the test: a fixture (a path with `fixture` or `testdata` in
+ * it, also `__snapshots__` and `__mocks__`), a translation (a `locale`, `i18n` or `l10n` folder), configuration and
+ * dependency lists (`package.json`, lock files, `tsconfig*`, `*.config.*`, `.env*`, `Dockerfile*`, `Makefile`, any
+ * dot-file, anything under a dot-folder such as `.github/`), and a file inside a test directory (`isTestPath`).
+ *
+ * ## What "mentions" means, and what it does not cover
+ *
+ * - Test sources are the files for which `isTestPath` is true (any extension: a `.md` or `.json` inside `test/` counts)
+ *   and the test configuration: `vitest.*`, `jest.*`, `playwright.*`, `cypress.*`, `karma.*`, `ava.*`, `.mocharc*`,
+ *   `pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `conftest.py`, `phpunit.xml*`, and `package.json` (of it
+ *   only `scripts` and the test tools' own keys, since `"files": ["CHANGELOG.md"]` says nothing about a test).
+ * - The files are the ones git lists (tracked, plus untracked that are not ignored), read from the work tree as it is
+ *   now, not from the base commit. `node_modules` is not read.
+ * - The match is on text, not on the meaning of the code: a test that builds the path from pieces
+ *   (`join("docs", "gu" + "ide.md")`) is not seen. Case is ignored (a case-insensitive file system), so a mention in a
+ *   different case counts as a mention.
+ * - Folder names: a folder of one segment (`docs`) is matched as `docs/`, because the bare word is in every test; a
+ *   folder of two or more segments (`docs/guide`) is matched as written, so `docs/guide` and `docs/guide/` both count.
+ *   Every folder above the file is tried, so a test that names `docs/` mentions `docs/guide/x.md` too. A file at the
+ *   top of the repository has no folder: only its file name is tried. A test that reads a folder without naming it
+ *   (`readdirSync(join(root, "docs"))`) is not seen; that is the price of not letting a short fragment clear (or
+ *   block) everything.
+ * - What is NOT covered: a file the product program (not a test) reads at run time, such as `src/prompts/x.txt`.
+ *   Only test sources are read, as decided; a test that runs the code reading it does not name it.
+ */
+
+import { spawnSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+
+import { cleanGitEnv } from "../code-graph/incremental.js";
+import { toPosixPath } from "../code-graph/path-utils.js";
+import { isTestPath } from "../code-graph/test-path.js";
+
+/** A test source larger than this is not read and counts as mentioning every file (when in doubt it blocks). */
+export const MAX_TEST_SOURCE_BYTES = 4 * 1024 * 1024;
+
+/** Files of the test tools' configuration that are not under a test directory. Matched on the file name. */
+const TEST_CONFIG_NAMES: readonly RegExp[] = [
+  /^(?:vitest|jest|playwright|cypress|karma|ava)\./i,
+  /^\.mocharc/i,
+  /^(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|conftest\.py|mocha\.opts)$/i,
+  /^phpunit\.xml/i,
+];
+
+/** The keys of `package.json` that configure running tests. The rest of the file says nothing about a test. */
+const PACKAGE_TEST_KEYS: readonly string[] = ["scripts", "jest", "vitest", "mocha", "ava", "c8", "nyc", "lint-staged", "husky"];
+
+/** A test source: a file in a test place (`isTestPath`) or the configuration of a test tool. */
+export function isTestSource(file: string): boolean {
+  const p = toPosixPath(file);
+  const name = basename(p);
+  return isTestPath(p) || name === "package.json" || TEST_CONFIG_NAMES.some((re) => re.test(name));
+}
+
+/** Names of the dependency lists and build files that are always refused (matched on the whole file name, lower case). */
+const ALWAYS_REFUSED_NAMES: ReadonlySet<string> = new Set([
+  "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "pnpm-workspace.yaml", "bun.lock", "bun.lockb",
+  "cargo.toml", "cargo.lock", "go.mod", "go.sum", "gemfile", "gemfile.lock", "composer.json", "composer.lock", "pipfile", "pipfile.lock",
+  "poetry.lock", "pyproject.toml", "setup.cfg", "setup.py", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "makefile",
+  "pytest.ini", "tox.ini", "conftest.py",
+]);
+
+/**
+ * Whether a changed non-source file keeps `non-source-file` whether or not a test names it. It errs towards refusing: a
+ * file that might be read as data, configuration or a dependency list is refused.
+ */
+export function isAlwaysRefused(file: string): boolean {
+  const p = toPosixPath(file);
+  const lower = p.toLowerCase();
+  const segments = lower.split("/");
+  const name = segments[segments.length - 1] ?? "";
+  if (isTestPath(p)) return true; // in a test directory, or named like a test
+  if (lower.includes("fixture") || lower.includes("testdata") || lower.includes("__snapshots__") || lower.includes("__mocks__")) return true;
+  if (segments.slice(0, -1).some((s) => s.includes("locale") || s.includes("i18n") || s.includes("l10n"))) return true;
+  if (segments.some((s) => s.startsWith("."))) return true; // .env*, .github/, .husky/, .eslintrc, .gitignore ...
+  if (ALWAYS_REFUSED_NAMES.has(name)) return true;
+  if (/^(?:tsconfig|jsconfig)[^/]*\.json$/.test(name) || /\.config\.[^/.]+$/.test(name) || /^dockerfile/.test(name) || /^docker-compose/.test(name)) return true;
+  if (/^requirements[^/]*\.txt$/.test(name) || /\.(?:csproj|sln|gradle)$/.test(name)) return true;
+  return false;
+}
+
+/**
+ * The strings whose presence in a test source means the test mentions `file` (a repository-relative path, `/`-separated):
+ * the file name, then each folder path above it (see the module comment), lower case, both separators.
+ */
+export function mentionNeedles(file: string): string[] {
+  const parts = toPosixPath(file).toLowerCase().split("/");
+  const needles = [parts[parts.length - 1] ?? ""];
+  for (let n = 1; n < parts.length; n++) {
+    const folder = parts.slice(0, n).join("/");
+    needles.push(n === 1 ? `${folder}/` : folder);
+  }
+  const both = needles.flatMap((s) => (s.includes("/") ? [s, s.replaceAll("/", "\\")] : [s]));
+  return [...new Set(both)].filter((s) => s.length > 0);
+}
+
+/** `package.json` reduced to the parts that configure a test; the whole text when it is not JSON. */
+function packageTestPart(text: string): string {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    return JSON.stringify(Object.fromEntries(PACKAGE_TEST_KEYS.filter((k) => k in parsed).map((k) => [k, parsed[k]])));
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * The text of one test source, lower case. `undefined` = the file is gone (listed by git but deleted in the work tree, or
+ * not a regular file: nothing to read). `null` = it could not be read or is too large: it counts as mentioning anything.
+ */
+function readTestSource(abs: string, name: string): string | undefined | null {
+  try {
+    const st = statSync(abs);
+    if (!st.isFile()) return undefined;
+    if (st.size > MAX_TEST_SOURCE_BYTES) return null;
+    const text = readFileSync(abs, "utf8");
+    return (name === "package.json" ? packageTestPart(text) : text).toLowerCase();
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? undefined : null;
+  }
+}
+
+/** The files git lists under `top` (tracked and untracked-not-ignored), `/`-separated. `null` when git cannot say. */
+function listWorkTreeFiles(top: string): string[] | null {
+  const r = spawnSync("git", ["-C", top, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    encoding: "utf8",
+    env: cleanGitEnv(),
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (r.status !== 0 || r.error) return null;
+  return r.stdout.split("\0").filter((f) => f.length > 0).map(toPosixPath);
+}
+
+/**
+ * Of the changed non-source files (`changed`, relative to the work tree's top `top`), the ones that may stop counting as
+ * a reason: not always refused, and mentioned by no test source. The result is a subset of `changed`; with any doubt it
+ * is smaller, never larger.
+ */
+export function clearableNonSourceFiles(top: string, changed: readonly string[]): Set<string> {
+  // The rule "a file that any test source mentions keeps the reason" is the loop below; the rule "some files are
+  // refused whether or not they are mentioned" is the filter on the next line. Each is one place, so each can be cut alone.
+  const pending = new Map(changed.filter((f) => !isAlwaysRefused(f)).map((f) => [f, mentionNeedles(f)]));
+  if (pending.size === 0) return new Set();
+  const files = listWorkTreeFiles(top);
+  if (files === null) return new Set(); // cannot list the tests: clear nothing
+  for (const rel of files) {
+    if (pending.size === 0) break;
+    if (!isTestSource(rel) || rel.split("/").includes("node_modules")) continue;
+    const text = readTestSource(join(top, rel), basename(rel));
+    if (text === undefined) continue;
+    for (const [file, needles] of pending) if (text === null || needles.some((n) => text.includes(n))) pending.delete(file);
+  }
+  return new Set(pending.keys());
+}

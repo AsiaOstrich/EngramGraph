@@ -192,7 +192,8 @@ describe("affectedTests over a real graph and git repository, in this process", 
     writeFileSync(join(repo, "src", "a.ts"), ["function f() {", "  return g();", "}", ""].join("\n"));
     writeFileSync(join(repo, "a.test.ts"), ["function testF() {", "  return f();", "}", ""].join("\n"));
     writeFileSync(join(repo, "src", "m.ts"), M.join("\n"));
-    writeFileSync(join(repo, "m.test.ts"), ["function testA() {", "  return new A().run();", "}", ""].join("\n"));
+    // The last line names the untracked file below, so a test mentions it (XSPEC-545 R2: a file no test mentions is no reason) and it stays a non-source change.
+    writeFileSync(join(repo, "m.test.ts"), ["function testA() {", "  return new A().run();", "}", "// reads mygraph.incremental-state.json", ""].join("\n"));
     git("init", "-q", "-b", "main");
     git("add", "-A");
     git("commit", "-q", "-m", "base");

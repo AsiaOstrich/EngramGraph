@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// implements XSPEC-541 (R1, R2, R3)
+// implements XSPEC-541 (R1, R2, R3), XSPEC-545 (R1, R2)
 /**
  * `egr affected-tests <git-ref>` — the test files that reach what the working tree changed since `<git-ref>`, and
  * whether that list may stand in for the whole suite.
@@ -19,7 +19,11 @@
  * Any one of these, each named in `reasons`:
  * - `untested-function`: a changed function that is not test code, and no test reaches it within the depth.
  * - `non-source-file`: a changed file egr does not index — configuration, dependencies, documents, prompts. What it
- *   changes is not in the call graph, so no list drawn from the call graph covers it.
+ *   changes is not in the call graph, so no list drawn from the call graph covers it. Except (XSPEC-545 R2): a file
+ *   that no test source mentions by file name or by its folder's path, and that is not a fixture, a translation, a
+ *   configuration or dependency file, a dot-file or a file in a test directory, is no reason (`non-source-mentions.ts`
+ *   says what is read, how it is matched and what it cannot see). A file a program reads without a test naming it
+ *   (`src/prompts/x.txt`) is not seen either: that is a stated limit.
  * - `outside-function`: a changed line that belongs to no function (top-level code, an import, a constant). Except
  *   (XSPEC-545 R1, JavaScript / TypeScript / TSX only; every other language keeps this reason): a changed import or
  *   top-level `const` / `let` / `var` whose names are not exported is traced to the functions of the same file that use
@@ -60,6 +64,7 @@ import { toPosixPath } from "../code-graph/path-utils.js";
 import type { ParseManifest } from "../code-graph/parse-manifest.js";
 import { attemptNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
 import { diffImpact, groupDefinitions, locate, type DiffImpactResult } from "./diff-impact.js";
+import { clearableNonSourceFiles } from "./non-source-mentions.js";
 import { isTraceableFile, traceOutsideLines, type UsingFunction } from "./top-level-uses.js";
 
 /** The most calls `--depth` may ask for: the call walk ({@link testsReaching}, through `callers`) goes no further. */
@@ -138,6 +143,8 @@ export function narrowReasons(
   sharedName: ReadonlySet<string> = new Set(),
   /** The `outsideFunctions` entries of `d` traced to functions that are all reached (XSPEC-545 R1): no reason for them. */
   clearedOutside: ReadonlySet<DiffImpactResult["outsideFunctions"][number]> = new Set(),
+  /** The `ignoredFiles` of `d` that are certain to have nothing to do with a test (XSPEC-545 R2), by path: no reason for them. */
+  clearedNonSource: ReadonlySet<string> = new Set(),
 ): NarrowReason[] {
   const reasons: NarrowReason[] = [];
   const changed = [...new Map(d.functions.map((f) => [f.id, f])).values()]; // two definitions of one id: one reason
@@ -146,7 +153,7 @@ export function narrowReasons(
       ? `${f.name} (${f.file}:${range(f.startLine, f.endLine)}) changed, and another function in ${f.file} has the same name: the walk goes by name and file, so a test it finds may reach the other one`
       : `${f.name} (${f.file}:${range(f.startLine, f.endLine)}) changed and no test reaches it`;
   for (const f of changed) if (!f.isTest && !reached.has(f.id)) reasons.push({ kind: "untested-function", file: f.file, function: f.name, detail: untestedDetail(f) });
-  for (const i of d.ignoredFiles) reasons.push({ kind: "non-source-file", file: i.file, detail: `${i.file} changed and is ${i.reason}; what it changes is not in the call graph` });
+  for (const i of d.ignoredFiles) if (!clearedNonSource.has(i.file)) reasons.push({ kind: "non-source-file", file: i.file, detail: `${i.file} changed and is ${i.reason}; what it changes is not in the call graph` });
   for (const o of d.outsideFunctions) if (!clearedOutside.has(o)) reasons.push({ kind: "outside-function", file: o.file, detail: `${o.file}: changed line(s) in no function (${[...o.lines.map(([a, b]) => `line ${range(a!, b!)}`), ...(o.deletedAfter ?? []).map((n) => `lines deleted after line ${n}`)].join(", ")})` });
   for (const n of d.notAnalysed) reasons.push({ kind: "not-analysed", file: n.file, detail: `${n.file} could not be analysed [${n.reason}]: ${n.detail}` });
   return reasons;
@@ -281,7 +288,9 @@ export async function affectedTests(conn: GraphConnection, manifest: ParseManife
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   // A traced entry is no reason when every function that uses its names is test code or has a test that reaches it.
   const clearedOutside = new Set([...traced].filter(([, users]) => users.every((u) => isTestPath(u.file) || reached.has(u.id))).map(([o]) => o));
-  const reasons = narrowReasons(d, reached, sharedName, clearedOutside);
+  // XSPEC-545 R2: a changed non-source file that no test source mentions (and is not a fixture, translation, configuration ...) is no reason.
+  const clearedNonSource = clearableNonSourceFiles(gitTop(opts.repoDir ?? process.cwd()), d.ignoredFiles.map((i) => i.file));
+  const reasons = narrowReasons(d, reached, sharedName, clearedOutside, clearedNonSource);
   return {
     ref,
     depth,
