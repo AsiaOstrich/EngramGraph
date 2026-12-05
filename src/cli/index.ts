@@ -403,7 +403,7 @@ and 1 without a report when it could not run (no <dir>, not a directory).
 "refs check" also exits 1 when any reference is "missing" (the full report is
 still printed); "unresolvable" does not fail it.
 
-Connect a coding assistant (MCP): claude mcp add egr -- npx egr-mcp
+Connect a coding assistant (MCP): claude mcp add egr -- npx -y -p engramgraph egr-mcp
   then confirm with: claude mcp list   (Codex/Cursor/Windsurf, and Windows: see docs/MCP.md)
 Run "egr doctor" if a language seems to be missing from your graph.`;
 
@@ -699,7 +699,7 @@ async function main(): Promise<void> {
           : t.networkStatus === "needed"
             ? `needs network: ${t.networkCommands.join(", ")} — ${t.algo.detail} (every other command works offline)`
             : `needs network: cannot be determined — ${t.algo.detail}. ${t.networkCommands.join(", ")} are the commands affected.`;
-      lines.push("", network, "connect an assistant: claude mcp add egr -- npx egr-mcp");
+      lines.push("", network, "connect an assistant: claude mcp add egr -- npx -y -p engramgraph egr-mcp");
       return lines.join("\n");
     });
     return;

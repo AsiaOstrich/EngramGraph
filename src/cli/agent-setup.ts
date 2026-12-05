@@ -38,7 +38,12 @@ export const MCP_SERVER_NAME = "egr";
 export const HOOK_MATCHER = "Edit|Write|MultiEdit";
 export const DEFAULT_HOOK_COMMAND = "egr hook post-edit";
 export const HOOK_TIMEOUT_SECONDS = 15;
-export const MCP_ENTRY: Readonly<Record<string, unknown>> = { type: "stdio", command: "npx", args: ["egr-mcp"] };
+/**
+ * `-p engramgraph` names the package the `egr-mcp` command is taken from. A bare `npx egr-mcp` would look up a package called
+ * `egr-mcp` on the npm registry when egr is not installed; that name is not ours, and whoever registered it would run on
+ * the user's machine (dependency confusion). With `-p`, npx never resolves `egr-mcp` as a package name.
+ */
+export const MCP_ENTRY: Readonly<Record<string, unknown>> = { type: "stdio", command: "npx", args: ["-y", "-p", "engramgraph", "egr-mcp"] };
 
 /** The block `egr setup` puts in CLAUDE.md. Two sentences: it says what exists and how to get rid of it. */
 export const INSTRUCTIONS_BLOCK = [
@@ -150,7 +155,7 @@ export function isEgrHook(h: unknown): boolean {
   return isObject(h) && typeof h.command === "string" && /\bhook post-edit\b/.test(h.command) && /\b(egr|engramgraph)\b/.test(h.command);
 }
 
-/** An MCP entry that starts egr's server (`npx egr-mcp`, `egr-mcp`, `node .../mcp/stdio.js` is NOT recognised: it was not written by egr). */
+/** An MCP entry that starts egr's server (`npx -y -p engramgraph egr-mcp`, `egr-mcp`, `node .../mcp/stdio.js` is NOT recognised: it was not written by egr). */
 export function isEgrMcpEntry(e: unknown): boolean {
   if (!isObject(e)) return false;
   const words = [e.command, ...(Array.isArray(e.args) ? e.args : [])].filter((w): w is string => typeof w === "string");

@@ -51,7 +51,7 @@ npx engramgraph index ./src
 Claude Code 只需一道指令：
 
 ```bash
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
 
 確認它真的生效——安裝本身不是證據，這個才是：
@@ -289,7 +289,7 @@ EngramGraph 內附一個 MCP server（stdio），讓任何支援 MCP 的助理�
 
 ```bash
 # Claude Code，使用已安裝的套件：
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
 
 server 只在查詢進行的期間握著圖，不是編輯器開多久就握多久——所以 `egr index`、`egr feedback`、

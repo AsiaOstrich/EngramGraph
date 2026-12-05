@@ -820,7 +820,7 @@ egr setup claude-code --remove        # take out exactly what the first line add
 
 | What | `--scope project` (default; in `--dir`, else the current directory) | `--scope user` |
 |------|------|------|
-| MCP server `egr` (`npx egr-mcp`) | `.mcp.json` | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` when that is set |
+| MCP server `egr` (`npx -y -p engramgraph egr-mcp`) | `.mcp.json` | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` when that is set |
 | PostToolUse hook, matcher `Edit\|Write\|MultiEdit`, command `egr hook post-edit` (timeout 15 s) | `.claude/settings.local.json` | `~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json` |
 | A block between `<!-- egr:begin -->` and `<!-- egr:end -->` | `CLAUDE.md` | `~/.claude/CLAUDE.md`, or `$CLAUDE_CONFIG_DIR/CLAUDE.md` |
 

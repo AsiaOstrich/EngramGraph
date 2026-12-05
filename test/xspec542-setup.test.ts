@@ -71,7 +71,11 @@ it("R1: setup claude-code registers the MCP server, adds the hook after another 
 
   const mcp = json(dir, ".mcp.json");
   expect(mcp.mcpServers.other).toEqual({ command: "other-mcp" });
-  expect(mcp.mcpServers.egr).toEqual({ type: "stdio", command: "npx", args: ["egr-mcp"] });
+  expect(mcp.mcpServers.egr).toEqual({ type: "stdio", command: "npx", args: ["-y", "-p", "engramgraph", "egr-mcp"] });
+  // the package the command comes from is named: npx must never look `egr-mcp` up as a package on the registry
+  expect(mcp.mcpServers.egr.args).toEqual(expect.arrayContaining(["-p", "engramgraph"]));
+  expect(mcp.mcpServers.egr.args.indexOf("-p") + 1).toBe(mcp.mcpServers.egr.args.indexOf("engramgraph"));
+  expect(mcp.mcpServers.egr.args.indexOf("engramgraph")).toBeLessThan(mcp.mcpServers.egr.args.indexOf("egr-mcp"));
 
   const md = read(dir, "CLAUDE.md");
   expect(md.startsWith("# My project\n\nExisting rules.\n")).toBe(true);

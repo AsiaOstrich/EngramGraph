@@ -19,7 +19,7 @@ graph DB from `ENGRAM_DB` (default `./.engram/graph.db`).
 
 ```bash
 # From an installed package:
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 
 # Or point at a local checkout's built bin:
 claude mcp add egr -- node /abs/path/to/EngramGraph/dist/mcp/stdio.js
@@ -28,10 +28,12 @@ claude mcp add egr -- node /abs/path/to/EngramGraph/dist/mcp/stdio.js
 To pin the graph location, pass the env var:
 
 ```bash
-claude mcp add egr --env ENGRAM_DB=/abs/path/.engram/graph.db -- npx egr-mcp
+claude mcp add egr --env ENGRAM_DB=/abs/path/.engram/graph.db -- npx -y -p engramgraph egr-mcp
 ```
 
 Verify with `claude mcp list` → `egr … ✓ Connected`.
+
+`-p engramgraph` says which package the `egr-mcp` command comes from. Write it exactly so: without it, npx looks up a package named `egr-mcp` on the npm registry when egr is not installed, and that name is not ours (whoever registers it would run their code on your machine). With `-p`, npx never takes `egr-mcp` for a package name.
 
 **Windows (PowerShell, not WSL).** Reported working on Windows 11 with a global
 install (`npm i -g engramgraph`), launching the bin through `cmd /c`:
@@ -40,7 +42,7 @@ install (`npm i -g engramgraph`), launching the bin through `cmd /c`:
 claude mcp add egr --scope local -e "ENGRAM_DB=C:\abs\path\.engram\graph.db" -- cmd /c egr-mcp
 ```
 
-The `npx egr-mcp` form above has **not** been verified on native Windows. If it
+The `npx -y -p engramgraph egr-mcp` form above has **not** been verified on native Windows. If it
 does not connect there, use the global install and the command above.
 
 **Windows: upgrading while `egr-mcp` is running.** Windows will not delete a
@@ -82,7 +84,7 @@ What to do:
    `package.json` of the package this server was started from, read from disk
    *at the moment you ask* (`installedVersion`), and `status` says which case it is.
    With a global install that is the package `npm i -g` replaces. With
-   `npx egr-mcp` in a project that has its own `node_modules/engramgraph`, or with
+   `npx -y -p engramgraph egr-mcp` in a project that has its own `node_modules/engramgraph`, or with
    `npm link`, it is that copy, not the global one: upgrading the global package
    then changes nothing this server reads.
 
@@ -122,7 +124,7 @@ the command/args/env are the same:
   "mcpServers": {
     "egr": {
       "command": "npx",
-      "args": ["egr-mcp"],
+      "args": ["-y", "-p", "engramgraph", "egr-mcp"],
       "env": { "ENGRAM_DB": "/abs/path/.engram/graph.db" }
     }
   }
@@ -230,7 +232,7 @@ Claude Code also defers MCP tool definitions: a definition is fetched only when 
 **How to turn it off.** Set `ENGRAM_MCP_ALWAYS_LOAD=none` in the environment the client starts `egr-mcp` with:
 
 ```bash
-claude mcp add egr --env ENGRAM_MCP_ALWAYS_LOAD=none -- npx egr-mcp
+claude mcp add egr --env ENGRAM_MCP_ALWAYS_LOAD=none -- npx -y -p engramgraph egr-mcp
 ```
 
 What you give up by turning it off: the assistant sees `explore` only if it thinks to search for it, and in the measurement above it did not. The variable is a comma-separated list of tool names (case does not matter); **when it is not set the list is `explore`, and when it is set it replaces that list**. So `none`, an empty value, or any list without `explore` leaves `explore` deferred, and `explore` in a list (`ENGRAM_MCP_ALWAYS_LOAD=explore`, which was how to turn it on before 0.17, still works) keeps it loaded. Only `explore` is recognised; naming another tool does nothing. It is read when the server starts, so restart the client after changing it.

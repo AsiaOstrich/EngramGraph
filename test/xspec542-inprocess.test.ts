@@ -79,7 +79,8 @@ describe("what counts as egr's", () => {
     expect(isEgrHook(null)).toBe(false);
   });
   it("isEgrMcpEntry recognises npx egr-mcp and a path to egr-mcp, not another server", () => {
-    expect(isEgrMcpEntry({ command: "npx", args: ["egr-mcp"] })).toBe(true);
+    expect(isEgrMcpEntry({ command: "npx", args: ["-y", "-p", "engramgraph", "egr-mcp"] })).toBe(true);
+    expect(isEgrMcpEntry({ command: "npx", args: ["egr-mcp"] })).toBe(true); // an entry an earlier egr wrote is still taken out
     expect(isEgrMcpEntry({ command: "/usr/local/bin/egr-mcp" })).toBe(true);
     expect(isEgrMcpEntry({ command: "cmd", args: ["/c", "egr-mcp.cmd"] })).toBe(true);
     expect(isEgrMcpEntry({ command: "node", args: ["server.js"] })).toBe(false);

@@ -557,7 +557,7 @@ egr setup claude-code --remove        # 只拿掉第一行加的东西
 
 | 内容 | `--scope project`（默认；在 `--dir`，没给就是当前目录） | `--scope user` |
 |------|------|------|
-| MCP 服务器 `egr`（`npx egr-mcp`） | `.mcp.json` | `~/.claude.json`；设了 `CLAUDE_CONFIG_DIR` 时是 `$CLAUDE_CONFIG_DIR/.claude.json` |
+| MCP 服务器 `egr`（`npx -y -p engramgraph egr-mcp`） | `.mcp.json` | `~/.claude.json`；设了 `CLAUDE_CONFIG_DIR` 时是 `$CLAUDE_CONFIG_DIR/.claude.json` |
 | PostToolUse hook，matcher `Edit\|Write\|MultiEdit`，命令 `egr hook post-edit`（超时 15 秒） | `.claude/settings.local.json` | `~/.claude/settings.json`，或 `$CLAUDE_CONFIG_DIR/settings.json` |
 | `<!-- egr:begin -->` 与 `<!-- egr:end -->` 之间的一段 | `CLAUDE.md` | `~/.claude/CLAUDE.md`，或 `$CLAUDE_CONFIG_DIR/CLAUDE.md` |
 

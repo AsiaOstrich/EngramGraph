@@ -53,7 +53,7 @@ access without being asked.
 One command for Claude Code:
 
 ```bash
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
 
 Confirm it took — the install is not the evidence, this is:
@@ -379,7 +379,7 @@ it off costs in **[docs/MCP.md](./docs/MCP.md)**).
 
 ```bash
 # Claude Code, from an installed package:
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
 
 The server holds the graph only while a query is running, not for as long as
