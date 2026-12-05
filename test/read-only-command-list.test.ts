@@ -8,6 +8,7 @@ import { GraphConnection } from "../src/graph-db/connection.js";
 import { initSchema } from "../src/graph-db/schema.js";
 import { READ_ONLY_COMMANDS } from "../src/cli/read-only-commands.js";
 import { diffImpact } from "../src/cli/diff-impact.js";
+import { affectedTests } from "../src/cli/affected-tests.js";
 import type { ParseManifest } from "../src/code-graph/parse-manifest.js";
 import { explore } from "../src/code-graph/index.js";
 import {
@@ -159,6 +160,12 @@ describe("read-only command list (XSPEC-374)", () => {
       const r = await diffImpact(c, diffManifest, "HEAD", { repoDir: gitRepo, codeExts: [".ts"] });
       const beta = r.functions.find((f) => f.name === "beta");
       return r.status === "ok" && beta !== undefined && beta.change === "body" && beta.callers.some((x) => x.name === "alpha");
+    },
+    // XSPEC-541: the same changed function, then the `callers` walk up to depth 3 — on a read-only connection. No test reaches
+    // beta here (alpha is not test code), so the walk ran and found beta's caller, and the answer is "not narrowed".
+    "affected-tests": async (c) => {
+      const r = await affectedTests(c, diffManifest, "HEAD", { repoDir: gitRepo, codeExts: [".ts"] });
+      return r.depth === 3 && !r.narrowed && r.reasons.some((x) => x.kind === "untested-function" && x.function === "beta");
     },
   };
 

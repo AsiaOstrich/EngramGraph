@@ -14,7 +14,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
-import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
+import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
@@ -32,6 +32,7 @@ import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS
 import { checkpointOrWarn } from "../graph-db/checkpoint.js";
 import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
+import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
 import type { GraphConnection } from "../graph-db/connection.js";
 
@@ -170,6 +171,40 @@ Commands:
                                   judgment is a guess from the file path (the
                                   graph has no test marker) and only direct
                                   callers count; the output says so. Read-only.
+  affected-tests <git-ref> [--depth N] [--list] [--json]
+                                  The test files to run first for what the
+                                  working tree changed since <git-ref>: the
+                                  changed functions (found as diff-impact
+                                  finds them, same rules), and the test
+                                  functions that reach each one through up to
+                                  --depth N calls (default 3, at most 10),
+                                  grouped by test file with the function
+                                  reached and the number of calls; a changed
+                                  test file is listed itself. Then
+                                  "narrowed: true|false" with every reason the
+                                  list may not stand in for the suite: a
+                                  changed function no test reaches, a changed
+                                  file that is not source code (config,
+                                  dependencies, docs, prompts), a changed line
+                                  in no function, a file that could not be
+                                  analysed. --list prints only the test file
+                                  paths, one per line, or exactly ALL (reasons
+                                  on stderr) when narrowed is false, and also
+                                  exactly ALL on ANY failure (the error on
+                                  stderr, exit status not 0); when nothing
+                                  changed, stdout is empty and the exit status
+                                  is 0. Exit 0 for both answers; 1 for a ref
+                                  git does not know, a bad --depth, a
+                                  directory that is not a git work tree, a
+                                  locked graph, or a file edited after the
+                                  index (run "egr index <dir> --incremental"
+                                  first).
+                                  Its accuracy has not been measured yet:
+                                  treat the list as tests to run
+                                  first, and do not skip the other tests on
+                                  the strength of it (a test that reaches the
+                                  code through a route, a dynamic import or a
+                                  mock is not in the call graph). Read-only.
   refs check <path...>            Check file-path/symbol references (in
                                   backticks) inside Markdown files or
                                   directories against the graph + git —
@@ -387,6 +422,18 @@ function warnIfGraphIsNewer(dbPath: string): void {
  */
 let openedForWriting: GraphConnection | null = null;
 
+/**
+ * `egr affected-tests ... --list` (XSPEC-541 R3): a CI script that reads only stdout takes an empty stdout for "nothing
+ * to run", so EVERY failure under `--list` must still leave stdout exactly `ALL` (exit status and stderr as for any
+ * error). `listMode` says this run is that command; until the arguments are parsed it is a guess from the raw words (an
+ * unknown option makes `parseArgs` throw before there is a `cmd`), then it is set from what was parsed. `listWritten`:
+ * the answer was already printed, so a later failure must not add a second line to it.
+ */
+const affectedList = {
+  listMode: process.argv.slice(2).includes("affected-tests") && process.argv.slice(2).includes("--list"),
+  listWritten: false,
+};
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
@@ -419,10 +466,12 @@ async function main(): Promise<void> {
       "max-chars": { type: "string" },
       debounce: { type: "string" },
       "include-tests": { type: "boolean" },
+      list: { type: "boolean" },
     },
   });
 
   const [cmd, a1, a2] = positionals;
+  affectedList.listMode = cmd === "affected-tests" && values.list === true;
 
   // A one-shot command whose reader has gone (`| head`, a killed `egr watch` that started this run) still finishes: the
   // checkpoint and the exit status come after the printing. See closed-output.ts. Not for the commands that talk to a
@@ -1057,6 +1106,31 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       }
       break;
     }
+    case "affected-tests": {
+      if (!a1) throw new Error("affected-tests requires a <git-ref> (a branch, tag or commit to compare the working tree with, for example: egr affected-tests origin/main)");
+      let depth: number | undefined;
+      if (values.depth !== undefined) {
+        if (!/^[1-9][0-9]*$/.test(values.depth) || Number(values.depth) > MAX_AFFECTED_DEPTH) {
+          throw new Error(`--depth must be an integer from 1 to ${MAX_AFFECTED_DEPTH} (got "${values.depth}")`);
+        }
+        depth = Number(values.depth);
+      }
+      const r = await cmdAffectedTests(conn, a1, resolveDbPath(loc), depth);
+      if (values.list) {
+        // The CI form: paths only, or exactly ALL. What made it ALL goes to stderr, so stdout stays comparable.
+        const text = formatAffectedTestsList(r);
+        if (text !== "") process.stdout.write(text + "\n");
+        affectedList.listWritten = true;
+        for (const x of r.reasons) process.stderr.write(`egr: affected-tests: narrowed: false — ${x.detail}\n`);
+      } else out(r, values.json, (d) => formatAffectedTests(d as typeof r));
+      // A file edited after the index is diff-impact's refusal: the report above says "run everything", and the exit
+      // status says the index must be brought up to date before the answer can narrow anything.
+      if (r.stale.length > 0) {
+        exitCode = 1;
+        for (const f of r.stale) process.stderr.write(`egr: affected-tests: INCOMPLETE — ${f} [stale]: edited after the graph was indexed; run "egr index <dir> --incremental" and ask again (exit 1)\n`);
+      }
+      break;
+    }
     case "refs": {
       if (a1 !== "check") throw new Error(`unknown refs subcommand: ${a1 ?? "(none)"} — only "refs check <path...>" is supported`);
       const paths = positionals.slice(2);
@@ -1132,6 +1206,8 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
 }
 
 main().catch((err) => {
+  // Fail toward running everything: a CI script that compares stdout with ALL must not read an error as "run nothing".
+  if (affectedList.listMode && !affectedList.listWritten) process.stdout.write("ALL\n");
   process.stderr.write(`egr: ${err instanceof Error ? err.message : String(err)}\n`);
   // The engine's own text ("Could not set lock on file") does not say who holds
   // it or what to do. Another process has the graph open for writing — an

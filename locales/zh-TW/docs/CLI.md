@@ -520,6 +520,31 @@ egr diff-impact HEAD~3 --json      # 同樣的內容，輸出成資料
 - `--json` 帶有 `ref`、`status`、`filesChanged`、`functions`（`id`、`name`、`file`、`startLine`、`endLine`、`change`、`signatureChanged`、`bodyChanged`、`added`、`isTest`、`callers` [`id`、`name`、`file`、`line`、`isTest`、`confidence`]、`hasTestCaller`）、`untestedFunctions`、`outsideFunctions`、`ignoredFiles`、`notAnalysed`、`testJudgment`，以及圖的索引健康度在答案附近有話要說時的 `indexHealth`。
 - 這個指令不做的事（決定不做，不是漏掉）：建議審查者（git blame 統計）與改動檔名對得上的文件（那是 `egr refs check` 的工作）。
 
+### `affected-tests <git-ref> [--depth N] [--list] [--json]`
+
+工作樹自 `<git-ref>` 以來的改動，**應該先跑**哪些測試檔（XSPEC-541；TypeScript 有 `vitest related` 依 import 關係做這件事，這裡則依呼叫圖、以函式為單位，egr 能建立索引的語言都適用）。它找改到的函式的方式與 `diff-impact` 完全相同（同樣的規則、同樣會拒絕的情況），從每個函式沿圖的呼叫邊往上走，最多 `--depth N` 層呼叫（預設 3，最多 10；與 `explore` 的 `impact` 是同一套走法），留下位在測試檔裡的函式。唯讀。
+
+```bash
+egr index . --incremental          # 讓圖跟上你改過的檔案
+egr affected-tests origin/main
+#  affected-tests vs origin/main (working tree), tests within 3 call(s) of a changed function: 1 test file(s)
+#    a.test.ts
+#      reaches g (src/b.ts) in 2 call(s) via testF
+#
+#  narrowed: true — every change the call graph can see is reached by a listed test
+#  …（節錄：輸出結尾會說明這份清單的準確度尚未量過）
+egr affected-tests origin/main --list    # a.test.ts（或恰為 ALL）
+```
+
+- **準確度還沒量過。** 請把清單當成先跑、取得快速回饋的測試，**不要據此略過其他測試**。經由 HTTP 路由、動態 import、mock 或反射才走到程式碼的測試不在呼叫圖裡；寫在匿名 `it("...", () => ...)` 回呼裡的呼叫沒有呼叫者節點，這類測試找不到（具名測試函式找得到）。漏選一個測試就是放過一個 bug。測試檔是從路徑判斷的（`test/`、`tests/`、`__tests__/`、`*_test.*`、`*.test.*`、`*.spec.*`、`test_*.py` ……）。
+- **每個測試檔**會寫出它走到哪個被改的函式、要幾層呼叫（最少的那條），以及經由它的哪些測試函式。本身就是改動檔的測試檔會直接列入（`changed: true`），不論它有沒有走到被改的函式。
+- **`narrowed: true|false`** 並附上全部理由。下列任一成立就是 `false`（應該全跑）：改到的非測試函式在深度內沒有任何測試走到（`untested-function`）；改到 egr 不建立索引的非原始碼檔，例如設定、相依、文件、提示詞（`non-source-file`）；有改動行不屬於任何函式，例如頂層程式碼、import、常數（`outside-function`）；有改動的原始碼檔 `diff-impact` 分析不了（`not-analysed`）。改到的函式若與同一檔案裡另一個函式同名（例如兩個類別各有一個 `run` 方法），一律算成沒有測試走到：走法是用名稱加檔案去問，找到的測試可能走到的是另一個；這些測試照樣列出。
+- **圖自己的檔案不算改動。** 圖放在預設位置（`./.engram/graph.db`）時，資料庫與它旁邊的檔案就在工作樹裡、未被追蹤。這些檔案、圖旁邊以它命名的檔案，以及任何 `.engram` 目錄底下的檔案，都不算改動的檔案；它們列在 `graphFilesIgnored`。
+- **`--list`** 只印測試檔路徑，一行一個，給 CI 腳本用。`narrowed` 為 false 時 stdout 恰為 `ALL`，理由印到 stderr，所以 `if [ "$(egr affected-tests origin/main --list)" = ALL ]` 就會全跑。不是 `ALL` 時，這份清單是先跑的，其餘測試仍要跑；準確度量準之前不要把它當成可略過的依據。與 `--json` 同用時以 `--list` 為準。**`--list` 下發生任何失敗時，stdout 也恰為 `ALL`**（git 不認得的 ref、沒給 `<git-ref>`、`--depth` 或選項錯誤、圖被鎖住、建索引後又被改過的檔案，以及其他任何失敗）：錯誤訊息印到 stderr，結束碼不是 0，所以只看 stdout 的腳本會全跑，而不是什麼都不跑。**沒有任何改動時 stdout 是空的，結束碼為 0**：沒有東西要測。
+- **結束碼。** 兩種答案都是 `0`（`narrowed` 為 true 或 false 都不是錯誤）。有改動的原始碼檔在建索引之後又被改過時為 `1`：報告照樣印出（`narrowed: false`，`--list` 下為 `ALL`），stderr 寫 `egr: affected-tests: INCOMPLETE — <file> [stale]: ... run "egr index <dir> --incremental"`。指令根本跑不起來時為 `1` 且沒有報告：沒給 `<git-ref>`、`--depth` 不是 1 到 10 的整數、git 不認得的 ref、目錄不在 git 工作樹內，或圖被另一個行程鎖住。在 `--list` 下，以上每一種情況 stdout 仍恰為 `ALL`。
+- `--json` 帶有 `ref`、`depth`、`narrowed`、`reasons`（`kind`、`file`、`untested-function` 才有的 `function`、`detail`）、`tests`（`file`、`changed`、`reaches` [`function`、`functionId`、`functionFile`、`hops`、`via`]）、`stale`、`graphFilesIgnored`、`note`、`testJudgment`，以及圖的索引健康度在答案附近有話要說時的 `indexHealth`。
+- 只有 CLI；目前還沒有對應的 MCP 工具。
+
 ### `lint <dir> [--exclude <glob>]... [--json]`
 
 檢查 `<dir>` 底下規格／決策文件的「取代關係」有沒有自相矛盾（DEC-140）。它用與 `egr index <dir> --docs` 相同的走訪、相同的 `--exclude` 規則、相同的 id 規則與同一個解析器讀同一批 Markdown，全程在記憶體內：**不用模型、不連網、不開啟也不寫入圖**（沒有 `.engram/graph.db` 也能跑，別的行程握著圖時也能跑），而且**發現本身不擋**（每份文件都判得出時結束碼 0）。

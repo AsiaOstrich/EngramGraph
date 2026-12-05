@@ -783,6 +783,31 @@ egr diff-impact HEAD~3 --json      # the same, as data
 - `--json` carries `ref`, `status`, `filesChanged`, `functions` (`id`, `name`, `file`, `startLine`, `endLine`, `change`, `signatureChanged`, `bodyChanged`, `added`, `isTest`, `callers` [`id`, `name`, `file`, `line`, `isTest`, `confidence`], `hasTestCaller`), `untestedFunctions`, `outsideFunctions`, `ignoredFiles`, `notAnalysed`, `testJudgment` and, when the graph's index health has something to say near the answer, `indexHealth`.
 - Not covered by this command (decided, not forgotten): a suggested reviewer (git blame statistics) and the documents a changed file name matches (that is `egr refs check`).
 
+### `affected-tests <git-ref> [--depth N] [--list] [--json]`
+
+The test files to **run first** for what your working tree changed since `<git-ref>` (XSPEC-541; `vitest related` does this by imports for TypeScript, this does it by the call graph, function by function, for every language egr indexes). It finds the changed functions exactly as `diff-impact` does (same rules, same refusals), walks up the graph's call edges from each one through up to `--depth N` calls (default 3, at most 10; the same walk as `explore`'s `impact`), and keeps the functions in test files. Read-only.
+
+```bash
+egr index . --incremental          # bring the graph up to the files you edited
+egr affected-tests origin/main
+#  affected-tests vs origin/main (working tree), tests within 3 call(s) of a changed function: 1 test file(s)
+#    a.test.ts
+#      reaches g (src/b.ts) in 2 call(s) via testF
+#
+#  narrowed: true — every change the call graph can see is reached by a listed test
+#  … (abridged: the output ends with the note that the list's accuracy has not been measured)
+egr affected-tests origin/main --list    # a.test.ts   (or exactly ALL)
+```
+
+- **Its accuracy has not been measured yet.** Treat the list as the tests to run first for quick feedback, and **do not skip the other tests on the strength of it**. A test that reaches the code through an HTTP route, a dynamic import, a mock or reflection is not in the call graph, and a call made inside an anonymous `it("...", () => ...)` callback has no caller node, so such a test is not found (a named test function is). A missed test is a bug let through. Test files are told by path (`test/`, `tests/`, `__tests__/`, `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py` ...).
+- **Each test file** says which changed function it reaches, in how many calls (the fewest), and through which of its test functions. A changed file that is itself a test file is listed (`changed: true`), whether or not it reaches a changed function.
+- **`narrowed: true|false`**, with every reason. It is `false` (run the whole suite) when any of these holds: a changed function that is not test code and that no test reaches within the depth (`untested-function`); a changed file that is not source code egr indexes, such as configuration, dependencies, documents or prompts (`non-source-file`); a changed line in no function, such as top-level code, an import or a constant (`outside-function`); a changed source file `diff-impact` could not analyse (`not-analysed`). A changed function that shares its name with another function of the same file (two classes with a `run` method) counts as reached by no test: the walk goes by name and file, so a test it finds may reach the other one; such tests are still listed.
+- **The graph's own files are not changes.** With the default graph location (`./.engram/graph.db`) the database and the files beside it sit in the work tree, untracked. They, any file beside the graph named after it, and anything under an `.engram` directory are not counted as changed files; they are named in `graphFilesIgnored`.
+- **`--list`** prints the test file paths only, one per line, for a CI script. When `narrowed` is false, stdout is exactly `ALL` and the reasons go to stderr, so `if [ "$(egr affected-tests origin/main --list)" = ALL ]` runs everything. When stdout is not `ALL`, the list is the tests to run first and the other tests must still run: until its accuracy is measured, do not treat it as grounds for skipping any. With `--json`, `--list` wins. **Any failure under `--list` also leaves stdout exactly `ALL`** (a ref git does not know, a missing `<git-ref>`, a bad `--depth` or option, a locked graph, a file edited after the index, any other failure): the error goes to stderr and the exit status is not 0, so a script that reads only stdout runs everything instead of nothing. **When nothing changed, stdout is empty and the exit status is 0**: there is nothing to test.
+- **Exit status.** `0` for both answers (`narrowed` true or false is not an error). `1` when a changed source file was edited after the index: the report is still printed (`narrowed: false`, `ALL` under `--list`) and stderr says `egr: affected-tests: INCOMPLETE — <file> [stale]: ... run "egr index <dir> --incremental"`. `1` with no report when the command could not run: no `<git-ref>`, a `--depth` that is not an integer from 1 to 10, a ref git does not know, a directory that is not a git work tree, or a graph another process holds locked. Under `--list` stdout is still exactly `ALL` for each of these.
+- `--json` carries `ref`, `depth`, `narrowed`, `reasons` (`kind`, `file`, `function` for `untested-function`, `detail`), `tests` (`file`, `changed`, `reaches` [`function`, `functionId`, `functionFile`, `hops`, `via`]), `stale`, `graphFilesIgnored`, `note`, `testJudgment` and, when the graph's index health has something to say near the answer, `indexHealth`.
+- CLI only; there is no MCP tool for it yet.
+
 ### `lint <dir> [--exclude <glob>]... [--json]`
 
 Two ways the replacement relations of the spec/decision documents under `<dir>` disagree with themselves (DEC-140). It reads the same Markdown documents `egr index <dir> --docs` reads (same walk, same `--exclude` globs, same id rules) with the same parser, in memory: **no model, no network, the graph is not opened or written** (it works with no `.engram/graph.db` and while another process holds it), and **findings do not block** (it exits 0 when every document could be judged).

@@ -51,4 +51,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // that rebuilds it, not migrated by a query. Executed against a read-only connection in
   // `test/read-only-command-list.test.ts`.
   "diff-impact",
+  // XSPEC-541: `affected-tests` is diff-impact plus the `callers` walk (plain MATCH over CALLS*1..N). It never writes.
+  // Executed against a read-only connection in `test/read-only-command-list.test.ts`.
+  "affected-tests",
 ]);
