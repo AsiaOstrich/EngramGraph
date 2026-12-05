@@ -200,7 +200,7 @@ function changedFiles(top: string, ref: string, isSource: (path: string) => bool
   return files;
 }
 
-interface Located {
+export interface Located {
   root: string;
   run: ManifestRun;
   /** The id the graph gave the file (`Function.file`, `Module.id`). */
@@ -210,7 +210,7 @@ interface Located {
 }
 
 /** Where a changed file sits in the index: under which root, and the id the graph knows it by. `null` = no run lists it. */
-function locate(manifest: ParseManifest, topReal: string, relPath: string): Located | null {
+export function locate(manifest: ParseManifest, topReal: string, relPath: string): Located | null {
   const abs = join(topReal, relPath);
   const roots = Object.entries(manifest.runs ?? {})
     .filter(([root]) => root !== MCP_INDEX_ROOT)

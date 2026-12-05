@@ -808,6 +808,44 @@ egr affected-tests origin/main --list    # a.test.ts   (or exactly ALL)
 - `--json` carries `ref`, `depth`, `narrowed`, `reasons` (`kind`, `file`, `function` for `untested-function`, `detail`), `tests` (`file`, `changed`, `reaches` [`function`, `functionId`, `functionFile`, `hops`, `via`]), `stale`, `graphFilesIgnored`, `note`, `testJudgment` and, when the graph's index health has something to say near the answer, `indexHealth`.
 - CLI only; there is no MCP tool for it yet.
 
+### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
+
+Connect egr to a coding assistant in one step (XSPEC-542). `<agent>` is `claude-code`; `codex` is **not provided yet** (`egr setup codex` prints `尚未提供` and exits 1, and changes nothing). It reads and writes the three files below and nothing else; it does not open the graph.
+
+```bash
+egr setup claude-code                 # this project: .mcp.json, .claude/settings.local.json, CLAUDE.md
+egr setup claude-code --scope user    # for every project of this user
+egr setup claude-code --remove        # take out exactly what the first line added
+```
+
+| What | `--scope project` (default; in `--dir`, else the current directory) | `--scope user` |
+|------|------|------|
+| MCP server `egr` (`npx egr-mcp`) | `.mcp.json` | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` when that is set |
+| PostToolUse hook, matcher `Edit\|Write\|MultiEdit`, command `egr hook post-edit` (timeout 15 s) | `.claude/settings.local.json` | `~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json` |
+| A block between `<!-- egr:begin -->` and `<!-- egr:end -->` | `CLAUDE.md` | `~/.claude/CLAUDE.md`, or `$CLAUDE_CONFIG_DIR/CLAUDE.md` |
+
+- **Existing settings are kept; egr only adds.** A hook someone else registered stays where it is and egr's group goes after it. An entry already named `egr` under `mcpServers` is never overwritten. The project-scope hook goes to `settings.local.json` (Claude Code's personal, not-committed settings file), so a teammate who does not have egr does not get a hook that cannot run; `--scope user` puts it in your own settings.
+- **A file is saved before it is changed** (`.engram/setup-backups/` for project scope, `egr-setup-backups/` in the Claude config directory for user scope, mode 0600), and **what was written is read back**: if a JSON file is not valid afterwards, or `CLAUDE.md` does not hold exactly one egr block, every file this run changed is put back (the ones it created are deleted) and the command exits 1 with the reason on stderr. A JSON file that is not valid to begin with is refused before anything is written. JSON files keep their indentation, line endings and final newline.
+- **Running it again changes nothing** (the output says `unchanged` for each file). A `CLAUDE.md` block from an older egr is replaced in place.
+- **`--remove` takes out only what egr added.** A file that is exactly what `setup` made from its saved original (nothing else touched it since) is **put back byte for byte**. A file that has changed since keeps every change: only egr's hook, MCP entry and block are taken out (a hook group shared with another hook keeps the other hook; an `egr` entry that is not egr's is kept). A file egr created and that holds nothing else is deleted. One that existed before and holds nothing else is left empty.
+- **`--hook-command <cmd>`** changes the command the hook runs (default `egr hook post-edit`, which needs `egr` on `PATH`; the output warns when it is not).
+- Not covered: Claude Code's own documentation lists `Edit` and `Write` as its file-editing tools; `MultiEdit` stays in the matcher for versions that have it. Close Claude Code before `--scope user`: it rewrites `~/.claude.json` itself.
+
+### `hook post-edit`
+
+The Claude Code PostToolUse hook that `setup claude-code` installs (XSPEC-542). Claude Code runs it after every edit and sends the call as JSON on stdin; it is not meant to be typed. For an edit of a source file it prints, as `additionalContext` for the agent, the **direct callers** of the function(s) the edit landed in as `name (file:line)`, and, next to them, the **top 3 files that changed together** with the edited file in git history (changed together at least twice, and still in `HEAD`).
+
+```bash
+echo '{"tool_name":"Edit","cwd":"/work/proj","tool_input":{"file_path":"/work/proj/src/b.ts","old_string":"x + 1","new_string":"x + 2"}}' | egr hook post-edit
+# {"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"EngramGraph: direct callers of the function(s) you just edited, found by file and position (not by name):\n- g (src/b.ts:1) has 1 direct caller(s): f (src/a.ts:2)\nFiles that most often changed together with src/b.ts in git history: src/c.ts (4x). ..."}}
+```
+
+- **The function is found by file and position, never by name.** The file as it is now is parsed again under its graph id, so the function and its current lines are known even though the graph was indexed before the edit; the lines the edit wrote (a `Write` is the whole file) pick the innermost function around them. Callers are the graph's CALLS edges into that function's id, so two functions that share a name in different files or scopes are not combined. The callers' own lines are the graph's (as of the last index, which the text says).
+- **It says nothing when there is nothing to say**: not a source file, the edit is in no function, the file is not in the index, or the changed function has no direct caller. The co-changed files are shown only next to callers.
+- **It never blocks and never fails: ANY error ends with exit status 0 and nothing on stdout or stderr** (no graph, a graph another process holds locked, bad JSON, a file that is gone, an option it does not know). It opens the graph read-only and never creates one.
+- **A record of its use**: every handled edit of a source file appends one line to `hook-usage.tsv` beside the graph (`.engram/`): time, session, file, functions, lines attached, and a note saying why nothing was attached (or `error: <kind>`).
+- Only direct callers; a call inside an anonymous callback has no caller in the graph. A function added since the last index is not in the graph and so has no callers to show.
+
 ### `lint <dir> [--exclude <glob>]... [--json]`
 
 Two ways the replacement relations of the spec/decision documents under `<dir>` disagree with themselves (DEC-140). It reads the same Markdown documents `egr index <dir> --docs` reads (same walk, same `--exclude` globs, same id rules) with the same parser, in memory: **no model, no network, the graph is not opened or written** (it works with no `.engram/graph.db` and while another process holds it), and **findings do not block** (it exits 0 when every document could be judged).
@@ -939,4 +977,4 @@ an input the graph does not contain — a symbol (`callers`, `callees`), a spec 
 (`impact`, `implementers`), a node id (`feedback`, `related`) or a module path
 (`implemented-by`). Through 0.12.0 several of these printed a message and exited
 `0`; scripts that relied on that must now handle exit `1`. `(none)` with exit `0`
-always means "it is in the graph and has no results". `cochange` reads git, not the graph: it exits `1` with `無法判定 (cannot determine)` when the directory is not a git work tree, no commit touches the file, or every commit that did was skipped; its `(none)` means the file has usable history and nothing else ever changed with it. `diff-impact` reads the graph and git: it exits `1` with the full report when some changed source file could not be analysed (edited after the index, not in the graph, deleted, failed to parse), and `1` without a report for a ref git does not know, a directory that is not a git work tree, a locked graph, or a graph written before `Function.end_line` existed. `lint` reads documents, not the graph: it exits `0` when every document was judged, with or without findings (it reports, it does not block), and `1` with the full report when a document has no status or no spec/decision document was found (無法判定), findings or not; `1` without a report means it could not run.
+always means "it is in the graph and has no results". `cochange` reads git, not the graph: it exits `1` with `無法判定 (cannot determine)` when the directory is not a git work tree, no commit touches the file, or every commit that did was skipped; its `(none)` means the file has usable history and nothing else ever changed with it. `diff-impact` reads the graph and git: it exits `1` with the full report when some changed source file could not be analysed (edited after the index, not in the graph, deleted, failed to parse), and `1` without a report for a ref git does not know, a directory that is not a git work tree, a locked graph, or a graph written before `Function.end_line` existed. `lint` reads documents, not the graph: it exits `0` when every document was judged, with or without findings (it reports, it does not block), and `1` with the full report when a document has no status or no spec/decision document was found (無法判定), findings or not; `1` without a report means it could not run. `setup` exits `1` when a file it would change is not valid JSON or a file it wrote does not read back valid (every file is then put back), and always for `codex` (not provided yet); `hook post-edit` exits `0` on every error and prints nothing.
