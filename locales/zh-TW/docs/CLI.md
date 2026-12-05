@@ -547,7 +547,7 @@ egr affected-tests origin/main --list    # a.test.ts（或恰為 ALL）
 
 ### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
 
-一步把 egr 接進 AI 程式助理（XSPEC-542）。`<agent>` 目前只有 `claude-code`；`codex` **尚未提供**（`egr setup codex` 會印出 `尚未提供`、結束碼 1，且什麼都不改）。它只讀寫下面三個檔案，不開啟圖。
+一步把 egr 接進 AI 程式助理（XSPEC-542）。`<agent>` 目前只有 `claude-code`；`codex` **尚未提供**（`egr setup codex` 會印出 `尚未提供`、結束碼 1，且什麼都不改）。它只讀寫下面三個檔案，加上它改動的檔案的備份原檔（位置見下面第二條），不開啟圖。
 
 ```bash
 egr setup claude-code                 # 這個專案：.mcp.json、.claude/settings.local.json、CLAUDE.md
@@ -564,9 +564,10 @@ egr setup claude-code --remove        # 只拿掉第一行加的東西
 - **既有設定一律保留，egr 只追加。** 別人註冊的 hook 留在原位，egr 的那一組加在它後面；`mcpServers` 下已經有名為 `egr` 的項目時不會被覆寫。專案層的 hook 寫進 `settings.local.json`（Claude Code 的個人、不進版控設定檔），所以沒裝 egr 的同事不會多出一個跑不動的 hook；`--scope user` 則寫進你自己的設定。
 - **改檔之前先備份**（專案層放 `.engram/setup-backups/`，使用者層放 Claude 設定目錄下的 `egr-setup-backups/`，權限 0600），而且**寫完會讀回驗證**：JSON 檔寫完不合法、或 `CLAUDE.md` 裡不是剛好一個 egr 區塊，這一次動過的檔案全部還原（這次新建的就刪掉），結束碼 1，原因印在 stderr。本來就不合法的 JSON 檔會在寫任何東西之前被拒絕。JSON 檔保留原本的縮排、換行字元與結尾換行。
 - **重複執行不會改變任何東西**（輸出對每個檔案寫 `unchanged`）。舊版 egr 寫的 `CLAUDE.md` 區塊會就地換成新的。
-- **`--remove` 只拿掉 egr 加的。** 檔案若恰好就是 `setup` 用備份原檔做出來的樣子（之後沒人動過），會**逐位元組還原**。之後被改過的檔案，每一處改動都保留，只拿掉 egr 的 hook、MCP 項目與區塊（和別人的 hook 同一組時，別人的 hook 留下；名為 `egr` 但不是 egr 寫的項目也留下）。egr 自己建立、而且沒有別的內容的檔案會刪掉；原本就存在、拿掉後沒有別的內容的檔案則留成空檔。
+- **`--remove` 只拿掉 egr 加的。** 檔案若恰好就是 `setup` 用備份原檔做出來的樣子（之後沒人動過），會**逐位元組還原**。之後被改過的檔案，每一處改動都保留，只拿掉 egr 的 hook、MCP 項目與區塊（和別人的 hook 同一組時，別人的 hook 留下；名為 `egr` 但不是 egr 寫的項目也留下）。egr 自己建立、而且沒有別的內容的檔案會刪掉；原本就存在、拿掉後沒有別的內容的檔案，JSON 檔留成 `{}`，`CLAUDE.md` 留成空檔。備份原檔會隨移除一起消失；備份目錄與其上的 `.engram/` 在空了的時候也會刪掉（裡面有任何別的東西就絕不刪）。
 - **`--hook-command <cmd>`** 改 hook 執行的指令（預設 `egr hook post-edit`，要求 `egr` 在 `PATH` 上；不在時輸出會警告）。
-- 未涵蓋：Claude Code 官方文件列出的檔案編輯工具是 `Edit` 與 `Write`；`MultiEdit` 留在 matcher 裡是給有這個工具的版本。`--scope user` 之前請先關掉 Claude Code：它自己也會改寫 `~/.claude.json`。
+- Claude Code 官方文件列出的檔案編輯工具是 `Edit` 與 `Write`；`MultiEdit` 留在 matcher 裡是給有這個工具的版本。
+- `--scope user` 之前請先關掉 Claude Code：它自己也會改寫 `~/.claude.json`。
 
 ### `hook post-edit`
 
@@ -579,8 +580,8 @@ echo '{"tool_name":"Edit","cwd":"/work/proj","tool_input":{"file_path":"/work/pr
 
 - **函式依檔案與位置找，不依名稱。** 現在這份檔案會以它在圖裡的 id 重新解析，所以即使圖是在這次編輯之前建的，也知道函式與它目前的行號；編輯寫下的行（`Write` 是整個檔案）決定包住它們的最內層函式。呼叫者來自指向該函式 id 的 CALLS 邊，因此不同檔案或不同範圍裡的同名函式不會被合併。呼叫者自己的行號是圖裡的（上次建索引時的），文字裡會寫出索引的時間。
 - **沒有東西可說就不輸出**：不是原始碼檔、編輯不在任何函式內、檔案不在索引裡，或被改的函式沒有直接呼叫者。常一起改的檔案只會跟著呼叫者一起出現。
-- **絕不擋住編輯，也絕不失敗：任何錯誤都以結束碼 0 結束，stdout 與 stderr 都沒有輸出**（沒有圖、圖被另一個行程鎖住、JSON 壞掉、檔案不見了、不認得的選項）。它以唯讀方式開圖，也不會建立圖。
-- **使用紀錄**：每次處理原始碼檔的編輯，就在圖旁邊的 `hook-usage.tsv`（`.engram/`）追加一行：時間、session、檔案、函式、附上幾行，以及沒附東西的原因（或 `error: <種類>`）。
+- **絕不擋住編輯，也絕不失敗：任何錯誤都以結束碼 0 結束，stdout 與 stderr 都沒有輸出**（沒有圖、圖被另一個行程鎖住、JSON 壞掉、檔案不見了、不認得的選項），**前提是 `egr` 在 `PATH` 上**：shell 找不到指令是 shell 的錯誤，egr 裡沒有任何程式碼接得住。它以唯讀方式開圖，也不會建立圖，而且**沒有圖時什麼都不寫**（連 `.engram/` 目錄也不建）。
+- **使用紀錄**：有圖時，每次處理原始碼檔的編輯，就在圖旁邊的 `hook-usage.tsv`（`.engram/`）追加一行：時間、session、檔案、函式、附上幾行，以及沒附東西的原因（或 `error: <種類>`）。
 - 只看直接呼叫者；匿名回呼內的呼叫在圖裡沒有呼叫者。上次建索引之後新加的函式不在圖裡，所以沒有呼叫者可顯示。
 
 ### `lint <dir> [--exclude <glob>]... [--json]`

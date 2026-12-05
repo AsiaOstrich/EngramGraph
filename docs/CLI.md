@@ -810,7 +810,7 @@ egr affected-tests origin/main --list    # a.test.ts   (or exactly ALL)
 
 ### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
 
-Connect egr to a coding assistant in one step (XSPEC-542). `<agent>` is `claude-code`; `codex` is **not provided yet** (`egr setup codex` prints `尚未提供` and exits 1, and changes nothing). It reads and writes the three files below and nothing else; it does not open the graph.
+Connect egr to a coding assistant in one step (XSPEC-542). `<agent>` is `claude-code`; `codex` is **not provided yet** (`egr setup codex` prints `尚未提供` and exits 1, and changes nothing). It reads and writes the three files below and the saved originals of the files it changes (second bullet below), and nothing else; it does not open the graph.
 
 ```bash
 egr setup claude-code                 # this project: .mcp.json, .claude/settings.local.json, CLAUDE.md
@@ -827,9 +827,10 @@ egr setup claude-code --remove        # take out exactly what the first line add
 - **Existing settings are kept; egr only adds.** A hook someone else registered stays where it is and egr's group goes after it. An entry already named `egr` under `mcpServers` is never overwritten. The project-scope hook goes to `settings.local.json` (Claude Code's personal, not-committed settings file), so a teammate who does not have egr does not get a hook that cannot run; `--scope user` puts it in your own settings.
 - **A file is saved before it is changed** (`.engram/setup-backups/` for project scope, `egr-setup-backups/` in the Claude config directory for user scope, mode 0600), and **what was written is read back**: if a JSON file is not valid afterwards, or `CLAUDE.md` does not hold exactly one egr block, every file this run changed is put back (the ones it created are deleted) and the command exits 1 with the reason on stderr. A JSON file that is not valid to begin with is refused before anything is written. JSON files keep their indentation, line endings and final newline.
 - **Running it again changes nothing** (the output says `unchanged` for each file). A `CLAUDE.md` block from an older egr is replaced in place.
-- **`--remove` takes out only what egr added.** A file that is exactly what `setup` made from its saved original (nothing else touched it since) is **put back byte for byte**. A file that has changed since keeps every change: only egr's hook, MCP entry and block are taken out (a hook group shared with another hook keeps the other hook; an `egr` entry that is not egr's is kept). A file egr created and that holds nothing else is deleted. One that existed before and holds nothing else is left empty.
+- **`--remove` takes out only what egr added.** A file that is exactly what `setup` made from its saved original (nothing else touched it since) is **put back byte for byte**. A file that has changed since keeps every change: only egr's hook, MCP entry and block are taken out (a hook group shared with another hook keeps the other hook; an `egr` entry that is not egr's is kept). A file egr created and that holds nothing else is deleted. One that existed before and holds nothing else is left as `{}` (a JSON file) or empty (`CLAUDE.md`). The saved originals go away with the remove, and so do the backup directory and `.engram/` above it when they are empty (never when anything else is in them).
 - **`--hook-command <cmd>`** changes the command the hook runs (default `egr hook post-edit`, which needs `egr` on `PATH`; the output warns when it is not).
-- Not covered: Claude Code's own documentation lists `Edit` and `Write` as its file-editing tools; `MultiEdit` stays in the matcher for versions that have it. Close Claude Code before `--scope user`: it rewrites `~/.claude.json` itself.
+- Claude Code's own documentation lists `Edit` and `Write` as its file-editing tools; `MultiEdit` stays in the matcher for versions that have it.
+- Close Claude Code before `--scope user`: it rewrites `~/.claude.json` itself.
 
 ### `hook post-edit`
 
@@ -842,8 +843,8 @@ echo '{"tool_name":"Edit","cwd":"/work/proj","tool_input":{"file_path":"/work/pr
 
 - **The function is found by file and position, never by name.** The file as it is now is parsed again under its graph id, so the function and its current lines are known even though the graph was indexed before the edit; the lines the edit wrote (a `Write` is the whole file) pick the innermost function around them. Callers are the graph's CALLS edges into that function's id, so two functions that share a name in different files or scopes are not combined. The callers' own lines are the graph's (as of the last index, which the text says).
 - **It says nothing when there is nothing to say**: not a source file, the edit is in no function, the file is not in the index, or the changed function has no direct caller. The co-changed files are shown only next to callers.
-- **It never blocks and never fails: ANY error ends with exit status 0 and nothing on stdout or stderr** (no graph, a graph another process holds locked, bad JSON, a file that is gone, an option it does not know). It opens the graph read-only and never creates one.
-- **A record of its use**: every handled edit of a source file appends one line to `hook-usage.tsv` beside the graph (`.engram/`): time, session, file, functions, lines attached, and a note saying why nothing was attached (or `error: <kind>`).
+- **It never blocks and never fails: ANY error ends with exit status 0 and nothing on stdout or stderr** (no graph, a graph another process holds locked, bad JSON, a file that is gone, an option it does not know), **provided `egr` is on `PATH`**: a command the shell cannot find is the shell's error, which nothing in egr can catch. It opens the graph read-only and never creates one, and **with no graph it writes nothing at all** (not even the `.engram/` directory).
+- **A record of its use**: with a graph, every handled edit of a source file appends one line to `hook-usage.tsv` beside it (`.engram/`): time, session, file, functions, lines attached, and a note saying why nothing was attached (or `error: <kind>`).
 - Only direct callers; a call inside an anonymous callback has no caller in the graph. A function added since the last index is not in the graph and so has no callers to show.
 
 ### `lint <dir> [--exclude <glob>]... [--json]`

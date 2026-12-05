@@ -21,12 +21,12 @@
  *
  * - It never blocks and never fails: ANY error (no index, graph locked, a file it cannot read, bad JSON, git missing)
  *   ends with exit status 0 and nothing on stdout. A hook that stops an edit is worse than no hook. See {@link runPostEditHook}.
- * - It never writes the graph (read-only open) and never creates one.
+ * - It never writes the graph (read-only open) and never creates one. With no graph it writes nothing at all.
  * - It says nothing when there is nothing to say: no changed function with a caller, no output.
  *
  * ## Usage record
  *
- * Every handled edit of a source file appends one line to `hook-usage.tsv` beside the graph (`.engram/`): time, session,
+ * Every handled edit of a source file appends one line to `hook-usage.tsv` beside the graph (`.engram/`; no graph, no line): time, session,
  * file, functions, how many lines were attached, a note. The measurement of XSPEC-542 R4 reads it.
  */
 
@@ -210,7 +210,7 @@ export async function postEdit(event: unknown, cwd: string, deps: PostEditDeps =
 /**
  * The whole hook: stdin text in, the text for stdout out (`null` = print nothing). NEVER throws and never returns an
  * error: whatever goes wrong the answer is `null`, so the process ends with exit status 0 and no output. The reason is
- * written to the usage record's note column when the file and the graph location are known.
+ * written to the usage record's note column when there is a graph to write it beside (no graph: nothing is written).
  */
 export async function runPostEditHook(stdin: string, cwd: string, deps: PostEditDeps = {}): Promise<string | null> {
   let event: unknown;
@@ -232,8 +232,11 @@ export async function runPostEditHook(stdin: string, cwd: string, deps: PostEdit
       const input = isObject(event.tool_input) ? event.tool_input : {};
       const file = typeof input.file_path === "string" ? input.file_path : "";
       const handled = outcome !== null || (note !== "" && file !== "" && detectLanguage(file) !== undefined);
-      if (handled) {
-        const logPath = join(dirname(resolveDbPath({ cwd: base })), USAGE_LOG_NAME);
+      const dbPath = resolveDbPath({ cwd: base });
+      // NO-GRAPH-NO-WRITE: the record sits beside the graph. Where there is no graph nothing is written, not even the
+      // `.engram/` directory: a hook that runs in a project egr was never used in must leave it as it found it.
+      if (handled && existsSync(dbPath)) {
+        const logPath = join(dirname(dbPath), USAGE_LOG_NAME);
         const now = (deps.now?.() ?? new Date()).toISOString();
         logUsage(logPath, [now, typeof event.session_id === "string" ? event.session_id : "", outcome?.file ?? file, (outcome?.functions ?? []).join(","), outcome?.attached ?? 0, outcome?.note ?? note]);
       }

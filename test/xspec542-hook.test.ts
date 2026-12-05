@@ -3,7 +3,7 @@
 import { it, expect, beforeAll, afterAll } from "vitest";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -161,7 +161,6 @@ it("R3: no index, bad JSON, an empty stdin, a vanished file and an unknown optio
   writeFileSync(noIndex.file("src/b.ts"), B.replace("x + 1", "x + 2"));
   const r1 = noIndex.hook(noIndex.event("src/b.ts", "x + 1", "x + 2"));
   expect([r1.status, r1.stdout, r1.stderr]).toEqual([0, "", ""]);
-  expect(usage(noIndex.repo)[1]![5]).toContain("no graph");
 
   const fx = fixture();
   for (const bad of ["{ not json", "", "[]", "null"]) {
@@ -176,6 +175,37 @@ it("R3: no index, bad JSON, an empty stdin, a vanished file and an unknown optio
   // an option the command does not have: still exit 0, nothing printed (the usual error path would print and exit 1)
   const opt = runCli(built.cli, ["hook", "post-edit", "--no-such-option"], { cwd: fx.repo, input: "{}" });
   expect([opt.status, opt.stdout, opt.stderr]).toEqual([0, "", ""]);
+});
+
+/** Every path under `dir`, relative, sorted: what a directory holds. */
+function listing(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const rel = join(d, e.name).slice(dir.length + 1);
+      out.push(e.isDirectory() ? rel + "/" : rel);
+      if (e.isDirectory()) walk(join(d, e.name));
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+it("R3: in a project with no graph the hook writes nothing at all: the directory holds exactly what it held before, no .engram", () => {
+  const fx = fixture({ index: false });
+  writeFileSync(fx.file("src/b.ts"), B.replace("x + 1", "x + 2"));
+  const before = listing(fx.repo);
+  expect(before).not.toContain(".engram/");
+  for (const ev of [fx.event("src/b.ts", "x + 1", "x + 2"), fx.event("src/gone.ts", "a", "b"), { tool_name: "Write", cwd: fx.repo, tool_input: { file_path: fx.file("src/b.ts"), content: "x" } }]) {
+    const r = fx.hook(ev);
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+  }
+  expect(listing(fx.repo)).toEqual(before);
+  // and with a graph the same edit is recorded beside it
+  const indexed = fixture();
+  writeFileSync(indexed.file("src/b.ts"), B.replace("x + 1", "x + 2"));
+  indexed.hook(indexed.event("src/b.ts", "x + 1", "x + 2"));
+  expect(existsSync(join(indexed.repo, ".engram", "hook-usage.tsv"))).toBe(true);
 });
 
 it("R3: a graph another process holds locked ends with exit 0 and no output", async () => {

@@ -35,6 +35,8 @@ Verify with `claude mcp list` → `egr … ✓ Connected`.
 
 `-p engramgraph` says which package the `egr-mcp` command comes from. Write it exactly so: without it, npx looks up a package named `egr-mcp` on the npm registry when egr is not installed, and that name is not ours (whoever registers it would run their code on your machine). With `-p`, npx never takes `egr-mcp` for a package name.
 
+To connect Claude Code in one step (the MCP registration, an edit hook and a `CLAUDE.md` block, all removable with `--remove`): `egr setup claude-code`; see [CLI.md](./CLI.md).
+
 **Windows (PowerShell, not WSL).** Reported working on Windows 11 with a global
 install (`npm i -g engramgraph`), launching the bin through `cmd /c`:
 

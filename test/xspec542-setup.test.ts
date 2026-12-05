@@ -82,6 +82,10 @@ it("R1: setup claude-code registers the MCP server, adds the hook after another 
   expect(md.split("<!-- egr:begin -->")).toHaveLength(2);
   expect(md).toContain("<!-- egr:end -->");
   expect(md).toContain("egr affected-tests");
+  // the block promises no more than the hook does: it may add callers, when the graph knows one, and only where it is installed
+  expect(md).toContain("may add the direct callers");
+  expect(md).toContain("when the graph knows a caller");
+  expect(md).toContain(".claude/settings.local.json");
 
   // the originals were saved before the files were changed
   const backups = readdirSync(join(dir, ".engram", "setup-backups"));
@@ -160,14 +164,24 @@ it("R2: --remove puts every file back byte for byte, and deletes the file egr cr
   expect(r.stdout.match(/restored/g)).toHaveLength(3);
   // the saved originals went away with the remove
   expect(existsSync(join(dir, ".engram", "setup-backups"))).toBe(false);
+  expect(existsSync(join(dir, ".engram"))).toBe(false); // and the .engram directory egr made for them, now empty
 
   // files egr created are deleted: nothing of egr is left in an empty project
   const empty = project();
   expect(setup(empty).status).toBe(0);
   const gone = setup(empty, "--remove");
   expect(gone.status, gone.stderr).toBe(0);
-  expect(readdirSync(empty).filter((f) => f !== ".engram")).toEqual([]);
-  expect(existsSync(join(empty, ".engram", "setup-backups"))).toBe(false);
+  expect(readdirSync(empty)).toEqual([]); // not even the empty .engram/ or .claude/ directories egr made
+});
+
+it("R2: --remove takes the .engram directory away only when it is empty; one that holds anything else stays with its content", () => {
+  const dir = project({ ".engram/graph.db": "not a real graph", "CLAUDE.md": "rules\n" });
+  expect(setup(dir).status).toBe(0);
+  expect(existsSync(join(dir, ".engram", "setup-backups"))).toBe(true);
+  expect(setup(dir, "--remove").status).toBe(0);
+  expect(readdirSync(join(dir, ".engram"))).toEqual(["graph.db"]);
+  expect(read(dir, ".engram/graph.db")).toBe("not a real graph");
+  expect(read(dir, "CLAUDE.md")).toBe("rules\n");
 });
 
 it("R2: --remove after the user changed the files since keeps their changes and takes out only egr's", () => {

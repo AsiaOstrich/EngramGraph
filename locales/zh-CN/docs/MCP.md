@@ -41,6 +41,8 @@ claude mcp add egr --env ENGRAM_DB=/abs/path/.engram/graph.db -- npx -y -p engra
 
 `-p engramgraph` 指定 `egr-mcp` 这个命令出自哪个包。请照样写：没有 `-p` 时，若没装 egr，npx 会去 npm registry 找名为 `egr-mcp` 的包，而这个名字不是我们的（谁注册了它，谁的代码就会在你的机器上运行）。有 `-p` 时，npx 不会把 `egr-mcp` 当成包名。
 
+一步接上 Claude Code（MCP 注册、改文件 hook 与 `CLAUDE.md` 区块，都可用 `--remove` 移除）：`egr setup claude-code`；见 [CLI.md](./CLI.md)。
+
 **Windows（PowerShell，非 WSL）。** 有用户在 Windows 11 上以全局安装
 （`npm i -g engramgraph`）、通过 `cmd /c` 启动 bin，实测可连接：
 

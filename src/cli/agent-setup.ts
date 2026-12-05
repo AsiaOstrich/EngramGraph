@@ -48,7 +48,7 @@ export const MCP_ENTRY: Readonly<Record<string, unknown>> = { type: "stdio", com
 /** The block `egr setup` puts in CLAUDE.md. Two sentences: it says what exists and how to get rid of it. */
 export const INSTRUCTIONS_BLOCK = [
   EGR_BEGIN,
-  "The `egr` MCP server answers who calls a function and which files change together (`call_chain`, `explore`, `cochange`), and `egr affected-tests <git-ref>` in the shell lists the tests to run first for your change. After you edit a source file a hook adds the direct callers of the function you changed; `egr setup claude-code --remove` takes this block, the hook and the MCP registration out again.",
+  "The `egr` MCP server answers who calls a function and which files change together (`call_chain`, `explore`, `cochange`), and `egr affected-tests <git-ref>` in the shell lists the tests to run first for your change. After you edit a source file, a hook that is installed on this machine only (`.claude/settings.local.json`) may add the direct callers of the function you changed, when the graph knows a caller; `egr setup claude-code --remove` takes this block, the hook and the MCP registration out again.",
   EGR_END,
 ].join("\n");
 
@@ -365,6 +365,12 @@ export function atomicWrite(path: string, text: string): void {
 const backupPathOf = (backupDir: string, file: string): string =>
   join(backupDir, `${basename(file)}.${createHash("sha256").update(resolve(file)).digest("hex").slice(0, 8)}.egr-bak`);
 
+/** The backup directory, and for project scope the `.engram` directory above it: each is taken away only while it is empty. */
+function removeBackupDirs(t: SetupTargets): void {
+  removeIfEmptyDir(t.backupDir);
+  if (t.scope === "project") removeIfEmptyDir(dirname(t.backupDir));
+}
+
 function removeIfEmptyDir(dir: string): void {
   try {
     rmdirSync(dir); // fails when the directory holds anything: that is the point
@@ -429,7 +435,7 @@ function rollback(applied: Applied[], targets: SetupTargets): void {
       /* best effort: the caller is already failing with the real reason */
     }
   }
-  removeIfEmptyDir(targets.backupDir);
+  removeBackupDirs(targets);
 }
 
 /** `egr setup claude-code --remove`. Takes out what egr added and nothing else. */
@@ -449,14 +455,14 @@ export function removeClaudeCode(opts: SetupOptions): SetupReport {
     if (original !== null && spec.install(original).text === current) {
       atomicWrite(spec.path, original);
       unlinkSync(backup);
-      removeIfEmptyDir(t.backupDir);
+      removeBackupDirs(t);
       files.push({ label: spec.label, file: spec.path, action: "restored", detail: "put back exactly as it was before egr setup" });
       continue;
     }
     const edit = spec.remove(current);
     if (original !== null) {
       unlinkSync(backup); // it no longer describes this file
-      removeIfEmptyDir(t.backupDir);
+      removeBackupDirs(t);
     }
     if (!edit.changed) {
       files.push({ label: spec.label, file: spec.path, action: "unchanged", detail: edit.detail });
@@ -477,7 +483,7 @@ export function removeClaudeCode(opts: SetupOptions): SetupReport {
     atomicWrite(spec.path, edit.text);
     files.push({ label: spec.label, file: spec.path, action: "removed", detail: edit.detail });
   }
-  removeIfEmptyDir(t.backupDir);
+  removeBackupDirs(t);
   return { scope: t.scope, mode: "remove", files, warnings: [] };
 }
 

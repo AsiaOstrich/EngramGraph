@@ -288,7 +288,8 @@ Commands:
                                   scope user follows CLAUDE_CONFIG_DIR when set.
                                   --hook-command changes the command the hook
                                   runs (default "egr hook post-edit"). Writes
-                                  those files only, never the graph.
+                                  those files and the saved originals only,
+                                  never the graph.
   hook post-edit                  The Claude Code PostToolUse hook that "setup"
                                   installs: reads the hook's JSON from stdin and,
                                   for an edited source file, prints the direct
@@ -299,9 +300,12 @@ Commands:
                                   when there is nothing to say. ANY error (no
                                   index, graph locked, bad JSON) ends with exit
                                   status 0 and no output: it never blocks an
-                                  edit. Appends one line per handled edit to
-                                  ".engram/hook-usage.tsv" (time, session, file,
-                                  functions, lines attached, note). Read-only.
+                                  edit (needs "egr" on PATH). The graph is
+                                  opened read-only. With a graph it appends one
+                                  line per handled edit to hook-usage.tsv beside
+                                  it (".engram/": time, session, file,
+                                  functions, lines attached, note); with no
+                                  graph it writes nothing at all.
   serve [--port 3000]             Run the REST server (routes under /graph/*)
   mcp                             Run the MCP server over stdio (for coding assistants)
 

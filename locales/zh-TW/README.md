@@ -54,6 +54,8 @@ Claude Code 只需一道指令：
 claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
 
+一步完成（連同改檔 hook 與 `CLAUDE.md` 區塊）：`egr setup claude-code`（`egr setup claude-code --remove` 可全部還原；細節見 [docs/CLI.md](./docs/CLI.md)）。
+
 確認它真的生效——安裝本身不是證據，這個才是：
 
 ```bash
@@ -291,6 +293,8 @@ EngramGraph 內附一個 MCP server（stdio），讓任何支援 MCP 的助理�
 # Claude Code，使用已安裝的套件：
 claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
+
+一步完成（連同改檔 hook 與 `CLAUDE.md` 區塊）：`egr setup claude-code`（`egr setup claude-code --remove` 可全部還原；細節見 [docs/CLI.md](./docs/CLI.md)）。
 
 server 只在查詢進行的期間握著圖，不是編輯器開多久就握多久——所以 `egr index`、`egr feedback`、
 `egr god-nodes` 與其他終端機指令能和它並行（Windows 也是），下一次查詢就看得到它們寫的結果。
