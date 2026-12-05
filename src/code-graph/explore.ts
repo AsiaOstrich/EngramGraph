@@ -64,6 +64,7 @@ import type { GraphConnection } from "../graph-db/connection.js";
 import { attemptNote, readIndexHealth, staleNote, type IndexHealth } from "./index-health.js";
 import { MCP_INDEX_ROOT, readManifest, type ParseManifest } from "./parse-manifest.js";
 import { toPosixPath } from "./path-utils.js";
+import { isTestPath } from "./test-path.js";
 import { callers, type CallNode } from "./query.js";
 
 export const DEFAULT_EXPLORE_LIMIT = 12;
@@ -183,24 +184,8 @@ export function nameStems(name: string): string[] {
 // Test code and noise (see the module doc)
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Directory names that mark a file as test code (any segment of the path except the file name). */
-const TEST_DIR_SEGMENTS: ReadonlySet<string> = new Set(["test", "tests", "__tests__", "__test__", "testdata"]);
-/** File-name shapes of test code: `x_test.go`, `x.test.ts`, `x.spec.js`, `test_x.py`, `x_spec.rb`, `XTest.java`, `XTests.cs`. */
-const TEST_FILE_PATTERNS: readonly RegExp[] = [
-  /_test\.[^/.]+$/,
-  /\.(?:test|spec)\.[^/.]+$/,
-  /(?:^|\/)test_[^/]+\.py$/,
-  /_spec\.rb$/,
-  /Tests?\.(?:java|kt|cs|scala)$/,
-];
-
-/** Whether a module id (a file path as stored, `/`-separated) is test code. */
-export function isTestPath(file: string): boolean {
-  const p = toPosixPath(file);
-  if (TEST_FILE_PATTERNS.some((re) => re.test(p))) return true;
-  const segments = p.split("/").slice(0, -1);
-  return segments.some((seg) => TEST_DIR_SEGMENTS.has(seg.toLowerCase()));
-}
+/** Where the test-path rule lives now (`test-path.ts`, shared with the extractor); re-exported so the import path of every caller is unchanged. */
+export { isTestPath };
 
 /**
  * A pushed-down result's rank is multiplied by this. 0.1 puts a hub such as `has` (which can hold 2-3x the share of a
@@ -857,7 +842,7 @@ function readingNote(testsLeftOut: number, includeTestsFlag: string, withImpact:
   return (
     `Each snippet is the file's own text starting at that line (up to ${MAX_SNIPPET_LINES} lines, to the next definition); it is not the whole file — open the file for the rest. What was not shown is named under notExpanded.` +
     // "none found" is what the call edges say, not a proof: a call through an interface, a callback or reflection has no edge.
-    (withImpact ? ` impact comes from the graph's call edges: "none found" is not "nobody calls it" when the call goes through an interface, a callback or reflection, and in JavaScript and TypeScript a call inside an anonymous callback such as it(...) has no caller, so tests written that way are often not found.` : "") +
+    (withImpact ? ` impact comes from the graph's call edges: "none found" is not "nobody calls it" when the call goes through an interface, a callback passed as an argument or reflection, or is made inside an anonymous callback outside a JavaScript or TypeScript test file.` : "") +
     (testsLeftOut > 0 ? ` ${testsLeftOut} test function(s) were left out on purpose; pass ${includeTestsFlag} to list them.` : "")
   );
 }

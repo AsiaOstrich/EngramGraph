@@ -1,0 +1,541 @@
+{
+  "nodes": [
+    {
+      "label": "Class",
+      "id": "src/server.ts#class:Server",
+      "properties": {
+        "name": "Server",
+        "file": "src/server.ts",
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "Function",
+      "id": "lib/runner.mjs#go",
+      "properties": {
+        "name": "go",
+        "file": "lib/runner.mjs",
+        "start_line": 2,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 2,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "lib/tester.js#run",
+      "properties": {
+        "name": "run",
+        "file": "lib/tester.js",
+        "start_line": 4,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 4,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/helper.py#helper_py",
+      "properties": {
+        "name": "helper_py",
+        "file": "src/helper.py",
+        "start_line": 1,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 2,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/helper.ts#boot",
+      "properties": {
+        "name": "boot",
+        "file": "src/helper.ts",
+        "start_line": 4,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 4,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/helper.ts#handler",
+      "properties": {
+        "name": "handler",
+        "file": "src/helper.ts",
+        "start_line": 2,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 2,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/helper.ts#helper",
+      "properties": {
+        "name": "helper",
+        "file": "src/helper.ts",
+        "start_line": 1,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 1,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/helper.ts#other",
+      "properties": {
+        "name": "other",
+        "file": "src/helper.ts",
+        "start_line": 3,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 3,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/server.ts#Server.start",
+      "properties": {
+        "name": "start",
+        "file": "src/server.ts",
+        "start_line": 2,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 2,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/server.ts#mk",
+      "properties": {
+        "name": "mk",
+        "file": "src/server.ts",
+        "start_line": 4,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 4,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/suite.ts#named",
+      "properties": {
+        "name": "named",
+        "file": "src/suite.ts",
+        "start_line": 5,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 5,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/suite.ts#real",
+      "properties": {
+        "name": "real",
+        "file": "src/suite.ts",
+        "start_line": 8,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 8,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/suite.ts#registered",
+      "properties": {
+        "name": "registered",
+        "file": "src/suite.ts",
+        "start_line": 7,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 7,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/thing.rb#thing",
+      "properties": {
+        "name": "thing",
+        "file": "src/thing.rb",
+        "start_line": 1,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 3,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "src/widget.tsx#Widget",
+      "properties": {
+        "name": "Widget",
+        "file": "src/widget.tsx",
+        "start_line": 1,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 4,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "tests/test_sample.py#test_x",
+      "properties": {
+        "name": "test_x",
+        "file": "tests/test_sample.py",
+        "start_line": 1,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 2,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Function",
+      "id": "tests/test_sample.py#test_y",
+      "properties": {
+        "name": "test_y",
+        "file": "tests/test_sample.py",
+        "start_line": 4,
+        "confidence": 1,
+        "provider": "tree-sitter",
+        "definition_lines": null,
+        "end_line": 5,
+        "definition_end_lines": null
+      }
+    },
+    {
+      "label": "Module",
+      "id": "lib/runner.mjs",
+      "properties": {
+        "path": "lib/runner.mjs"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "lib/tester.js",
+      "properties": {
+        "path": "lib/tester.js"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "spec/thing_spec.rb",
+      "properties": {
+        "path": "spec/thing_spec.rb"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "src/helper.py",
+      "properties": {
+        "path": "src/helper.py"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "src/helper.ts",
+      "properties": {
+        "path": "src/helper.ts"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "src/server.ts",
+      "properties": {
+        "path": "src/server.ts"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "src/suite.ts",
+      "properties": {
+        "path": "src/suite.ts"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "src/thing.rb",
+      "properties": {
+        "path": "src/thing.rb"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "src/widget.tsx",
+      "properties": {
+        "path": "src/widget.tsx"
+      }
+    },
+    {
+      "label": "Module",
+      "id": "tests/test_sample.py",
+      "properties": {
+        "path": "tests/test_sample.py"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "label": "CALLS",
+      "from": "lib/runner.mjs#go",
+      "to": "src/helper.ts#boot",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "lib/tester.js#run",
+      "to": "src/helper.ts#other",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/server.ts#Server.start",
+      "to": "src/helper.ts#handler",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/server.ts#Server.start",
+      "to": "src/helper.ts#other",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/server.ts#mk",
+      "to": "src/helper.ts#helper",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/suite.ts#named",
+      "to": "src/helper.ts#handler",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/suite.ts#real",
+      "to": "src/helper.ts#helper",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/suite.ts#real",
+      "to": "src/suite.ts#registered",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.8,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/suite.ts#registered",
+      "to": "src/helper.ts#helper",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/widget.tsx#Widget",
+      "to": "src/helper.ts#handler",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "src/widget.tsx#Widget",
+      "to": "src/helper.ts#helper",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "tests/test_sample.py#test_x",
+      "to": "src/helper.py#helper_py",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.5,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "CALLS",
+      "from": "tests/test_sample.py#test_y",
+      "to": "tests/test_sample.py#test_x",
+      "properties": {
+        "call_count": 1,
+        "confidence": 0.8,
+        "provider": "tree-sitter"
+      }
+    },
+    {
+      "label": "DEFINES",
+      "from": "lib/runner.mjs",
+      "to": "lib/runner.mjs#go",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "lib/tester.js",
+      "to": "lib/tester.js#run",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/helper.py",
+      "to": "src/helper.py#helper_py",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/helper.ts",
+      "to": "src/helper.ts#boot",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/helper.ts",
+      "to": "src/helper.ts#handler",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/helper.ts",
+      "to": "src/helper.ts#helper",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/helper.ts",
+      "to": "src/helper.ts#other",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/server.ts",
+      "to": "src/server.ts#Server.start",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/server.ts",
+      "to": "src/server.ts#mk",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/suite.ts",
+      "to": "src/suite.ts#named",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/suite.ts",
+      "to": "src/suite.ts#real",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/suite.ts",
+      "to": "src/suite.ts#registered",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/thing.rb",
+      "to": "src/thing.rb#thing",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "src/widget.tsx",
+      "to": "src/widget.tsx#Widget",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "tests/test_sample.py",
+      "to": "tests/test_sample.py#test_x",
+      "properties": null
+    },
+    {
+      "label": "DEFINES",
+      "from": "tests/test_sample.py",
+      "to": "tests/test_sample.py#test_y",
+      "properties": null
+    }
+  ],
+  "counts": {
+    "functions": 16,
+    "calls": 13,
+    "ambiguous": 0,
+    "unresolved": 7
+  }
+}

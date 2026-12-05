@@ -22,8 +22,9 @@ import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
  *
  *   src/calc.ts   add (1-3)  scale (5-8)  helper (10-12)  untouched (14-16)  VERSION (18)
  *   src/app.ts    compute (2-4) calls scale
- *   test/calc.test.ts  testAdd (2-4) calls add      <- a NAMED function: a call inside an anonymous `it(...)`
- *                                                       callback has no caller node in the graph (see explore).
+ *   test/calc.test.ts  testAdd (2-4) calls add      <- a NAMED function on purpose, so the line numbers below do not
+ *                                                       move (anonymous `it(...)` callbacks of a test file are tested in
+ *                                                       xspec544-anon-test-callbacks.test.ts).
  *
  * The working-tree edit changes: line 1 and 2 (add: signature + body), line 6 (scale: body only), line 11 (helper:
  * body only), line 18 (VERSION: no function), and README.md (not source).

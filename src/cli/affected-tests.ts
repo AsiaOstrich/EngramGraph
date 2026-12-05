@@ -35,7 +35,9 @@
  * ## Stated limits (in the output too)
  *
  * The call graph does not see a test that reaches the code through an HTTP route, a dynamic import, a mock or reflection,
- * and a call inside an anonymous `it(...)` callback has no caller node; tests are told by file path. A missed test is a
+ * or through an anonymous callback or block outside JavaScript / TypeScript test files (RSpec's `it "..." do`); tests are told by
+ * file path. (In a JavaScript / TypeScript test file the callbacks of `it` / `test` / `describe` and their hooks are
+ * functions of the graph, XSPEC-544, so a call inside `it("...", () => ...)` has a caller.) A missed test is a
  * bug let through, so even `narrowed: true` is "run these first": the accuracy of this list has not been measured yet
  * (XSPEC-541 R4), and nothing here says the other tests may be skipped.
  */
@@ -58,7 +60,7 @@ export const MAX_AFFECTED_DEPTH = 10;
 export const AFFECTED_TESTS_NOTE =
   "Run these first. The accuracy of this list has not been measured yet: do not skip the other tests on the strength of it. " +
   "The call graph does not see a test that reaches the code through an HTTP route, a dynamic import, a mock or reflection, " +
-  "and a call inside an anonymous it(\"...\", () => ...) callback has no caller; tests are told by file path.";
+  "or through an anonymous callback or block outside JavaScript and TypeScript test files (RSpec's it \"...\" do); tests are told by file path.";
 
 /** One changed function a test file reaches. */
 export interface AffectedReach {

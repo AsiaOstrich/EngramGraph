@@ -50,6 +50,8 @@ import type {
 } from "./types.js";
 import { tagsQuerySourceFor } from "./queries/index.js";
 import { toPosixPath } from "./path-utils.js";
+import { isTestPath } from "./test-path.js";
+import { collectTestBlocks, hasTestBlocks } from "./test-blocks.js";
 import { collectComments, findEnclosingFunction, LITERAL_RECEIVER, qualifyFunctions, runTagQuery } from "./tag-query-engine.js";
 import { extractImportBindings, type ImportBinding } from "./import-bindings.js";
 import { buildImportIndex, isImportedFromOutside, resolveByImport } from "./import-resolve.js";
@@ -569,12 +571,36 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
     else names.set(fn.name, fn.id);
   }
 
+  // XSPEC-544 R1/R2: in a TEST file of the JavaScript family, the anonymous callbacks of `it` / `test` / `describe` and
+  // their hooks are functions too (`test-blocks.ts`): without them a call inside `it("x", () => { f() })` has no
+  // enclosing function and is dropped, so no test of that style is ever found. Only test files (R3: every other file
+  // reads exactly as before), and only as CALLERS: a block is never put in `names`, so no call resolves to one.
+  const testBlocks = hasTestBlocks(language) && isTestPath(idPath) ? collectTestBlocks(tree.rootNode, idPath) : [];
+  for (const block of testBlocks) {
+    nodes.push({
+      label: "Function",
+      id: block.id,
+      properties: {
+        name: block.name,
+        file: idPath,
+        start_line: block.startLine,
+        confidence: 1,
+        provider: PROVIDER,
+        definition_lines: null,
+        end_line: block.endLine,
+        definition_end_lines: null,
+      },
+    });
+    defines.push({ label: "DEFINES", fromLabel: "Module", from: moduleId, toLabel: "Function", to: block.id });
+  }
+  const enclosers = testBlocks.length > 0 ? [...functions, ...testBlocks] : functions;
+
   for (const call of callSites) {
     // The old walker only recorded a call when it had a `currentFn` (i.e.
     // was already inside some function) — a call at module top level, or
     // inside a class body but outside any method, was silently dropped.
     // Finding no enclosing function reproduces that gate exactly.
-    const enclosing = findEnclosingFunction(functions, call.node);
+    const enclosing = findEnclosingFunction(enclosers, call.node);
     if (enclosing) rawCalls.push({ from: enclosing.id, callee: call.name, file: idPath, ...(call.receiver !== undefined ? { receiver: call.receiver } : {}) });
   }
 
