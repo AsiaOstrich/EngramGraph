@@ -256,17 +256,28 @@ describe("XSPEC-545 R2: egr affected-tests, from the CLI", () => {
     // The removed test file is itself a changed file in a test directory (refused); docs/guide.md is let through.
     expect(nonSource(out)).toEqual(["test/gone.txt"]);
   }, 120_000);
+
+  it("XSPEC-545 R2: a prompt file that a source file of the program names keeps non-source-file although no test mentions it, while docs/guide.md changed with it is let through", () => {
+    const a = 'import { readFileSync } from "node:fs";\n\nexport function check(n: number): boolean {\n  return n < readFileSync("assets/prompts/x.txt", "utf8").length;\n}\n';
+    const fx = fixture({ "src/a.ts": a, "assets/prompts/x.txt": "p\n", "docs/guide.md": "g\n" });
+    fx.commitEdit({ "assets/prompts/x.txt": "p\nmore\n", "docs/guide.md": "g\nmore\n" });
+
+    const out = ask(fx);
+    expect(nonSource(out)).toEqual(["assets/prompts/x.txt"]);
+    expect(out.narrowed).toBe(false);
+    expect(fx.egr(["affected-tests", "HEAD^1", "--list"]).stdout).toBe("ALL\n");
+  }, 120_000);
 });
 
 describe("XSPEC-545 R2: --help", () => {
-  it("XSPEC-545 R2: --help says a file no test mentions is no reason", () => {
+  it("XSPEC-545 R2: --help says a file that no test and no source file mentions is no reason", () => {
     const r = spawnSync(process.execPath, [built.cli, "--help"], { encoding: "utf8", env: cleanEnv() });
     expect(r.status, r.stderr).toBe(0);
     const start = r.stdout.indexOf("  affected-tests <git-ref>");
     const rest = r.stdout.slice(start + 3);
     const next = rest.search(/\n {2}[a-z]/);
     const entry = (next === -1 ? rest : rest.slice(0, next)).replace(/\s+/g, " ");
-    expect(entry).toMatch(/no test mentions by name or folder/);
+    expect(entry).toMatch(/no test and no source file mentions by name or folder/);
   }, 60_000);
 });
 

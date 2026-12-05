@@ -9,8 +9,10 @@
  * A changed non-source file is cleared when BOTH hold:
  *
  * 1. It is not one of the files that are always refused ({@link isAlwaysRefused}).
- * 2. No test source ({@link isTestSource}) of the work tree mentions its file name, or the path of the folder it is in
- *    (or of a folder above it), see {@link mentionNeedles}.
+ * 2. No test source ({@link isTestSource}) and no source file of the program (a file with an extension egr indexes,
+ *    `codeExts`) of the work tree mentions its file name, or the path of the folder it is in (or of a folder above it),
+ *    see {@link mentionNeedles}. A program that names a file (`readFileSync("src/prompts/x.txt")`) reads it at run time,
+ *    and a test that runs that code never names it, so the program's own text counts like a test's.
  *
  * Everything else keeps `non-source-file`. The rule only ever removes a reason when it is sure; every doubt keeps it:
  * a test source that cannot be read counts as mentioning the file, and when the list of files itself cannot be read
@@ -25,6 +27,10 @@
  *
  * ## What "mentions" means, and what it does not cover
  *
+ * - Source files of the program are the files git lists whose name ends with one of `codeExts` (the extensions
+ *   `egr index` reads; `.d.ts` included), tests or not. Their text is read like a test source's, with the same size limit
+ *   and the same "cannot read = mentioned". In a repository whose own source names `README.md` or `CHANGELOG.md` (a
+ *   packaging script, a doc generator) those files stay refused: that is the intended, cautious result.
  * - Test sources are the files for which `isTestPath` is true (any extension: a `.md` or `.json` inside `test/` counts)
  *   and the test configuration: `vitest.*`, `jest.*`, `playwright.*`, `cypress.*`, `karma.*`, `ava.*`, `.mocharc*`,
  *   `pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `conftest.py`, `phpunit.xml*`, and `package.json` (of it
@@ -40,8 +46,8 @@
  *   top of the repository has no folder: only its file name is tried. A test that reads a folder without naming it
  *   (`readdirSync(join(root, "docs"))`) is not seen; that is the price of not letting a short fragment clear (or
  *   block) everything.
- * - What is NOT covered: a file the product program (not a test) reads at run time, such as `src/prompts/x.txt`.
- *   Only test sources are read, as decided; a test that runs the code reading it does not name it.
+ * - What is NOT covered: a program that builds the path from pieces, or reads a folder without naming it, is not seen;
+ *   nor is a file named only in a language egr does not index.
  */
 
 import { spawnSync } from "node:child_process";
@@ -52,7 +58,7 @@ import { cleanGitEnv } from "../code-graph/incremental.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { isTestPath } from "../code-graph/test-path.js";
 
-/** A test source larger than this is not read and counts as mentioning every file (when in doubt it blocks). */
+/** A test source or program source larger than this is not read and counts as mentioning every file (when in doubt it blocks). */
 export const MAX_TEST_SOURCE_BYTES = 4 * 1024 * 1024;
 
 /** Files of the test tools' configuration that are not under a test directory. Matched on the file name. */
@@ -155,10 +161,10 @@ function listWorkTreeFiles(top: string): string[] | null {
 
 /**
  * Of the changed non-source files (`changed`, relative to the work tree's top `top`), the ones that may stop counting as
- * a reason: not always refused, and mentioned by no test source. The result is a subset of `changed`; with any doubt it
+ * a reason: not always refused, and mentioned by no test source and no source file of the program (`codeExts`). The result is a subset of `changed`; with any doubt it
  * is smaller, never larger.
  */
-export function clearableNonSourceFiles(top: string, changed: readonly string[]): Set<string> {
+export function clearableNonSourceFiles(top: string, changed: readonly string[], codeExts: readonly string[] = []): Set<string> {
   // The rule "a file that any test source mentions keeps the reason" is the loop below; the rule "some files are
   // refused whether or not they are mentioned" is the filter on the next line. Each is one place, so each can be cut alone.
   const pending = new Map(changed.filter((f) => !isAlwaysRefused(f)).map((f) => [f, mentionNeedles(f)]));
@@ -167,7 +173,8 @@ export function clearableNonSourceFiles(top: string, changed: readonly string[])
   if (files === null) return new Set(); // cannot list the tests: clear nothing
   for (const rel of files) {
     if (pending.size === 0) break;
-    if (!isTestSource(rel) || rel.split("/").includes("node_modules")) continue;
+    const isProgramSource = codeExts.some((e) => rel.endsWith(e)); // the program's own text names the files it reads (XSPEC-545 R2, decision after review)
+    if (!(isTestSource(rel) || isProgramSource) || rel.split("/").includes("node_modules")) continue;
     const text = readTestSource(join(top, rel), basename(rel));
     if (text === undefined) continue;
     for (const [file, needles] of pending) if (text === null || needles.some((n) => text.includes(n))) pending.delete(file);

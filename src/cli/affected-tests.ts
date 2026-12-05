@@ -20,10 +20,9 @@
  * - `untested-function`: a changed function that is not test code, and no test reaches it within the depth.
  * - `non-source-file`: a changed file egr does not index — configuration, dependencies, documents, prompts. What it
  *   changes is not in the call graph, so no list drawn from the call graph covers it. Except (XSPEC-545 R2): a file
- *   that no test source mentions by file name or by its folder's path, and that is not a fixture, a translation, a
- *   configuration or dependency file, a dot-file or a file in a test directory, is no reason (`non-source-mentions.ts`
- *   says what is read, how it is matched and what it cannot see). A file a program reads without a test naming it
- *   (`src/prompts/x.txt`) is not seen either: that is a stated limit.
+ *   that no test source and no source file of the program mentions by file name or by its folder's path, and that is
+ *   not a fixture, a translation, a configuration or dependency file, a dot-file or a file in a test directory, is no
+ *   reason (`non-source-mentions.ts` says what is read, how it is matched and what it cannot see).
  * - `outside-function`: a changed line that belongs to no function (top-level code, an import, a constant). Except
  *   (XSPEC-545 R1, JavaScript / TypeScript / TSX only; every other language keeps this reason): a changed import or
  *   top-level `const` / `let` / `var` whose names are not exported is traced to the functions of the same file that use
@@ -288,8 +287,8 @@ export async function affectedTests(conn: GraphConnection, manifest: ParseManife
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   // A traced entry is no reason when every function that uses its names is test code or has a test that reaches it.
   const clearedOutside = new Set([...traced].filter(([, users]) => users.every((u) => isTestPath(u.file) || reached.has(u.id))).map(([o]) => o));
-  // XSPEC-545 R2: a changed non-source file that no test source mentions (and is not a fixture, translation, configuration ...) is no reason.
-  const clearedNonSource = clearableNonSourceFiles(gitTop(opts.repoDir ?? process.cwd()), d.ignoredFiles.map((i) => i.file));
+  // XSPEC-545 R2: a changed non-source file that no test source or program source mentions (and is not a fixture, translation, configuration ...) is no reason.
+  const clearedNonSource = clearableNonSourceFiles(gitTop(opts.repoDir ?? process.cwd()), d.ignoredFiles.map((i) => i.file), opts.codeExts);
   const reasons = narrowReasons(d, reached, sharedName, clearedOutside, clearedNonSource);
   return {
     ref,
