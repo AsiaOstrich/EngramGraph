@@ -53,8 +53,10 @@ access without being asked.
 One command for Claude Code:
 
 ```bash
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
+
+In one step, with an edit hook and a `CLAUDE.md` block as well: `egr setup claude-code` (`egr setup claude-code --remove` puts everything back; details in [docs/CLI.md](./docs/CLI.md)).
 
 Confirm it took — the install is not the evidence, this is:
 
@@ -379,8 +381,10 @@ it off costs in **[docs/MCP.md](./docs/MCP.md)**).
 
 ```bash
 # Claude Code, from an installed package:
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 ```
+
+In one step, with an edit hook and a `CLAUDE.md` block as well: `egr setup claude-code` (`egr setup claude-code --remove` puts everything back; details in [docs/CLI.md](./docs/CLI.md)).
 
 The server holds the graph only while a query is running, not for as long as
 your editor is open — so `egr index`, `egr feedback`, `egr god-nodes` and the

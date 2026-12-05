@@ -146,7 +146,7 @@ describe("egr doctor, invoked the way a user invokes it", () => {
 
   it("carries the MCP registration command", () => {
     // This is the line that used to live in a postinstall hook nobody saw.
-    expect(runDoctor()).toContain("claude mcp add egr -- npx egr-mcp");
+    expect(runDoctor()).toContain("claude mcp add egr -- npx -y -p engramgraph egr-mcp");
   });
 
   it("emits machine-readable output with --json", () => {
@@ -162,7 +162,7 @@ describe("egr --help carries what the install hooks could not", () => {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    expect(out).toContain("claude mcp add egr -- npx egr-mcp");
+    expect(out).toContain("claude mcp add egr -- npx -y -p engramgraph egr-mcp");
     expect(out).toContain("doctor");
   });
 });

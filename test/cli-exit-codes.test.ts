@@ -343,6 +343,8 @@ describe("XSPEC-457 R2: the command table covers every command the CLI has", () 
       "mcp", "serve", // long-running servers
       "affected-tests", // diff-impact underneath: asks git first, so not under this table's non-git cwd; its exit-1 cases (unknown ref, stale file, bad --depth) are in affected-tests.test.ts
       "diff-impact", // asks git first (a directory that is not a work tree is its own error), so it cannot run under this table's non-git cwd; its locked-graph case is in diff-impact.test.ts
+      "setup", // edits the assistant's config files, never the graph, so a locked graph cannot touch it; its exit-1 cases (invalid JSON, codex not provided, a write that does not read back) are in xspec542-setup.test.ts and xspec542-inprocess.test.ts
+      "hook", // `hook post-edit` exits 0 on EVERY error by design (a hook must not block an edit), a locked graph included; that is what xspec542-hook.test.ts asserts
       "watch", // long-running; opens no graph itself (each index run is a child `egr index`, whose lock behaviour is the "index" row above); its own cases are in egr-watch.test.ts
     ]);
     const unknown = [...found].filter((c) => !covered.has(c) && !exempt.has(c));

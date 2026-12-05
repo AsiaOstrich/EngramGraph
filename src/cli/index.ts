@@ -34,6 +34,8 @@ import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
 import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
+import { runSetup } from "./setup-command.js";
+import { runPostEditHook } from "./post-edit-hook.js";
 import type { GraphConnection } from "../graph-db/connection.js";
 
 const HELP = `egr — code + knowledge graph memory CLI
@@ -257,6 +259,53 @@ Commands:
   doctor                          What this installation can do on this machine
                                   — languages available, what had to be
                                   compiled, which commands need network
+  setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]
+                                  Connect egr to a coding assistant in one step.
+                                  <agent> is claude-code (codex is not provided
+                                  yet: 尚未提供, exit 1). Registers the MCP server
+                                  (".mcp.json" for --scope project, the default;
+                                  Claude Code's user config for --scope user),
+                                  adds a PostToolUse hook (matcher
+                                  Edit|Write|MultiEdit) that runs "egr hook
+                                  post-edit" ("<dir>/.claude/settings.local.json",
+                                  the personal settings file, for project; the
+                                  user settings.json for user), and adds a block
+                                  between <!-- egr:begin --> and <!-- egr:end -->
+                                  to CLAUDE.md. A hook or MCP server already
+                                  there is kept; egr only adds. Each file is
+                                  saved before it is changed (under
+                                  ".engram/setup-backups", or
+                                  "egr-setup-backups" in the user config
+                                  directory), what was written is read back, and
+                                  a JSON file that is not valid afterwards puts
+                                  every file back and exits 1. Running it again
+                                  changes nothing. --remove takes out only what
+                                  egr added: a file nobody else touched since is
+                                  put back byte for byte, one that was changed
+                                  keeps the changes, a file egr created and that
+                                  holds nothing else is deleted. --dir is the
+                                  project directory (default: the current one);
+                                  scope user follows CLAUDE_CONFIG_DIR when set.
+                                  --hook-command changes the command the hook
+                                  runs (default "egr hook post-edit"). Writes
+                                  those files and the saved originals only,
+                                  never the graph.
+  hook post-edit                  The Claude Code PostToolUse hook that "setup"
+                                  installs: reads the hook's JSON from stdin and,
+                                  for an edited source file, prints the direct
+                                  callers of the function(s) the edit landed in
+                                  (found by file and position, not by name) and
+                                  the top 3 files that changed with it in git
+                                  history, as additionalContext. Prints nothing
+                                  when there is nothing to say. ANY error (no
+                                  index, graph locked, bad JSON) ends with exit
+                                  status 0 and no output: it never blocks an
+                                  edit (needs "egr" on PATH). The graph is
+                                  opened read-only. With a graph it appends one
+                                  line per handled edit to hook-usage.tsv beside
+                                  it (".engram/": time, session, file,
+                                  functions, lines attached, note); with no
+                                  graph it writes nothing at all.
   serve [--port 3000]             Run the REST server (routes under /graph/*)
   mcp                             Run the MCP server over stdio (for coding assistants)
 
@@ -358,7 +407,7 @@ and 1 without a report when it could not run (no <dir>, not a directory).
 "refs check" also exits 1 when any reference is "missing" (the full report is
 still printed); "unresolvable" does not fail it.
 
-Connect a coding assistant (MCP): claude mcp add egr -- npx egr-mcp
+Connect a coding assistant (MCP): claude mcp add egr -- npx -y -p engramgraph egr-mcp
   then confirm with: claude mcp list   (Codex/Cursor/Windsurf, and Windows: see docs/MCP.md)
 Run "egr doctor" if a language seems to be missing from your graph.`;
 
@@ -429,6 +478,12 @@ let openedForWriting: GraphConnection | null = null;
  * unknown option makes `parseArgs` throw before there is a `cmd`), then it is set from what was parsed. `listWritten`:
  * the answer was already printed, so a later failure must not add a second line to it.
  */
+/**
+ * `egr hook post-edit` (XSPEC-542 R3) is run by an assistant after every edit, and must never be the reason an edit
+ * fails: from the first word of the command line, any error (even a bad option) ends with exit status 0 and no output.
+ */
+const hookMode = process.argv.slice(2)[0] === "hook" && process.argv.slice(2)[1] === "post-edit";
+
 const affectedList = {
   listMode: process.argv.slice(2).includes("affected-tests") && process.argv.slice(2).includes("--list"),
   listWritten: false,
@@ -467,6 +522,10 @@ async function main(): Promise<void> {
       debounce: { type: "string" },
       "include-tests": { type: "boolean" },
       list: { type: "boolean" },
+      scope: { type: "string" },
+      remove: { type: "boolean" },
+      dir: { type: "string" },
+      "hook-command": { type: "string" },
     },
   });
 
@@ -568,6 +627,24 @@ async function main(): Promise<void> {
     await exitAfterFlush(await w.done);
   }
 
+  // setup edits assistant config files, not the graph (XSPEC-542 R1, R2): above `openGraph` for the same reason as lint.
+  if (cmd === "setup") {
+    const r = runSetup({ agent: a1, scope: values.scope, remove: values.remove === true, dir: values.dir, hookCommand: values["hook-command"] });
+    process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    await exitAfterFlush(r.exitCode);
+  }
+
+  // hook: see `hookMode`. It reads the graph read-only itself and never throws.
+  if (cmd === "hook") {
+    if (a1 !== "post-edit") throw new Error(`hook: unknown hook "${a1 ?? ""}" (known: post-edit)`);
+    setTimeout(() => process.exit(0), 12_000).unref(); // a hook that hangs would hold up the edit it is attached to
+    const stdin = process.stdin.isTTY ? "" : await readAllStdin();
+    const answer = await runPostEditHook(stdin, process.cwd());
+    if (answer !== null) process.stdout.write(answer + "\n");
+    await exitAfterFlush(0);
+  }
+
   // blindspots reads the parse-health manifest, not a graph connection.
   if (cmd === "blindspots") {
     const r = cmdBlindspots(manifestPathForDb(resolveDbPath(loc)));
@@ -626,7 +703,7 @@ async function main(): Promise<void> {
           : t.networkStatus === "needed"
             ? `needs network: ${t.networkCommands.join(", ")} — ${t.algo.detail} (every other command works offline)`
             : `needs network: cannot be determined — ${t.algo.detail}. ${t.networkCommands.join(", ")} are the commands affected.`;
-      lines.push("", network, "connect an assistant: claude mcp add egr -- npx egr-mcp");
+      lines.push("", network, "connect an assistant: claude mcp add egr -- npx -y -p engramgraph egr-mcp");
       return lines.join("\n");
     });
     return;
@@ -1205,7 +1282,15 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
   await exitAfterFlush(exitCode);
 }
 
+async function readAllStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 main().catch((err) => {
+  // A hook never reports a failure to the assistant that runs it (see `hookMode`): exit 0, nothing printed.
+  if (hookMode) return void exitAfterFlush(0);
   // Fail toward running everything: a CI script that compares stdout with ALL must not read an error as "run nothing".
   if (affectedList.listMode && !affectedList.listWritten) process.stdout.write("ALL\n");
   process.stderr.write(`egr: ${err instanceof Error ? err.message : String(err)}\n`);

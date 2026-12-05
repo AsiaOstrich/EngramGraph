@@ -545,6 +545,45 @@ egr affected-tests origin/main --list    # a.test.ts（或恰為 ALL）
 - `--json` 帶有 `ref`、`depth`、`narrowed`、`reasons`（`kind`、`file`、`untested-function` 才有的 `function`、`detail`）、`tests`（`file`、`changed`、`reaches` [`function`、`functionId`、`functionFile`、`hops`、`via`]）、`stale`、`graphFilesIgnored`、`note`、`testJudgment`，以及圖的索引健康度在答案附近有話要說時的 `indexHealth`。
 - 只有 CLI；目前還沒有對應的 MCP 工具。
 
+### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
+
+一步把 egr 接進 AI 程式助理（XSPEC-542）。`<agent>` 目前只有 `claude-code`；`codex` **尚未提供**（`egr setup codex` 會印出 `尚未提供`、結束碼 1，且什麼都不改）。它只讀寫下面三個檔案，加上它改動的檔案的備份原檔（位置見下面第二條），不開啟圖。
+
+```bash
+egr setup claude-code                 # 這個專案：.mcp.json、.claude/settings.local.json、CLAUDE.md
+egr setup claude-code --scope user    # 這位使用者的所有專案
+egr setup claude-code --remove        # 只拿掉第一行加的東西
+```
+
+| 內容 | `--scope project`（預設；在 `--dir`，沒給就是目前目錄） | `--scope user` |
+|------|------|------|
+| MCP 伺服器 `egr`（`npx -y -p engramgraph egr-mcp`） | `.mcp.json` | `~/.claude.json`；有設 `CLAUDE_CONFIG_DIR` 時是 `$CLAUDE_CONFIG_DIR/.claude.json` |
+| PostToolUse hook，matcher `Edit\|Write\|MultiEdit`，指令 `egr hook post-edit`（逾時 15 秒） | `.claude/settings.local.json` | `~/.claude/settings.json`，或 `$CLAUDE_CONFIG_DIR/settings.json` |
+| `<!-- egr:begin -->` 與 `<!-- egr:end -->` 之間的一段 | `CLAUDE.md` | `~/.claude/CLAUDE.md`，或 `$CLAUDE_CONFIG_DIR/CLAUDE.md` |
+
+- **既有設定一律保留，egr 只追加。** 別人註冊的 hook 留在原位，egr 的那一組加在它後面；`mcpServers` 下已經有名為 `egr` 的項目時不會被覆寫。專案層的 hook 寫進 `settings.local.json`（Claude Code 的個人、不進版控設定檔），所以沒裝 egr 的同事不會多出一個跑不動的 hook；`--scope user` 則寫進你自己的設定。
+- **改檔之前先備份**（專案層放 `.engram/setup-backups/`，使用者層放 Claude 設定目錄下的 `egr-setup-backups/`，權限 0600），而且**寫完會讀回驗證**：JSON 檔寫完不合法、或 `CLAUDE.md` 裡不是剛好一個 egr 區塊，這一次動過的檔案全部還原（這次新建的就刪掉），結束碼 1，原因印在 stderr。本來就不合法的 JSON 檔會在寫任何東西之前被拒絕。JSON 檔保留原本的縮排、換行字元與結尾換行。
+- **重複執行不會改變任何東西**（輸出對每個檔案寫 `unchanged`）。舊版 egr 寫的 `CLAUDE.md` 區塊會就地換成新的。
+- **`--remove` 只拿掉 egr 加的。** 檔案若恰好就是 `setup` 用備份原檔做出來的樣子（之後沒人動過），會**逐位元組還原**。之後被改過的檔案，每一處改動都保留，只拿掉 egr 的 hook、MCP 項目與區塊（和別人的 hook 同一組時，別人的 hook 留下；名為 `egr` 但不是 egr 寫的項目也留下）。egr 自己建立、而且沒有別的內容的檔案會刪掉；原本就存在、拿掉後沒有別的內容的檔案，JSON 檔留成 `{}`，`CLAUDE.md` 留成空檔。備份原檔會隨移除一起消失；備份目錄與其上的 `.engram/` 在空了的時候也會刪掉（裡面有任何別的東西就絕不刪）。
+- **`--hook-command <cmd>`** 改 hook 執行的指令（預設 `egr hook post-edit`，要求 `egr` 在 `PATH` 上；不在時輸出會警告）。
+- Claude Code 官方文件列出的檔案編輯工具是 `Edit` 與 `Write`；`MultiEdit` 留在 matcher 裡是給有這個工具的版本。
+- `--scope user` 之前請先關掉 Claude Code：它自己也會改寫 `~/.claude.json`。
+
+### `hook post-edit`
+
+`setup claude-code` 安裝的 Claude Code PostToolUse hook（XSPEC-542）。Claude Code 每次編輯後執行它，並把該次呼叫以 JSON 從 stdin 送進來；不是給人手打的。編輯的是原始碼檔時，它以 `additionalContext` 印給助理：被改到的函式的**直接呼叫者**（`name (file:line)`），以及緊接著的、這個檔案在 git 歷史中**最常一起改的前 3 個檔案**（至少一起改過兩次、而且還在 `HEAD` 裡）。
+
+```bash
+echo '{"tool_name":"Edit","cwd":"/work/proj","tool_input":{"file_path":"/work/proj/src/b.ts","old_string":"x + 1","new_string":"x + 2"}}' | egr hook post-edit
+# {"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"EngramGraph: direct callers of the function(s) you just edited, found by file and position (not by name):\n- g (src/b.ts:1) has 1 direct caller(s): f (src/a.ts:2)\nFiles that most often changed together with src/b.ts in git history: src/c.ts (4x). ..."}}
+```
+
+- **函式依檔案與位置找，不依名稱。** 現在這份檔案會以它在圖裡的 id 重新解析，所以即使圖是在這次編輯之前建的，也知道函式與它目前的行號；編輯寫下的行（`Write` 是整個檔案）決定包住它們的最內層函式。呼叫者來自指向該函式 id 的 CALLS 邊，因此不同檔案或不同範圍裡的同名函式不會被合併。呼叫者自己的行號是圖裡的（上次建索引時的），文字裡會寫出索引的時間。
+- **沒有東西可說就不輸出**：不是原始碼檔、編輯不在任何函式內、檔案不在索引裡，或被改的函式沒有直接呼叫者。常一起改的檔案只會跟著呼叫者一起出現。
+- **絕不擋住編輯，也絕不失敗：任何錯誤都以結束碼 0 結束，stdout 與 stderr 都沒有輸出**（沒有圖、圖被另一個行程鎖住、JSON 壞掉、檔案不見了、不認得的選項），**前提是 `egr` 在 `PATH` 上**：shell 找不到指令是 shell 的錯誤，egr 裡沒有任何程式碼接得住。它以唯讀方式開圖，也不會建立圖，而且**沒有圖時什麼都不寫**（連 `.engram/` 目錄也不建）。
+- **使用紀錄**：有圖時，每次處理原始碼檔的編輯，就在圖旁邊的 `hook-usage.tsv`（`.engram/`）追加一行：時間、session、檔案、函式、附上幾行，以及沒附東西的原因（或 `error: <種類>`）。
+- 只看直接呼叫者；匿名回呼內的呼叫在圖裡沒有呼叫者。上次建索引之後新加的函式不在圖裡，所以沒有呼叫者可顯示。
+
 ### `lint <dir> [--exclude <glob>]... [--json]`
 
 檢查 `<dir>` 底下規格／決策文件的「取代關係」有沒有自相矛盾（DEC-140）。它用與 `egr index <dir> --docs` 相同的走訪、相同的 `--exclude` 規則、相同的 id 規則與同一個解析器讀同一批 Markdown，全程在記憶體內：**不用模型、不連網、不開啟也不寫入圖**（沒有 `.engram/graph.db` 也能跑，別的行程握著圖時也能跑），而且**發現本身不擋**（每份文件都判得出時結束碼 0）。
@@ -651,4 +690,4 @@ egr callers paymentGateway --depth 3 --json > callers.json
 成功為 `0`；錯誤為 `1`（訊息以 `egr: <message>` 寫到 stderr）。錯誤包括：圖被另一個行程鎖住，以及
 圖裡沒有的輸入——符號（`callers`、`callees`）、spec id（`impact`、`implementers`）、節點 id
 （`feedback`、`related`）或模組路徑（`implemented-by`）。到 0.12.0 為止，其中好幾個會印一行訊息然後以 `0`
-結束；依賴那個行為的腳本現在必須處理結束碼 `1`。結束碼 `0` 的 `(none)` 永遠代表「它在圖裡，只是沒有結果」。`cochange` 讀的是 git 不是圖：目錄不在 git 工作樹內、沒有任何提交碰過該檔、或碰過它的提交全被略過時，以結束碼 `1` 與「無法判定 (cannot determine)」結束；它的 `(none)` 代表該檔有可用的歷史，而且從來沒有別的檔案跟它一起改過。`diff-impact` 讀的是圖與 git：有改動的原始碼檔分析不了（建索引後又被改過、不在圖裡、已刪除、解析失敗）時結束碼 `1` 並印出完整報告；git 不認得的 ref、目錄不在 git 工作樹內、圖被鎖住、或圖是在 `Function.end_line` 出現之前寫的，則結束碼 `1` 且沒有報告。`lint` 讀的是文件不是圖：每份文件都判得出時結束碼 `0`，不論有沒有發現（只報告、不擋）；有文件沒有狀態、或找不到任何規格／決策文件（無法判定）時結束碼 `1` 並印出完整報告，不論有沒有發現；`1` 且沒有報告代表它跑不起來。
+結束；依賴那個行為的腳本現在必須處理結束碼 `1`。結束碼 `0` 的 `(none)` 永遠代表「它在圖裡，只是沒有結果」。`cochange` 讀的是 git 不是圖：目錄不在 git 工作樹內、沒有任何提交碰過該檔、或碰過它的提交全被略過時，以結束碼 `1` 與「無法判定 (cannot determine)」結束；它的 `(none)` 代表該檔有可用的歷史，而且從來沒有別的檔案跟它一起改過。`diff-impact` 讀的是圖與 git：有改動的原始碼檔分析不了（建索引後又被改過、不在圖裡、已刪除、解析失敗）時結束碼 `1` 並印出完整報告；git 不認得的 ref、目錄不在 git 工作樹內、圖被鎖住、或圖是在 `Function.end_line` 出現之前寫的，則結束碼 `1` 且沒有報告。`lint` 讀的是文件不是圖：每份文件都判得出時結束碼 `0`，不論有沒有發現（只報告、不擋）；有文件沒有狀態、或找不到任何規格／決策文件（無法判定）時結束碼 `1` 並印出完整報告，不論有沒有發現；`1` 且沒有報告代表它跑不起來。`setup` 在要改的檔案不是合法 JSON、或寫出的檔案讀回不合法時結束碼 `1`（此時所有檔案都會還原），對 `codex`（尚未提供）一律是 `1`；`hook post-edit` 遇到任何錯誤都是 `0`，且不輸出任何東西。

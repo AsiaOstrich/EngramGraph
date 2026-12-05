@@ -25,7 +25,7 @@ server 執行檔為 `egr-mcp`（等同 `egr mcp`）。它從 `ENGRAM_DB`
 
 ```bash
 # 使用已安裝的套件：
-claude mcp add egr -- npx egr-mcp
+claude mcp add egr -- npx -y -p engramgraph egr-mcp
 
 # 或指向本機 checkout 已 build 的 bin：
 claude mcp add egr -- node /abs/path/to/EngramGraph/dist/mcp/stdio.js
@@ -34,10 +34,14 @@ claude mcp add egr -- node /abs/path/to/EngramGraph/dist/mcp/stdio.js
 要固定圖譜位置，傳入環境變數：
 
 ```bash
-claude mcp add egr --env ENGRAM_DB=/abs/path/.engram/graph.db -- npx egr-mcp
+claude mcp add egr --env ENGRAM_DB=/abs/path/.engram/graph.db -- npx -y -p engramgraph egr-mcp
 ```
 
 以 `claude mcp list` 驗證 → `egr … ✓ Connected`。
+
+`-p engramgraph` 指定 `egr-mcp` 這個指令出自哪個套件。請照樣寫：沒有 `-p` 時，若沒裝 egr，npx 會去 npm registry 找名為 `egr-mcp` 的套件，而這個名字不是我們的（誰註冊了它，誰的程式就會在你的機器上執行）。有 `-p` 時，npx 不會把 `egr-mcp` 當成套件名。
+
+一步接上 Claude Code（MCP 註冊、改檔 hook 與 `CLAUDE.md` 區塊，都可用 `--remove` 移除）：`egr setup claude-code`；見 [CLI.md](./CLI.md)。
 
 **Windows（PowerShell，非 WSL）。** 有使用者在 Windows 11 上以全域安裝
 （`npm i -g engramgraph`）、透過 `cmd /c` 啟動 bin，實測可連線：
@@ -46,7 +50,7 @@ claude mcp add egr --env ENGRAM_DB=/abs/path/.engram/graph.db -- npx egr-mcp
 claude mcp add egr --scope local -e "ENGRAM_DB=C:\abs\path\.engram\graph.db" -- cmd /c egr-mcp
 ```
 
-上方 `npx egr-mcp` 的寫法**尚未**在原生 Windows 上驗證。若在那裡連不上，
+上方 `npx -y -p engramgraph egr-mcp` 的寫法**尚未**在原生 Windows 上驗證。若在那裡連不上，
 請改用全域安裝與上面這道指令。
 
 **Windows：`egr-mcp` 執行中升級。** Windows 不會刪除正被執行中行程載入的原生模組，而
@@ -82,7 +86,7 @@ claude mcp add egr --scope local -e "ENGRAM_DB=C:\abs\path\.engram\graph.db" -- 
    `initialize` 回應中的 `serverInfo.version`）與「此 server 啟動所在的套件」的
    `package.json` 比對——後者是在你詢問的*當下*才從磁碟讀取的（`installedVersion`），
    由 `status` 說明屬於哪一種情況。全域安裝時，那就是 `npm i -g` 會取代的套件。
-   若在自己有 `node_modules/engramgraph` 的專案裡用 `npx egr-mcp`，或用 `npm link`，
+   若在自己有 `node_modules/engramgraph` 的專案裡用 `npx -y -p engramgraph egr-mcp`，或用 `npm link`，
    讀的則是那一份，不是全域那份：升級全域套件不會改變這個 server 讀到的任何東西。
 
    - `"current"`：版本相同。
@@ -115,7 +119,7 @@ command/args/env 都一樣：
   "mcpServers": {
     "egr": {
       "command": "npx",
-      "args": ["egr-mcp"],
+      "args": ["-y", "-p", "engramgraph", "egr-mcp"],
       "env": { "ENGRAM_DB": "/abs/path/.engram/graph.db" }
     }
   }
@@ -204,7 +208,7 @@ Claude Code 另外會延後載入 MCP 工具定義：助理搜尋某個工具時
 **怎麼關掉。** 在用戶端啟動 `egr-mcp` 的環境中設定 `ENGRAM_MCP_ALWAYS_LOAD=none`：
 
 ```bash
-claude mcp add egr --env ENGRAM_MCP_ALWAYS_LOAD=none -- npx egr-mcp
+claude mcp add egr --env ENGRAM_MCP_ALWAYS_LOAD=none -- npx -y -p engramgraph egr-mcp
 ```
 
 關掉的代價：助理要自己想到去搜尋，才看得到 `explore`；在上面的量測裡，它沒有想到。這個變數是以逗號分隔的工具名稱清單（不分大小寫）；**沒設定時清單是 `explore`，一旦設定就取代這份清單**。所以 `none`、空值、或任何不含 `explore` 的清單，都讓 `explore` 維持延後載入；清單裡有 `explore`（`ENGRAM_MCP_ALWAYS_LOAD=explore`，也就是 0.17 之前開啟它的寫法，仍然有效）則維持載入。目前只認得 `explore`，寫其他工具名稱沒有作用。它在 server 啟動時讀取，所以改了之後要重啟用戶端。
