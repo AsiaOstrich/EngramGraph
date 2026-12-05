@@ -64,7 +64,7 @@ import type { GraphConnection } from "../graph-db/connection.js";
 import { attemptNote, readIndexHealth, staleNote, type IndexHealth } from "./index-health.js";
 import { MCP_INDEX_ROOT, readManifest, type ParseManifest } from "./parse-manifest.js";
 import { toPosixPath } from "./path-utils.js";
-import { callers } from "./query.js";
+import { callers, type CallNode } from "./query.js";
 
 export const DEFAULT_EXPLORE_LIMIT = 12;
 export const MAX_EXPLORE_LIMIT = 50;
@@ -652,6 +652,52 @@ function callPathsOf(ids: readonly string[], calls: ReadonlyArray<[string, strin
 // Impact: who is affected if a symbol changes (dev-platform #266)
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** A function that reaches another through calls, and the fewest calls it takes (`1` = it calls it directly). */
+export interface ReachingCaller extends CallNode {
+  hops: number;
+}
+
+/** What reaches one function: every direct caller, and the test functions within the walk's depth. */
+export interface TestReach {
+  /** Every function that calls it directly, test code or not (the function itself excluded). */
+  direct: ReachingCaller[];
+  /**
+   * The functions in test files ({@link isTestPath}) that reach it through up to `depth` calls, each with the fewest
+   * calls it takes. Those that call it themselves first, then by file and name.
+   */
+  tests: ReachingCaller[];
+}
+
+/**
+ * The tests that reach a function through up to `depth` calls — the computation behind `explore`'s `impact.tests`
+ * (dev-platform #266) and `egr affected-tests` (XSPEC-541), shared so the two never disagree.
+ *
+ * The walk is {@link callers}, the query `call_chain` and `egr callers` answer with, asked once per depth (1, 2, ...
+ * `depth`): the first depth at which a caller appears is the fewest calls it takes. Nothing here re-implements the
+ * graph's `CALLS*1..N`. `target.file` is the stored file of the definition (as `callers` takes it); `target.id` is left
+ * out of the answer (a recursive function is not its own caller).
+ */
+export async function testsReaching(
+  conn: GraphConnection,
+  target: { id: string; name: string; file: string | undefined },
+  depth: number = IMPACT_TEST_DEPTH,
+): Promise<TestReach> {
+  const hopsOf = new Map<string, ReachingCaller>();
+  for (let d = 1; d <= depth; d++) {
+    for (const c of await callers(conn, target.name, d, target.file)) {
+      if (c.id === target.id || hopsOf.has(c.id)) continue;
+      hopsOf.set(c.id, { ...c, hops: d });
+    }
+  }
+  const all = [...hopsOf.values()];
+  const direct = all.filter((c) => c.hops === 1);
+  // Tests that call it themselves come first: when a list is cut, those are the ones most likely to break.
+  const tests = all
+    .filter((c) => isTestPath(c.file))
+    .sort((a, b) => Number(b.hops === 1) - Number(a.hops === 1) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return { direct, tests };
+}
+
 /** Everything found for one symbol, before it is cut to fit: `callers` and `tests` hold at most {@link IMPACT_LIST_CAP} entries each (with lines), the totals are the full counts. */
 interface ImpactFound {
   callers: string[];
@@ -670,14 +716,8 @@ interface ImpactFound {
  * here is by {@link isTestPath} into two lists, and neither list is filtered by `includeTests`.
  */
 async function findImpact(conn: GraphConnection, ownId: string, name: string, file: string | undefined): Promise<ImpactFound> {
-  const direct = (await callers(conn, name, 1, file)).filter((c) => c.id !== ownId);
-  const reach = (await callers(conn, name, IMPACT_TEST_DEPTH, file)).filter((c) => c.id !== ownId);
-  const directIds = new Set(direct.map((c) => c.id));
+  const { direct, tests: testNodes } = await testsReaching(conn, { id: ownId, name, file }, IMPACT_TEST_DEPTH);
   const callerNodes = direct.filter((c) => !isTestPath(c.file));
-  // Tests that call it themselves come first: when the list is cut, those are the ones most likely to break.
-  const testNodes = reach
-    .filter((c) => isTestPath(c.file))
-    .sort((a, b) => Number(directIds.has(b.id)) - Number(directIds.has(a.id)) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const shownIds = [...callerNodes.slice(0, IMPACT_LIST_CAP), ...testNodes.slice(0, IMPACT_LIST_CAP)].map((c) => c.id);
   const lineOf = new Map<string, number>();
   if (shownIds.length > 0) {

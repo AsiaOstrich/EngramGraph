@@ -14,7 +14,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
-import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
+import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
@@ -32,6 +32,7 @@ import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS
 import { checkpointOrWarn } from "../graph-db/checkpoint.js";
 import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
+import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
 import type { GraphConnection } from "../graph-db/connection.js";
 
@@ -170,6 +171,34 @@ Commands:
                                   judgment is a guess from the file path (the
                                   graph has no test marker) and only direct
                                   callers count; the output says so. Read-only.
+  affected-tests <git-ref> [--depth N] [--list] [--json]
+                                  The test files to run first for what the
+                                  working tree changed since <git-ref>: the
+                                  changed functions (found as diff-impact
+                                  finds them, same rules), and the test
+                                  functions that reach each one through up to
+                                  --depth N calls (default 3, at most 10),
+                                  grouped by test file with the function
+                                  reached and the number of calls; a changed
+                                  test file is listed itself. Then
+                                  "narrowed: true|false" with every reason the
+                                  list may not stand in for the suite: a
+                                  changed function no test reaches, a changed
+                                  file that is not source code (config,
+                                  dependencies, docs, prompts), a changed line
+                                  in no function, a file that could not be
+                                  analysed. --list prints only the test file
+                                  paths, one per line, or exactly ALL (reasons
+                                  on stderr) when narrowed is false. Exit 0
+                                  either way; 1 for a ref git does not know or
+                                  a file edited after the index (run "egr
+                                  index <dir> --incremental" first; --list
+                                  still prints ALL). Its accuracy has not been
+                                  measured yet: treat the list as tests to run
+                                  first, and do not skip the other tests on
+                                  the strength of it (a test that reaches the
+                                  code through a route, a dynamic import or a
+                                  mock is not in the call graph). Read-only.
   refs check <path...>            Check file-path/symbol references (in
                                   backticks) inside Markdown files or
                                   directories against the graph + git —
@@ -419,6 +448,7 @@ async function main(): Promise<void> {
       "max-chars": { type: "string" },
       debounce: { type: "string" },
       "include-tests": { type: "boolean" },
+      list: { type: "boolean" },
     },
   });
 
@@ -1054,6 +1084,30 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       if (r.status === "incomplete") {
         exitCode = 1;
         for (const n of r.notAnalysed) process.stderr.write(`egr: diff-impact: INCOMPLETE — ${n.file} [${n.reason}]: ${n.detail} (exit 1)\n`);
+      }
+      break;
+    }
+    case "affected-tests": {
+      if (!a1) throw new Error("affected-tests requires a <git-ref> (a branch, tag or commit to compare the working tree with, for example: egr affected-tests origin/main)");
+      let depth: number | undefined;
+      if (values.depth !== undefined) {
+        if (!/^[1-9][0-9]*$/.test(values.depth) || Number(values.depth) > MAX_AFFECTED_DEPTH) {
+          throw new Error(`--depth must be an integer from 1 to ${MAX_AFFECTED_DEPTH} (got "${values.depth}")`);
+        }
+        depth = Number(values.depth);
+      }
+      const r = await cmdAffectedTests(conn, a1, resolveDbPath(loc), depth);
+      if (values.list) {
+        // The CI form: paths only, or exactly ALL. What made it ALL goes to stderr, so stdout stays comparable.
+        const text = formatAffectedTestsList(r);
+        if (text !== "") process.stdout.write(text + "\n");
+        for (const x of r.reasons) process.stderr.write(`egr: affected-tests: narrowed: false — ${x.detail}\n`);
+      } else out(r, values.json, (d) => formatAffectedTests(d as typeof r));
+      // A file edited after the index is diff-impact's refusal: the report above says "run everything", and the exit
+      // status says the index must be brought up to date before the answer can narrow anything.
+      if (r.stale.length > 0) {
+        exitCode = 1;
+        for (const f of r.stale) process.stderr.write(`egr: affected-tests: INCOMPLETE — ${f} [stale]: edited after the graph was indexed; run "egr index <dir> --incremental" and ask again (exit 1)\n`);
       }
       break;
     }

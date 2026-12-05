@@ -75,6 +75,7 @@ import { msysPathConversionHint } from "./index-hints.js";
 import { canonicalFilePath, toPosixPath } from "../code-graph/path-utils.js";
 import { checkRefs, type RefCheckResult } from "./refs-check.js";
 import { diffImpact, type DiffImpactResult } from "./diff-impact.js";
+import { affectedTests, type AffectedTestsResult } from "./affected-tests.js";
 import { readIndexHealth } from "../code-graph/index-health.js";
 import { cleanRefusedMessage, newerGraphVersion } from "../code-graph/egr-version.js";
 import { ALGO_BACKED_COMMAND_LIST, describeAlgoSource, type AlgoSource } from "../structural-memory/algo-extension.js";
@@ -1403,5 +1404,18 @@ export async function cmdDiffImpact(conn: GraphConnection, ref: string, manifest
   const result = await diffImpact(conn, readManifest(manifestPath), ref, { repoDir, codeExts: CODE_EXTS });
   const anchor = [...result.functions.map((f) => f.file), ...result.functions.flatMap((f) => f.callers.map((c) => c.file))];
   const health = readIndexHealth(manifestPath, anchor);
+  return health ? { ...result, indexHealth: health } : result;
+}
+
+/**
+ * `egr affected-tests <git-ref>` (XSPEC-541): the test files that reach, through up to `depth` calls, a function the
+ * working tree changed since `ref` (found by {@link diffImpact}, with its rules), and whether that list may stand in for
+ * the suite. Reads the graph and git, writes neither. `dbPath` is the graph database (its manifest is beside it): its
+ * own files are not counted as changes when they sit in the work tree.
+ */
+export async function cmdAffectedTests(conn: GraphConnection, ref: string, dbPath: string, depth?: number, repoDir?: string): Promise<AffectedTestsResult> {
+  const manifestPath = manifestPathForDb(dbPath);
+  const result = await affectedTests(conn, readManifest(manifestPath), ref, { repoDir, codeExts: CODE_EXTS, depth, graphPath: dbPath });
+  const health = readIndexHealth(manifestPath, [...result.tests.map((t) => t.file), ...result.tests.flatMap((t) => t.reaches.map((x) => x.functionFile))]);
   return health ? { ...result, indexHealth: health } : result;
 }
