@@ -67,9 +67,10 @@
  * reads the existing `provider`/`confidence` first, decides in JS, and then
  * issues one **unconditional** `MERGE ... SET` (or, if the decision is "do
  * not overwrite", a bare `MERGE` with no SET at all so the node/edge still
- * exists for edges that reference it). This costs one extra read query per
- * node/edge that carries provenance properties, but every assignment is
- * computed off one consistent snapshot.
+ * exists for edges that reference it). Every assignment is computed off one
+ * consistent snapshot. Since XSPEC-547 the reads and the writes are batched
+ * (one `UNWIND` statement per chunk of rows, not one query per node/edge) and
+ * the whole fragment is one transaction — see "Batched write" below.
  */
 
 import type { GraphConnection } from "./connection.js";
@@ -140,148 +141,319 @@ function shouldOverwrite(
   return Number(newConfidence) > Number(existing.confidence);
 }
 
+// --- Batched write (XSPEC-547) ---------------------------------------------------------------------------------
+//
+// The overwrite policy above is unchanged. What changed is how many times the engine is asked. The first version
+// of `writeFragment` awaited one read and one MERGE per node and per edge: tens of thousands of round trips for a
+// real repository, which is where the time of `egr index` went (110 Go files: 58 s, of which parsing was under 1 s).
+//
+// Now a fragment is written as a few statements per label:
+//   1. read the provenance of the nodes (edges) about to be written, one `UNWIND` query per chunk;
+//   2. decide in JS, with the same functions as before, which rows may overwrite;
+//   3. write every row that may with one `UNWIND $rows AS r MERGE ... SET ...` per chunk.
+// The whole fragment runs inside one transaction, so a failure part-way leaves the graph as it was.
+//
+// ### Why the decision is simulated row by row, not just made once per id
+//
+// The row-by-row writer saw its own earlier writes: a second row for the same id was judged against what the
+// first row had just stored. A batch cannot see that (nothing is written until the chunk runs), so the decision
+// loop keeps a shadow copy of the provenance it would have read back and updates it after every row it lets
+// through. The rows that survive are then folded into one per id — property by property, later row wins, which is
+// exactly what running their SETs in order produces — so no statement ever carries the same id twice.
+//
+// ### Why rows are grouped by the *types* of their values
+//
+// `UNWIND $rows` takes its element type from the first row. Measured on ryugraph 25.9.1: a list whose first
+// confidence is the integer `1` and whose second is `0.5` stores `0.5` as an INT64 and reads back garbage
+// (4602678819172647000, the bit pattern of 0.5) — silently, with no error. So rows only share a statement when
+// every property has the same JS type in all of them (integer, fraction, string, null are four different types).
+
 /**
- * Read back the existing `provider` (+ `confidence`, if the table has that
- * column) of a node, or `null` if it doesn't exist yet. Only called when the
- * incoming write's properties actually carry a `provider` (see callers) —
- * no point reading otherwise.
- *
- * `confidence` is only added to the RETURN clause when the caller says the
- * label has that column (Kuzu is strict — unlike a schemaless property
- * graph, `RETURN n.confidence` throws a binder error on a table that never
- * declared that column, e.g. Class).
+ * How many rows go into one `UNWIND` statement. The cost that mattered was round trips, not row size: 500 rows
+ * keep a 1,000-node fragment at a handful of statements while a single statement stays small enough to fail on
+ * one clear batch ("batch 2 of 7") instead of on a whole repository.
  */
-async function readExistingNodeProvenance(
-  conn: GraphConnection,
-  label: string,
-  id: string,
-  hasConfidence: boolean,
-): Promise<ExistingProvenance | null> {
-  const cols = hasConfidence ? `n.provider AS provider, n.confidence AS confidence` : `n.provider AS provider`;
-  const rows = await conn.query(`MATCH (n:${label} {id: $id}) RETURN ${cols}`, { id });
-  return rows.length > 0 ? { provider: rows[0]?.provider, confidence: rows[0]?.confidence } : null;
+export const WRITE_BATCH_SIZE = 500;
+
+type PropValue = string | number | null;
+type Props = Record<string, PropValue>;
+
+/** What the decision loop remembers about a node/edge it has already (virtually) written. */
+interface Shadow {
+  provider: unknown;
+  confidence: unknown;
+  origin: unknown;
 }
 
-async function readExistingEdgeProvenance(
-  conn: GraphConnection,
-  edge: GraphEdge,
-  hasConfidence: boolean,
-): Promise<ExistingProvenance | null> {
-  const cols = hasConfidence ? `r.provider AS provider, r.confidence AS confidence` : `r.provider AS provider`;
-  const rows = await conn.query(
-    `MATCH (a:${edge.fromLabel} {id: $from})-[r:${edge.label}]->(b:${edge.toLabel} {id: $to}) RETURN ${cols}`,
-    { from: edge.from, to: edge.to },
-  );
-  return rows.length > 0 ? { provider: rows[0]?.provider, confidence: rows[0]?.confidence } : null;
+/**
+ * One statement to run, with a label for the error message when it fails. The label names tables and a row count,
+ * never an id or a path: `cli/run.ts` classifies a failure by looking for the words "provider" / "confidence" in the
+ * message, and `src/code-graph/providers/...` in an id would make any binder error look like a missing column.
+ */
+interface Step {
+  what: string;
+  cypher: string;
+  params: Record<string, RyuValue>;
 }
 
-async function mergeNode(conn: GraphConnection, node: GraphNode): Promise<void> {
-  const keys = Object.keys(node.properties);
-  const hasProvenance = "provider" in node.properties;
+function chunk<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
 
-  let write = true;
-  // See `preserveConfidence` below — SAGE owns `confidence` on an existing
-  // node; an extractor's constant is a starting value, not an update.
-  let preserveConfidence = false;
-  // Knowledge nodes carry `origin` instead of `provider` and get their own
-  // precedence (XSPEC-373 R5) — without it, last-write-wins let a `[[ref]]`
-  // stub overwrite a real document's title depending on index order.
-  if ("origin" in node.properties) {
-    const rows = await conn.query(`MATCH (n:${node.label} {id: $id}) RETURN n.origin AS origin`, {
-      id: node.id,
+/**
+ * The type a value will have once the driver has bound it. Rows share a statement only when this matches for every
+ * key (see the section comment above for what happens when it does not).
+ */
+function typeTag(v: unknown): string {
+  if (v === null || v === undefined) return "z";
+  if (typeof v === "number") return Number.isInteger(v) ? "i" : "d";
+  return typeof v === "string" ? "s" : typeof v;
+}
+
+/** A group key for rows: the property names and the type of each value. */
+function signatureOf(props: Props): string {
+  return Object.keys(props)
+    .sort()
+    .map((k) => `${k}:${typeTag(props[k])}`)
+    .join(",");
+}
+
+/**
+ * Bind the properties of one row under a `p_` prefix so they can never collide with the id / endpoint fields,
+ * **in the order of `keys`** — the order of the group, not the order this row happened to list them in. The driver
+ * reads the fields of the structs in an `UNWIND` list by position, not by name: measured on ryugraph 25.9.1,
+ * `[{id, p_name: "A", p_dl: "x"}, {id, p_dl: "y", p_name: "B"}]` stores `y` in `name` and `B` in `dl`, silently.
+ */
+function boundProps(props: Props, keys: readonly string[]): Record<string, RyuValue> {
+  const out: Record<string, RyuValue> = {};
+  for (const k of keys) out[`p_${k}`] = props[k] as RyuValue;
+  return out;
+}
+
+function setClauseFor(var_: string, keys: string[]): string {
+  return keys.length > 0 ? ` SET ${keys.map((k) => `${var_}.${k} = r.p_${k}`).join(", ")}` : "";
+}
+
+/** Group folded rows by value types, then cut each group into chunks of {@link WRITE_BATCH_SIZE}. */
+function groupAndChunk<T extends { props: Props }>(rows: readonly T[]): Array<{ keys: string[]; rows: T[] }> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const sig = signatureOf(row.props);
+    const list = groups.get(sig);
+    if (list) list.push(row);
+    else groups.set(sig, [row]);
+  }
+  const out: Array<{ keys: string[]; rows: T[] }> = [];
+  for (const list of groups.values()) {
+    const keys = Object.keys(list[0]!.props);
+    for (const part of chunk(list, WRITE_BATCH_SIZE)) out.push({ keys, rows: part });
+  }
+  return out;
+}
+
+/** Plan the statements that write every node of one label. Reads provenance first (that is the only query here). */
+async function planNodes(conn: GraphConnection, label: string, nodes: readonly GraphNode[]): Promise<Step[]> {
+  const wantsProvider = nodes.some((n) => "provider" in n.properties);
+  const wantsConfidence = nodes.some((n) => "provider" in n.properties && "confidence" in n.properties);
+  const wantsOrigin = nodes.some((n) => "origin" in n.properties);
+
+  // 1. Read what is stored now — only for ids whose write depends on it.
+  const shadow = new Map<string, Shadow>();
+  if (wantsProvider || wantsOrigin) {
+    const cols = [
+      "n.id AS id",
+      ...(wantsProvider ? ["n.provider AS provider"] : []),
+      ...(wantsConfidence ? ["n.confidence AS confidence"] : []),
+      ...(wantsOrigin ? ["n.origin AS origin"] : []),
+    ].join(", ");
+    const ids = [...new Set(nodes.filter((n) => "provider" in n.properties || "origin" in n.properties).map((n) => n.id))];
+    for (const part of chunk(ids, WRITE_BATCH_SIZE)) {
+      const rows = await conn.query(`UNWIND $ids AS i MATCH (n:${label} {id: i}) RETURN ${cols}`, { ids: part });
+      for (const r of rows) {
+        if (!shadow.has(r.id as string)) {
+          shadow.set(r.id as string, { provider: r.provider, confidence: r.confidence, origin: r.origin });
+        }
+      }
+    }
+  }
+
+  // 2. Decide row by row, against the shadow, exactly as the row-by-row writer decided against the database.
+  const folded = new Map<string, Props>();
+  for (const node of nodes) {
+    const hasProvenance = "provider" in node.properties;
+    const existing = shadow.get(node.id) ?? null;
+
+    let write = true;
+    // SAGE owns `confidence` on an existing node; an extractor's constant is a starting value, not an update
+    // (XSPEC-373 B1 — see the long comment this replaced in the row-by-row version, kept in git history).
+    let preserveConfidence = false;
+    if ("origin" in node.properties && existing) write = originAllowsOverwrite(existing.origin, node.properties.origin);
+    if (hasProvenance) {
+      write = shouldOverwrite(
+        existing,
+        node.properties.provider,
+        node.properties.confidence,
+      );
+      preserveConfidence =
+        existing !== null &&
+        existing.provider === node.properties.provider &&
+        existing.confidence !== undefined &&
+        existing.confidence !== null;
+    }
+
+    const into = folded.get(node.id) ?? {};
+    folded.set(node.id, into);
+    const next: Shadow = existing ? { ...existing } : { provider: null, confidence: null, origin: null };
+    if (write) {
+      for (const key of Object.keys(node.properties)) {
+        // `confidence` on an ALREADY-EXISTING node written by the SAME provider is not this write's to set
+        // (XSPEC-373 B1): each ordinary `egr index` used to reset the evolution loop's accumulated signal to 1.0.
+        // Scoped to the same-provider case: a DIFFERENT provider that cleared `shouldOverwrite` did so by having
+        // strictly higher confidence (XSPEC-333 R1), a precision upgrade that must still land.
+        if (key === "confidence" && preserveConfidence) continue;
+        assertSafeKey(key);
+        into[key] = node.properties[key] as PropValue;
+        if (key === "provider" || key === "confidence" || key === "origin") next[key] = node.properties[key];
+      }
+    }
+    shadow.set(node.id, next);
+  }
+
+  // 3. One statement per (value types, chunk). A row with nothing to set is a bare MERGE: the node must still exist
+  //    (an edge may reference it) but an existing one is left alone.
+  const rows = [...folded].map(([id, props]) => ({ id, props }));
+  const steps: Step[] = [];
+  for (const group of groupAndChunk(rows)) {
+    steps.push({
+      what: `${label} nodes (${group.rows.length} rows)`,
+      cypher: `UNWIND $rows AS r MERGE (n:${label} {id: r.id})${setClauseFor("n", group.keys)}`,
+      params: { rows: group.rows.map((row) => ({ id: row.id, ...boundProps(row.props, group.keys) })) },
     });
-    if (rows.length > 0) write = originAllowsOverwrite(rows[0]?.origin, node.properties.origin);
   }
-  if (hasProvenance) {
-    const hasConfidence = "confidence" in node.properties;
-    const existing = await readExistingNodeProvenance(conn, node.label, node.id, hasConfidence);
-    write = shouldOverwrite(existing, node.properties.provider, node.properties.confidence);
-    preserveConfidence =
-      existing !== null &&
-      existing.provider === node.properties.provider &&
-      existing.confidence !== undefined &&
-      existing.confidence !== null;
-  }
-
-  if (!write) {
-    // Still ensure the node exists (a bare MERGE with no SET never touches
-    // properties on an existing match, and creates an empty-ish node — with
-    // no properties set beyond `id` — the rare first time a losing write
-    // races a concurrent first-write; in practice mergeNode/mergeEdge run
-    // strictly sequentially within one writeFragment call).
-    await conn.execute(`MERGE (n:${node.label} {id: $id})`, { id: node.id });
-    return;
-  }
-
-  const params: Record<string, RyuValue> = { id: node.id };
-  const assignments: string[] = [];
-  for (const key of keys) {
-    // `confidence` on an ALREADY-EXISTING node written by the SAME provider is
-    // not this write's to set (XSPEC-373 B1). `extractor.ts` stamps a constant
-    // `confidence: 1` on every parsed function, and its own comment calls that
-    // "only SAGE's *starting* value" — but a same-provider re-index is exactly
-    // the case `shouldOverwrite` waves through, so each ordinary `egr index`
-    // reset the evolution loop's accumulated signal to 1.0. Intent said
-    // starting value; the code wrote it every time.
-    //
-    // Scoped deliberately to the same-provider case. A DIFFERENT provider that
-    // cleared `shouldOverwrite` did so *by having strictly higher confidence*
-    // (XSPEC-333 R1) — that is a precision upgrade and must still land, so it
-    // is not preserved here. Every other property (name/file/start_line) is
-    // overwritten as before; only confidence changes owner.
-    if (key === "confidence" && preserveConfidence) continue;
-    assertSafeKey(key);
-    params[key] = node.properties[key] as RyuValue;
-    assignments.push(`n.${key} = $${key}`);
-  }
-  const setClause = assignments.length > 0 ? ` SET ${assignments.join(", ")}` : "";
-  await conn.query(`MERGE (n:${node.label} {id: $id})${setClause}`, params);
+  return steps;
 }
 
-async function mergeEdge(conn: GraphConnection, edge: GraphEdge): Promise<void> {
-  const props = edge.properties ?? {};
-  const keys = Object.keys(props);
-  const hasProvenance = "provider" in props;
+/** The same for the edges of one (label, fromLabel, toLabel). */
+async function planEdges(conn: GraphConnection, edges: readonly GraphEdge[]): Promise<Step[]> {
+  const first = edges[0]!;
+  const { label, fromLabel, toLabel } = first;
+  const wantsProvider = edges.some((e) => e.properties !== undefined && "provider" in e.properties);
+  const wantsConfidence = edges.some(
+    (e) => e.properties !== undefined && "provider" in e.properties && "confidence" in e.properties,
+  );
+  const keyOf = (e: GraphEdge): string => `${e.from}\u0000${e.to}`;
 
-  let write = true;
-  if (hasProvenance) {
-    const hasConfidence = "confidence" in props;
-    const existing = await readExistingEdgeProvenance(conn, edge, hasConfidence);
-    write = shouldOverwrite(existing, props.provider, props.confidence);
+  const shadow = new Map<string, Shadow>();
+  if (wantsProvider) {
+    const cols = ["r.f AS f", "r.t AS t", "e.provider AS provider", ...(wantsConfidence ? ["e.confidence AS confidence"] : [])].join(", ");
+    const pairs = new Map<string, { f: string; t: string }>();
+    for (const e of edges) if (e.properties && "provider" in e.properties) pairs.set(keyOf(e), { f: e.from, t: e.to });
+    for (const part of chunk([...pairs.values()], WRITE_BATCH_SIZE)) {
+      const rows = await conn.query(
+        `UNWIND $rows AS r MATCH (a:${fromLabel} {id: r.f})-[e:${label}]->(b:${toLabel} {id: r.t}) RETURN ${cols}`,
+        { rows: part },
+      );
+      for (const r of rows) {
+        const k = `${r.f}\u0000${r.t}`;
+        if (!shadow.has(k)) shadow.set(k, { provider: r.provider, confidence: r.confidence, origin: undefined });
+      }
+    }
   }
 
-  const match = `MATCH (a:${edge.fromLabel} {id: $from}), (b:${edge.toLabel} {id: $to})`;
+  const folded = new Map<string, { from: string; to: string; props: Props }>();
+  for (const edge of edges) {
+    const props = (edge.properties ?? {}) as Props;
+    const k = keyOf(edge);
+    const existing = shadow.get(k) ?? null;
+    let write = true;
+    if ("provider" in props) write = shouldOverwrite(existing, props.provider, props.confidence);
 
-  if (!write) {
-    await conn.execute(`${match} MERGE (a)-[r:${edge.label}]->(b)`, { from: edge.from, to: edge.to });
-    return;
+    const into = folded.get(k) ?? { from: edge.from, to: edge.to, props: {} };
+    folded.set(k, into);
+    const next: Shadow = existing ? { ...existing } : { provider: null, confidence: null, origin: undefined };
+    if (write) {
+      for (const key of Object.keys(props)) {
+        assertSafeKey(key);
+        into.props[key] = props[key] as PropValue;
+        if (key === "provider" || key === "confidence") next[key] = props[key];
+      }
+    }
+    shadow.set(k, next);
   }
 
-  const params: Record<string, RyuValue> = { from: edge.from, to: edge.to };
-  const assignments: string[] = [];
-  for (const key of keys) {
-    assertSafeKey(key);
-    // prefix to avoid colliding with $from / $to
-    params[`p_${key}`] = props[key] as RyuValue;
-    assignments.push(`r.${key} = $p_${key}`);
+  const steps: Step[] = [];
+  for (const group of groupAndChunk([...folded.values()])) {
+    steps.push({
+      what: `${label} edges ${fromLabel}->${toLabel} (${group.rows.length} rows)`,
+      cypher:
+        `UNWIND $rows AS r MATCH (a:${fromLabel} {id: r.f}), (b:${toLabel} {id: r.t}) ` +
+        `MERGE (a)-[e:${label}]->(b)${setClauseFor("e", group.keys)}`,
+      params: { rows: group.rows.map((row) => ({ f: row.from, t: row.to, ...boundProps(row.props, group.keys) })) },
+    });
   }
-  const setClause = assignments.length > 0 ? ` SET ${assignments.join(", ")}` : "";
-  await conn.query(`${match} MERGE (a)-[r:${edge.label}]->(b)${setClause}`, params);
+  return steps;
 }
+
+/** Fragments being written, per connection: two `writeFragment` calls must not share one transaction. */
+const inFlight = new WeakMap<GraphConnection, Promise<unknown>>();
 
 /**
  * Write a fragment to the graph. Nodes are written before edges so that edge
  * endpoints always exist. Idempotent: re-writing updates properties in place
  * (subject to the overwrite policy above for provenance-bearing labels).
+ *
+ * The fragment is one transaction (XSPEC-547 R3): if any statement fails, nothing of it stays in the graph and the
+ * error says which batch it was. Calls on one connection are run one after the other, so a second fragment can
+ * never end up inside the first one's transaction.
  */
-export async function writeFragment(
-  conn: GraphConnection,
-  fragment: GraphFragment,
-): Promise<void> {
-  for (const node of fragment.nodes) {
-    await mergeNode(conn, node);
+export async function writeFragment(conn: GraphConnection, fragment: GraphFragment): Promise<void> {
+  const before = inFlight.get(conn) ?? Promise.resolve();
+  const run = before.catch(() => undefined).then(() => writeInTransaction(conn, fragment));
+  inFlight.set(conn, run.catch(() => undefined));
+  return run;
+}
+
+async function writeInTransaction(conn: GraphConnection, fragment: GraphFragment): Promise<void> {
+  // Nothing to write is not worth a transaction (and `UNWIND` over an empty list is an engine error).
+  if (fragment.nodes.length === 0 && fragment.edges.length === 0) return;
+
+  // Unsafe property names are a caller bug: refuse before the transaction opens.
+  for (const n of fragment.nodes) for (const k of Object.keys(n.properties)) assertSafeKey(k);
+  for (const e of fragment.edges) for (const k of Object.keys(e.properties ?? {})) assertSafeKey(k);
+
+  const nodesByLabel = new Map<string, GraphNode[]>();
+  for (const n of fragment.nodes) {
+    const list = nodesByLabel.get(n.label);
+    if (list) list.push(n);
+    else nodesByLabel.set(n.label, [n]);
   }
-  for (const edge of fragment.edges) {
-    await mergeEdge(conn, edge);
+  const edgesByKind = new Map<string, GraphEdge[]>();
+  for (const e of fragment.edges) {
+    const key = `${e.label}|${e.fromLabel}|${e.toLabel}`;
+    const list = edgesByKind.get(key);
+    if (list) list.push(e);
+    else edgesByKind.set(key, [e]);
+  }
+
+  await conn.execute("BEGIN TRANSACTION");
+  let current = "planning the batches";
+  try {
+    const steps: Step[] = [];
+    for (const [label, nodes] of nodesByLabel) steps.push(...(await planNodes(conn, label, nodes)));
+    for (const edges of edgesByKind.values()) steps.push(...(await planEdges(conn, edges)));
+    for (const [i, step] of steps.entries()) {
+      current = `batch ${i + 1} of ${steps.length}: ${step.what}`;
+      await conn.execute(step.cypher, step.params);
+    }
+    current = "committing";
+    await conn.execute("COMMIT");
+  } catch (err) {
+    // The engine has usually rolled the transaction back itself by now ("No active transaction" below); this is for
+    // the failures it did not (an error thrown by our own planning between two statements).
+    await conn.execute("ROLLBACK").catch(() => undefined);
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`writeFragment: ${current} failed, nothing of this fragment was written: ${msg}`, { cause: err });
   }
 }

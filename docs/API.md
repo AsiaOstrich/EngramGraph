@@ -41,7 +41,12 @@ Priority: `dbPath` > env `ENGRAM_DB` > `graph` name → `.engram/<name>.db` >
 
 ### `writeFragment(conn, fragment: GraphFragment): Promise<void>`
 
-Persist a provider-agnostic `{ nodes, edges }` fragment.
+Persist a provider-agnostic `{ nodes, edges }` fragment. Rows are written in
+batches (one `UNWIND` statement per label and chunk of `WRITE_BATCH_SIZE` = 500
+rows, not one query per node or edge) and the whole fragment is **one
+transaction**: if any batch fails, nothing of the fragment stays in the graph and
+the error names the batch (`writeFragment: batch 2 of 5: ...`). Overwrite rules
+(`provider` / `confidence` / `origin`) are unchanged.
 
 ### Schema (DDL)
 

@@ -47,7 +47,10 @@ import { /* ... */ } from "engramgraph";
 
 ### `writeFragment(conn, fragment: GraphFragment): Promise<void>`
 
-持久化一個與供應商無關的 `{ nodes, edges }` 片段。
+持久化一個與供應商無關的 `{ nodes, edges }` 片段。資料列分批寫入（每個 label、每
+`WRITE_BATCH_SIZE` = 500 列一條 `UNWIND` 語句，而不是每個節點或邊一次查詢），整個片段是
+**一個交易**：任何一批失敗，這個片段就一列都不會留在圖裡，錯誤訊息會指出是哪一批
+（`writeFragment: batch 2 of 5: ...`）。覆寫規則（`provider` / `confidence` / `origin`）不變。
 
 ### Schema（DDL）
 
