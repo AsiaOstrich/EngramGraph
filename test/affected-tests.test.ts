@@ -23,8 +23,9 @@ import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
  *   src/a.ts     f (2-4) calls g
  *   src/c.ts     cfn (1-3)
  *   src/d.ts     dfn (1-3)  (called by nothing; deleted in one case)
- *   a.test.ts    testF (2-4) calls f        <- NAMED functions: a call inside an anonymous `it(...)` callback has
- *   c.test.ts    testC (2-4) calls cfn         no caller node in the graph
+ *   a.test.ts    testF (2-4) calls f        <- NAMED functions on purpose, so the numbers below do not move (the
+ *   c.test.ts    testC (2-4) calls cfn         anonymous `it(...)` callbacks of a test file are tested in
+ *                                              xspec544-anon-test-callbacks.test.ts)
  *   package.json
  *
  * So `testF -> f -> g` reaches `g` in 2 calls, nothing reaches `h`, and `c.test.ts` is unrelated to `g`.

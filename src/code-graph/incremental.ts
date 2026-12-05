@@ -65,8 +65,12 @@ import { compareEgrVersions } from "./egr-version.js";
 import { moduleIdOf, resolveFacts, type FileFacts } from "./extractor.js";
 import { grammarVersions, type ParseManifest } from "./parse-manifest.js";
 
-/** Bump when the shape of {@link FileFacts} or the resolution it feeds changes: an old state is then ignored, not misread. */
-export const STATE_VERSION = 3;
+/**
+ * Bump when the shape of {@link FileFacts} or the resolution it feeds changes: an old state is then ignored, not misread.
+ * 4: a test file's anonymous `it` / `describe` callbacks became function nodes (XSPEC-544), so the nodes and calls of an
+ * unchanged test file differ from what an older egr wrote: the first `--incremental` run after upgrading parses every file again.
+ */
+export const STATE_VERSION = 4;
 
 /** One index root's remembered facts. */
 export interface RootState {

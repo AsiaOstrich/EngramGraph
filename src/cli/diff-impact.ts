@@ -35,8 +35,9 @@
  *   `tests/`, `__tests__/` ...) plus `examples/` and `benches/` (a caller there exercises the function too). The graph has
  *   no test marker, so the judgment is a guess from the path and the output says so.
  * - Only DIRECT callers are looked at. A function a test reaches through another function has no test caller here.
- * - A call from inside an anonymous callback (`it("...", () => add(1, 2))`) has no caller node in the graph, so such a
- *   test is not seen; a named test function is.
+ * - In a JavaScript / TypeScript test file the callbacks of `it` / `test` / `describe` and their hooks are functions of the
+ *   graph (XSPEC-544), so `it("...", () => add(1, 2))` is a test caller of `add`, and a changed line inside one is a change
+ *   to that block, not to "no function". An anonymous block elsewhere (RSpec's `it "..." do`) is not seen.
  */
 
 import { spawnSync } from "node:child_process";
@@ -60,7 +61,7 @@ export class DiffImpactError extends Error {
 
 export const TEST_JUDGMENT_NOTE =
   "The test judgment is a guess from the file path (test/, tests/, __tests__/, *_test.*, *.test.*, *.spec.*, test_*.py; examples/ and benches/ " +
-  "count too) — the graph has no test marker. Only direct callers are looked at, and a call inside an anonymous callback (it(\"...\", () => ...)) is not in the graph.";
+  "count too) — the graph has no test marker. Only direct callers are looked at, and a call inside an anonymous callback is not in the graph unless the callback is a block of a JavaScript / TypeScript test file (it, test, describe and their hooks).";
 
 export interface DiffCaller {
   id: string;
