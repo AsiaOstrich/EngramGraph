@@ -253,6 +253,24 @@ describe("XSPEC-457 R2: every command that said it could not do the thing now ex
 describe("XSPEC-457 R2: the lock — every command that opens the graph fails with a non-zero status when another process holds it", () => {
   let holder: ChildProcess | undefined;
   let lockedDb: string;
+  // Everything the holder wrote to stderr, and how it ended. dev-platform #508: one CI run saw `explore` answer with
+  // exit 0 on a "locked" graph, and nothing here could tell "explore went around the lock" from "the holder had died,
+  // so the graph was never locked". The holder is therefore checked before and after every command.
+  let holderStderr = "";
+  let holderEnd: { code: number | null; signal: NodeJS.Signals | null } | undefined;
+
+  /**
+   * Whether the lock holder is still running; if not, a message that says how it ended and what it printed.
+   * `egr()` is a synchronous spawn, so the event loop has not seen a holder that died during it: yield first, or
+   * `exitCode` still reads null for a process that is already gone.
+   */
+  async function holderGone(): Promise<string | undefined> {
+    await new Promise((r) => setTimeout(r, 25));
+    if (holder && holder.exitCode === null && holder.signalCode === null && !holderEnd) return undefined;
+    const code = holder?.exitCode ?? holderEnd?.code ?? null;
+    const signal = holder?.signalCode ?? holderEnd?.signal ?? null;
+    return `the lock holder is not running (exit code ${code === null ? "none" : code}, signal ${signal ?? "none"}), so the graph was not locked; holder stderr: ${JSON.stringify(holderStderr)}`;
+  }
 
   beforeAll(async () => {
     // A separate copy: this one stays locked for the whole group.
@@ -274,8 +292,14 @@ describe("XSPEC-457 R2: the lock — every command that opens the graph fails wi
            setInterval(()=>{},1000);
          } catch(e){console.error(String(e));process.exit(3);}`,
       ],
-      { stdio: ["ignore", "pipe", "inherit"] },
+      { stdio: ["ignore", "pipe", "pipe"] },
     );
+    holder.stderr!.on("data", (d) => {
+      holderStderr += String(d);
+    });
+    holder.on("exit", (code, signal) => {
+      holderEnd = { code, signal };
+    });
     await new Promise<void>((res, rej) => {
       const t = setTimeout(() => rej(new Error("lock holder did not start")), 20_000);
       holder!.stdout!.on("data", (d) => {
@@ -312,9 +336,13 @@ describe("XSPEC-457 R2: the lock — every command that opens the graph fails wi
     ["explore", ["explore", "where is beta called"]],
   ];
 
-  it.each(LOCKED)("%s exits non-zero and names the lock, not an empty result", (_name, argv) => {
+  it.each(LOCKED)("%s exits non-zero and names the lock, not an empty result", async (_name, argv) => {
     const args = argv.map((a) => a.replace("PROJ", proj));
+    // A graph nobody holds answers normally; only a live holder makes a refusal the right answer.
+    expect(await holderGone(), "before the command").toBeUndefined();
     const r = egr(args, lockedDb);
+    // After the command too: a command that killed the holder, or one that ran while it was dying, must not read as a pass or as an `explore` bug.
+    expect(await holderGone(), `after \`egr ${argv.join(" ")}\` (it answered: exit ${r.status}, stdout ${JSON.stringify(r.stdout.slice(0, 200))})`).toBeUndefined();
     expect(r.status, `${r.stdout}\n${r.stderr}`).not.toBe(0);
     expect(r.status).not.toBeNull();
     expect(r.stderr).toMatch(/Could not set lock|another process has this graph open/);
