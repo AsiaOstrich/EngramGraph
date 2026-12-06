@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { REQUIRED_GLIBC, describeNativeLoadError, loadRyugraph } from "../src/graph-db/native.js";
+import { REQUIRED_GLIBC, describeNativeLoadError, elfArchitecture, loadRyugraph } from "../src/graph-db/native.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 import { runEgr } from "./helpers/run-egr.js";
 
@@ -43,6 +43,54 @@ function failingDlopen(message: string): string {
     `const orig = process.dlopen;
 process.dlopen = function (module, filename, ...rest) {
   if (String(filename).endsWith("ryujs.node")) throw Object.assign(new Error(${JSON.stringify(message)}), { code: "ERR_DLOPEN_FAILED" });
+  return orig.call(this, module, filename, ...rest);
+};
+`,
+  );
+  return file;
+}
+
+/** The first 64 bytes of an ELF64 file built for `machine` (62 = x86-64, 183 = aarch64), little-endian. */
+function elfStub(machine: number, bigEndian = false): Buffer {
+  const b = Buffer.alloc(64);
+  b.write("\x7fELF", 0, "latin1");
+  b[4] = 2; // 64-bit
+  b[5] = bigEndian ? 2 : 1;
+  if (bigEndian) b.writeUInt16BE(machine, 18);
+  else b.writeUInt16LE(machine, 18);
+  return b;
+}
+
+/**
+ * A `--require` script that makes this machine look like Linux arm64 to egr when it loads the engine, puts an x86-64 ELF file where
+ * `ryugraph` keeps `ryujs.node`, and makes loading it fail with the text glibc prints for a binary of the
+ * wrong architecture. What it fakes is the machine; the binary's architecture is read by egr from the file.
+ */
+function linuxArm64WithX64Binary(arch: "x64" | "arm64"): string {
+  const pkg = join(scratch, `fake-ryugraph-${arch}-${Date.now()}`);
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, "ryujs.node"), elfStub(arch === "x64" ? 62 : 183));
+  // The machine is faked only from here, when the engine is loaded: other native modules (tree-sitter) choose
+  // their binary by process.arch at start-up and must still see the real one.
+  writeFileSync(
+    join(pkg, "index.js"),
+    `Object.defineProperty(process, "platform", { value: "linux" });
+Object.defineProperty(process, "arch", { value: "arm64" });
+process.dlopen(module, require("path").join(__dirname, "ryujs.node"));
+`,
+  );
+  const file = join(pkg, "preload.cjs");
+  writeFileSync(
+    file,
+    `const Module = require("module");
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+  if (request === "ryugraph") return ${JSON.stringify(join(pkg, "index.js"))};
+  return resolve.call(this, request, ...rest);
+};
+const orig = process.dlopen;
+process.dlopen = function (module, filename, ...rest) {
+  if (String(filename).endsWith("ryujs.node")) throw Object.assign(new Error(String(filename) + ": cannot open shared object file: No such file or directory"), { code: "ERR_DLOPEN_FAILED" });
   return orig.call(this, module, filename, ...rest);
 };
 `,
@@ -115,5 +163,79 @@ describe("dev-platform #502: a graph engine that cannot load says why", () => {
     const r = runWith(failingDlopen(GLIBC_TEXT), ["--help"], join(dir, "graph.db"), dir);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("egr");
+  });
+});
+
+describe("dev-platform #501: on Linux ARM64 the engine's binary is the x86-64 one, and the error says so", () => {
+  it("elfArchitecture reads the machine from the ELF header (x86-64, aarch64, big-endian, another machine) and claims nothing about files that are not ELF", () => {
+    const f = (name: string, data: Buffer) => {
+      const p = join(scratch, name);
+      writeFileSync(p, data);
+      return p;
+    };
+    expect(elfArchitecture(f("x64.node", elfStub(62)))).toBe("x64");
+    expect(elfArchitecture(f("arm64.node", elfStub(183)))).toBe("arm64");
+    expect(elfArchitecture(f("be-arm64.node", elfStub(183, true)))).toBe("arm64");
+    expect(elfArchitecture(f("riscv.node", elfStub(243)))).toBe("unknown");
+    expect(elfArchitecture(f("text.node", Buffer.from("not an ELF file at all, but longer than twenty bytes")))).toBeNull();
+    expect(elfArchitecture(f("short.node", Buffer.from("\x7fELF")))).toBeNull();
+    expect(elfArchitecture(join(scratch, "missing.node"))).toBeNull();
+  });
+
+  it("the installed ryugraph's linux-arm64 prebuilt is still an x86-64 file, byte-identical to the linux-x64 one (when this fails, upstream fixed it: remove the 'not supported' row and message)", () => {
+    const prebuilt = join(dirname(createRequire(import.meta.url).resolve("ryugraph")), "prebuilt");
+    const arm = join(prebuilt, "ryujs-linux-arm64.node");
+    const x64 = join(prebuilt, "ryujs-linux-x64.node");
+    expect(elfArchitecture(x64)).toBe("x64");
+    expect(elfArchitecture(arm)).toBe("x64");
+    expect(readFileSync(arm).equals(readFileSync(x64))).toBe(true);
+  });
+
+  const NO_SUCH_FILE = "/app/node_modules/ryugraph/ryujs.node: cannot open shared object file: No such file or directory";
+
+  it("describeNativeLoadError: an x86-64 binary on Linux arm64 gets the cause, the upstream issue, the workaround that works and the image that does not", () => {
+    const m = describeNativeLoadError(new Error(NO_SUCH_FILE), { platform: "linux", arch: "arm64", binaryArch: "x64" });
+    expect(m).toContain(NO_SUCH_FILE);
+    expect(m).toContain("built for x86-64, but this machine runs arm64");
+    expect(m).toContain("predictable-labs/ryugraph#48");
+    expect(m).toContain("--platform linux/amd64");
+    expect(m).toContain("node:22-trixie");
+    expect(m).toContain("default node:22 image");
+    expect(m).not.toMatch(/glibc is too old/);
+  });
+
+  it("describeNativeLoadError: a wrong-architecture binary elsewhere gets the generic cause without the Linux ARM64 story; a right-architecture binary gets no architecture claim", () => {
+    const other = describeNativeLoadError(new Error("boom"), { platform: "linux", arch: "x64", binaryArch: "arm64" });
+    expect(other).toContain("built for arm64, but this machine runs x86-64");
+    expect(other).not.toContain("#48");
+    const same = describeNativeLoadError(new Error(NO_SUCH_FILE), { platform: "linux", arch: "arm64", binaryArch: "arm64" });
+    expect(same).toBe(`could not load the graph database engine (the native module of ryugraph): ${NO_SUCH_FILE}`);
+    const unknown = describeNativeLoadError(new Error(NO_SUCH_FILE), { platform: "darwin", arch: "arm64", binaryArch: null });
+    expect(unknown).toBe(same);
+  });
+
+  it("the built CLI on a machine that looks like Linux arm64 with an x86-64 binary: exits 1 with the arm64 explanation on one `egr:` message", () => {
+    const dir = mkdtempSync(join(scratch, "arm-"));
+    mkdirSync(join(dir, "proj"));
+    writeFileSync(join(dir, "proj", "a.ts"), "export function alpha() { return 1 }\n");
+    const db = join(dir, "graph.db");
+    expect(runEgr(built.cli, ["index", join(dir, "proj")], { env: { ...process.env, ENGRAM_DB: db }, cwd: dir }).status).toBe(0);
+    expect(runWith(null, ["callers", "alpha"], db, dir).status).toBe(0); // control: it works without the faked machine
+
+    const r = runWith(linuxArm64WithX64Binary("x64"), ["callers", "alpha"], db, dir);
+    expect(r.stderr).toContain("egr: could not load the graph database engine");
+    expect(r.stderr).toContain("cannot open shared object file");
+    expect(r.stderr).toContain("built for x86-64, but this machine runs arm64");
+    expect(r.stderr).toContain("predictable-labs/ryugraph#48");
+    expect(r.stderr).toContain("node:22-trixie");
+    expect(r.stderr).not.toMatch(/\n\s+at /);
+    expect(r.stdout).toBe("");
+    expect(r.status).toBe(1);
+
+    // the same faked machine with an arm64 binary that fails to load: no architecture claim (upstream fixed, other cause)
+    const ok = runWith(linuxArm64WithX64Binary("arm64"), ["callers", "alpha"], db, dir);
+    expect(ok.stderr).toContain("egr: could not load the graph database engine");
+    expect(ok.stderr).not.toContain("built for");
+    expect(ok.stderr).not.toContain("#48");
   });
 });

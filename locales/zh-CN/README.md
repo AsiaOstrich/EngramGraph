@@ -97,7 +97,7 @@ EngramGraph 有**两个**互相独立的原生依赖，而它们的失败方式�
 上表的 Linux ARM64 那一行会影响 **Apple Silicon Mac 上的 Docker Desktop**（默认使用 `linux/arm64`）与
 **AWS Graviton／其他 ARM64 Linux 主机**——如果 `egr` 在这些环境上失败，很可能就是
 [#48](https://github.com/predictable-labs/ryugraph/issues/48)，不是你的环境配置有问题。
-在受影响的 Docker 主机上强制 `--platform linux/amd64` 可以绕过（代价是在 ARM64 硬件上以模拟方式运行），直到上游修复为止。
+在受影响的 Docker 主机上强制 `--platform linux/amd64` 可以绕过（代价是在 ARM64 硬件上以模拟方式运行），直到上游修复为止。该镜像的 glibc 也必须是 2.38 或更新：默认的 `node:22` 镜像是 Debian 12（glibc 2.36），在那里会遇到下方的 glibc 错误，所以请用 `node:22-trixie`（实测：`docker run --platform linux/amd64 node:22-trixie` 能加载引擎并回答查询）。
 
 另外请注意：npm ≥ 11 默认会把原生安装脚本（包括 `ryugraph` 的）挡在批准提示之后。如果 `npm install`
 打印出 `npm warn allow-scripts`，请执行 `npm approve-scripts --all` 后重新安装——否则原生二进制文件永远不会被复制到位。
@@ -168,8 +168,8 @@ Linux 上的原生二进制文件加载失败，会通过 Node 的 `dlopen` 呈�
 
 | 你看到的错误 | 通常代表的含义 |
 |------|------|
-| `ryujs.node: cannot open shared object file: No such file or directory`（用 `ls` 检查文件*确实存在*）| CPU 架构不对——该路径上的二进制文件是给另一个平台/架构用的 |
-| `.../libc.so.6: version 'GLIBC_2.38' not found` | 你的发行版 glibc 版本比预构建二进制文件要求的旧：需要 **2.38 或更新**（见上方矩阵；`ldd --version` 可查你的版本）。自 0.17 起 egr 会把它打印成 `egr: egr could not load its graph database engine …`，后接 `This usually means the system's glibc is too old …`；`egr --help` / `--version` 仍可使用 |
+| `ryujs.node: cannot open shared object file: No such file or directory`（用 `ls` 检查文件*确实存在*）| CPU 架构不对——该路径上的二进制文件是给另一个平台/架构用的。自 0.17 起 egr 会读该二进制文件的 ELF 头，若它是为另一种架构构建的，就打印出 `egr: could not load the graph database engine …`，后接 `the engine's binary (ryujs.node) is built for x86-64, but this machine runs arm64`。在 Linux ARM64 上，这就是上方矩阵所列的上游打包错误：egr 目前无法在那里运行；请改用 x86-64 环境（见上方绕过办法）|
+| `.../libc.so.6: version 'GLIBC_2.38' not found` | 你的发行版 glibc 版本比预构建二进制文件要求的旧：需要 **2.38 或更新**（见上方矩阵；`ldd --version` 可查你的版本）。自 0.17 起 egr 会把它打印成 `egr: could not load the graph database engine …`，后接 `This usually means the system's glibc is too old …`；`egr --help` / `--version` 仍可使用 |
 | `npm warn allow-scripts ... not yet covered by allowScripts` | npm ≥ 11 挡下了复制原生二进制文件的安装脚本——执行 `npm approve-scripts --all` 后重新安装/重建 |
 | `gyp ERR! find VS - missing any VC++ toolset`（Windows）| 没有可用的 MSVC 编译器。两种不同成因会产生这一模一样的行——见 [Windows：启用 Dart 语法](#windows启用-dart-语法)。注意这**不是致命错误**：它只让你失去 Dart |
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** 不认识 Visual Studio 2026。请改把 C++ 工作负载装进 **Build Tools 2022**，或把 node-gyp 升到 12.x |
