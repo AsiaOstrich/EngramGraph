@@ -76,6 +76,7 @@ interface IndexJson {
   code: { files: number };
   incremental?: { mode: "incremental" | "full"; reason?: string; reparsed: number; reused: number; removed: number };
   pruned?: { files: number; nodes: number };
+  prunedInFiles?: { nodes: number; edges: number };
   knowledge?: { specs: number; decisions: number; pruned?: { specs: number; decisions: number; demoted: number } };
 }
 
@@ -257,15 +258,16 @@ describe("dev-platform #507: a full index removes the nodes of files deleted sin
   });
 });
 
-describe("dev-platform #507: what a full index still does not remove (named in docs/CLI.md)", () => {
-  it("a function deleted from a file that still exists stays after a full index, and goes with --clean", () => {
-    const s = setup("limit-edited-file");
+describe("dev-platform #507 + #509: a file that still exists is judged too (this test used to pin the limit \"only whole files\")", () => {
+  it("a function deleted from a file that still exists is gone after a full index, as it is after --clean", async () => {
+    const s = setup("edited-file");
     indexJson(s, []);
     writeFileSync(join(s.proj, "d.ts"), "export function other() { return 1 }\n"); // delta is deleted from d.ts
-    indexJson(s, []);
-    expect(callers(s, "delta").status).toBe(0); // the limit: only whole files are removed
-    indexJson(s, ["--clean"]);
-    expectUnknown(s, "delta");
+    const second = indexJson(s, []);
+    expectUnknown(s, "delta"); // #509: a full index removes it, no --clean needed
+    expect(second.pruned).toBeUndefined(); // the file is not gone: this is not #507's count ...
+    expect(second.prunedInFiles).toEqual({ nodes: 1, edges: 0 }); // ... it is #509's
+    expect(await dumpGraph(s.db)).toEqual(await oracleOf(s));
   });
 });
 

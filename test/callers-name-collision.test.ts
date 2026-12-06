@@ -608,7 +608,7 @@ describe("a SCIP overlay is not remembered by a later index without it (egr inde
   });
 });
 
-describe("an existing graph keeps an edge the current rules no longer draw, until --clean (egr index)", () => {
+describe("an existing graph holds an edge the current rules no longer draw; the next full index removes it (egr index; dev-platform #509)", () => {
   // The edge an earlier egr drew and this one does not: `ascii_text` calling `IdentityDecoder.decode` through `b"abc".decode()`.
   // It is written into the graph here by hand (the only way to have "an edge an earlier egr wrote" without an earlier egr).
   const STALE_FROM = "pkg/_literal.py#ascii_text";
@@ -623,17 +623,16 @@ describe("an existing graph keeps an edge the current rules no longer draw, unti
     }
   }
 
-  it("a plain `egr index` leaves the stale edge; `egr index --clean` removes it [clean-removes-stale-edge]", async () => {
+  it("a plain `egr index` removes the stale edge (it is tree-sitter's and the files no longer make it), and the real edges stay [index-removes-stale-edge]", async () => {
     const db = join(work, "stale.db");
     expect(egrOn(db, "index", proj).status).toBe(0);
     expect(callerIds(db, "decode")).not.toContain(STALE_FROM);
     await plantStaleEdge(db);
     expect(callerIds(db, "decode")).toContain(STALE_FROM); // the planted edge is visible to the CLI
-    expect(egrOn(db, "index", proj).status).toBe(0);
-    expect(callerIds(db, "decode")).toContain(STALE_FROM); // a plain index never prunes it
-    const r = egrOn(db, "index", proj, "--clean");
+    const r = egrOn(db, "index", proj);
     expect(r.status, r.stderr).toBe(0);
-    expect(callerIds(db, "decode")).not.toContain(STALE_FROM); // --clean rebuilt the graph from the sources
-    expect(callerIds(db, "decode")).toContain("pkg/_stream.py#decompress"); // and the real edges are back
+    expect(callerIds(db, "decode")).not.toContain(STALE_FROM); // a full index judges the files that stay (#509): no --clean needed
+    expect(callerIds(db, "decode")).toContain("pkg/_stream.py#decompress"); // and the real edges are still there
+    expect(r.stdout).toMatch(/pruned in files that remain: 0 node\(s\) and 1 edge\(s\)/);
   });
 });

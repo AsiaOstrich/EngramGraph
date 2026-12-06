@@ -47,11 +47,12 @@
  *  - A plain index removes the files of its root that are gone (dev-platform #507,
  *    `prune.ts`: the files the manifest lists for the root and the walk no longer finds),
  *    so a file deleted after the state was written is gone whether the next run is
- *    `--incremental` or a plain index. It does not look INSIDE a file that still exists:
- *    a function deleted from one, and a call no longer made, stay, and the state a plain
- *    index writes has no memory of them, so no later `--incremental` run removes them.
- *    (An `--incremental` run made before the plain index does: it diffs against the state
- *    it kept.) Add `--clean` once for a state that is exact.
+ *    `--incremental` or a plain index. It also looks INSIDE the files that stay
+ *    (dev-platform #509, `pruneStaleInFiles`): a function deleted from one, and a call,
+ *    import or `// implements` no longer made, are removed from the graph, so the state a
+ *    plain index writes from the same facts is exact. Only tree-sitter's own rows: what a
+ *    `--scip` overlay wrote stays, and a file deleted before an older egr's last full
+ *    index (the manifest no longer lists it) stays; `--clean` once clears both.
  *  - Two roots of one graph that hold the same relative path used to be one
  *    Module node. They are not any more: the second root's file gets a
  *    root-qualified id (`root-ids.ts`), recorded in the state as `moduleId`, so

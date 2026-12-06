@@ -49,7 +49,7 @@ Commands:
                                   .kt/.rs/.cpp/.rb/.php/.dart) into the code
                                   graph;
                                   --docs also indexes .md; --clean drops the
-                                  graph first (prunes deleted nodes; refused
+                                  graph first (a rebuild from scratch; refused
                                   when a NEWER egr wrote the graph — see
                                   "Graph written by a newer egr" below); --scip
                                   <path> additionally overlays a pre-generated
@@ -378,7 +378,7 @@ Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
   the CALLS edges of UNCHANGED files that now resolve differently because a name
   they call was added, removed or became ambiguous elsewhere. Deleted,
   renamed-away and newly excluded files leave the graph. The result equals
-  "egr index <dir> --clean" on the same sources, except in the three cases
+  "egr index <dir> --clean" on the same sources, except in the two cases
   listed under "Needs --clean" below. The summary line
   "incremental: N file(s) parsed ..." says what was really parsed.
   Every full "egr index <dir>" leaves the state this needs (a sha256 per file
@@ -393,21 +393,20 @@ Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
   A full "egr index <dir>" removes the nodes of a file the directory held at its
   last index and no longer holds (deleted, renamed away, newly --exclude'd) and
   prints "pruned: N file(s) ..."; with --docs it does the same for a spec or
-  decision whose document is gone. Only "egr index <dir>" does this, not the MCP
-  tools index_code and index_docs. It never looks inside a file that still
-  exists.
-  Needs --clean: run "egr index <dir> --incremental --clean" once, which empties
-  the graph, rebuilds it and starts a fresh state, in these three cases.
-    (a) A function was deleted from a file that still exists, and a full "egr
-        index" ran after the edit and before this --incremental. The state that
-        full index wrote has no memory of the function. (An --incremental run
-        made before that full index removes it.)
-    (b) The graph was built by an older egr, a file was deleted, and a full "egr
+  decision whose document is gone. Inside a file that stays it removes what
+  tree-sitter wrote for it earlier and the run did not write again: a function or
+  class deleted from it, a call, import or "implements" no longer made, and
+  prints "pruned in files that remain: N node(s) and M edge(s) ...". Only
+  "egr index <dir>" does this, not the MCP tools index_code and index_docs.
+  Rows a --scip overlay wrote (provider "scip") are not tree-sitter's and stay.
+  Needs --clean, in two cases:
+    (a) The graph was built by an older egr, a file was deleted, and a full "egr
         index" of that older egr ran after the deletion. The manifest no longer
-        lists the file, so nothing names it.
-    (c) The graph was built by an earlier egr with plain "egr index" runs. It
-        has no state, so the first --incremental indexes in full and cannot
-        remove what those runs left.
+        lists the file, so nothing names it. Run "egr index <dir> --incremental
+        --clean" once: it empties the graph, rebuilds it and starts a fresh state.
+    (b) A --scip overlay wrote nodes or edges whose code is gone. A plain index
+        does not judge them. Rebuild with "egr index <dir> --clean --scip <file>"
+        (--incremental refuses --scip).
   --changed-from <ref> says "the graph describes <ref>": files "git diff <ref>"
   lists (plus untracked, not ignored, files) are compared by hash, every other
   file is taken as unchanged without being read for comparison. A wrong ref gives
@@ -1056,6 +1055,11 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
         const prunedLine = pr
           ? `\npruned: ${pr.files} file(s) this root held at its last index are gone (deleted, renamed or now excluded); ${pr.nodes} node(s) of them removed from the graph`
           : "";
+        // What the files that stay no longer hold (dev-platform #509).
+        const pf = s.prunedInFiles;
+        const prunedInFilesLine = pf
+          ? `\npruned in files that remain: ${pf.nodes} node(s) and ${pf.edges} edge(s) tree-sitter wrote and those files no longer hold (a deleted function or class, a call, import or implements no longer made)`
+          : "";
         const kp = s.knowledge?.pruned;
         const knowledgePruned = kp
           ? `\nknowledge: ${kp.specs} spec(s) and ${kp.decisions} decision(s) whose document is gone were removed` +
@@ -1073,7 +1077,7 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
             `an older egr wrote ONE node for the same relative path of both roots, so their functions and call edges are mixed. ` +
             `Rebuild the graph once (egr index <dir> --clean, or index-all.sh --clean) to separate them.`
           : "";
-        return `code: ${s.code.files} files, ${s.code.functions} functions, ${s.code.classes} classes, ${s.code.calls} calls, ${s.code.implements} implements (ambiguous ${s.code.ambiguous}, unresolved ${s.code.unresolved})${k}${knowledgePruned}${kConflicts}${kReplaced}${kWarning}${scip}${parse}${incLine}${prunedLine}${rootIdsLine}${sharedLine}${skipped}${skippedUnrecognized}${symlinked}${worktrees}${unreadable}${excludedLine}${unindexed}${hints}`;
+        return `code: ${s.code.files} files, ${s.code.functions} functions, ${s.code.classes} classes, ${s.code.calls} calls, ${s.code.implements} implements (ambiguous ${s.code.ambiguous}, unresolved ${s.code.unresolved})${k}${knowledgePruned}${kConflicts}${kReplaced}${kWarning}${scip}${parse}${incLine}${prunedLine}${prunedInFilesLine}${rootIdsLine}${sharedLine}${skipped}${skippedUnrecognized}${symlinked}${worktrees}${unreadable}${excludedLine}${unindexed}${hints}`;
       });
       break;
     }
