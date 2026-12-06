@@ -123,7 +123,10 @@ The Linux ARM64 row affects **Docker Desktop on Apple Silicon Macs** (defaults t
 `linux/arm64`) and **AWS Graviton / other ARM64 Linux hosts** — if `egr` fails there
 it is very likely [#48](https://github.com/predictable-labs/ryugraph/issues/48), not
 your setup. Forcing `--platform linux/amd64` works around it (at the cost of emulation)
-until upstream is fixed.
+until upstream is fixed. The image must also have glibc 2.38 or newer: the default `node:22`
+image is Debian 12 (glibc 2.36) and fails there with the glibc error below, so use
+`node:22-trixie` (measured: `docker run --platform linux/amd64 node:22-trixie` loads the engine
+and answers a query).
 
 Also note: npm ≥ 11 gates native install scripts (including `ryugraph`'s) behind an
 approval prompt by default. If `npm install` prints `npm warn allow-scripts`, run
@@ -236,8 +239,8 @@ text doesn't always describe the real cause:
 
 | Error you see | What it usually means |
 |---|---|
-| `ryujs.node: cannot open shared object file: No such file or directory` (file *does* exist per `ls`) | Wrong CPU architecture — the binary at that path is for a different platform/arch than the one you're running on |
-| `.../libc.so.6: version 'GLIBC_2.38' not found` | Your distro's glibc is older than what the prebuilt binary requires: **2.38 or newer** (see matrix above; `ldd --version` shows yours). Since 0.17 egr prints this as `egr: egr could not load its graph database engine …` followed by `This usually means the system's glibc is too old …`, and `egr --help` / `--version` still answer |
+| `ryujs.node: cannot open shared object file: No such file or directory` (file *does* exist per `ls`) | Wrong CPU architecture — the binary at that path is for a different platform/arch than the one you're running on. Since 0.17 egr reads the binary's ELF header and, when it is built for another architecture, prints `egr: could not load the graph database engine …` followed by `the engine's binary (ryujs.node) is built for x86-64, but this machine runs arm64`. On Linux ARM64 that is the upstream packaging error in the matrix above: egr does not run there yet; use an x86-64 environment (see the workaround above) |
+| `.../libc.so.6: version 'GLIBC_2.38' not found` | Your distro's glibc is older than what the prebuilt binary requires: **2.38 or newer** (see matrix above; `ldd --version` shows yours). Since 0.17 egr prints this as `egr: could not load the graph database engine …` followed by `This usually means the system's glibc is too old …`, and `egr --help` / `--version` still answer |
 | `npm warn allow-scripts ... not yet covered by allowScripts` | npm ≥ 11 blocked the install script that copies the native binary — run `npm approve-scripts --all` then reinstall/rebuild |
 | `gyp ERR! find VS - missing any VC++ toolset` (Windows) | No usable MSVC compiler. Two different causes produce this identical line — see [Windows: enabling the Dart grammar](#windows-enabling-the-dart-grammar). Note this is **not fatal**: it only costs you Dart |
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** doesn't recognise Visual Studio 2026. Install the C++ workload into **Build Tools 2022**, or upgrade node-gyp to 12.x |
