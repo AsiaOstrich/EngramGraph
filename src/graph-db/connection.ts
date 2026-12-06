@@ -1,5 +1,6 @@
-import { Database, Connection } from "ryugraph";
-import type { RyuValue, QueryResult } from "ryugraph";
+import type { Database, Connection, RyuValue, QueryResult } from "ryugraph";
+
+import { loadRyugraph } from "./native.js";
 
 import type { GraphRow } from "./types.js";
 
@@ -28,8 +29,10 @@ export class GraphConnection {
 
   private constructor(dbPath: string, readOnly: boolean) {
     // 4th positional arg is ryugraph's readOnly flag.
-    this.db = new Database(dbPath, undefined, undefined, readOnly);
-    this.conn = new Connection(this.db);
+    // Loaded here, not at import: a system the engine cannot load on still runs `egr --help` (see native.ts).
+    const ryu = loadRyugraph();
+    this.db = new ryu.Database(dbPath, undefined, undefined, readOnly);
+    this.conn = new ryu.Connection(this.db);
     this.dbFilePath = dbPath;
     this.readOnlyMode = readOnly;
   }

@@ -64,11 +64,12 @@ Commands:
                                   (repeatable; see "Excluding paths" below);
                                   the summary says how many it kept out.
                                   --incremental parses only the files whose
-                                  content changed since the last --incremental
-                                  index and updates just their nodes and edges
-                                  (the result equals a full rebuild; the first
-                                  run, or a changed egr/grammar version, indexes
-                                  in full and says why). Not with --scip.
+                                  content changed since the last index (a full
+                                  index leaves the state, except with --scip)
+                                  and updates just their nodes and edges
+                                  (the result equals a full rebuild; no state, or
+                                  a changed egr/grammar version, indexes in full
+                                  and says why). Not with --scip.
                                   --changed-from <git-ref> takes the changed
                                   files from "git diff <ref>" instead of
                                   hashing every file (see "Incremental index").
@@ -366,18 +367,19 @@ Graph written by a newer egr: the graph's parse-health manifest records the newe
 
 Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
   Parses only the files whose content (sha256, not mtime) changed since the last
-  --incremental index, and writes only the difference: nodes and edges of changed
+  index (a full "egr index <dir>" leaves the state this needs, except with --scip), and writes only the difference: nodes and edges of changed
   files, plus the CALLS edges of UNCHANGED files that now resolve differently
   because a name they call was added, removed or became ambiguous elsewhere.
   Deleted, renamed-away and newly excluded files leave the graph. The result
   equals "egr index <dir> --clean" on the same sources. The summary line
   "incremental: N file(s) parsed ..." says what was really parsed.
-  Indexed in full (with the reason printed): the first --incremental run, a
+  Indexed in full (with the reason printed): a graph with no state (the last index
+  used --scip, or was made by an egr before 0.17, or the state file was lost), a
   newer egr or a changed tree-sitter grammar version (an OLDER egr than the one that
   wrote the state carries on from it and says so; it does not parse everything again),
-  a graph that was indexed again without --incremental, or nodes an older egr wrote for one relative path of two roots.
-  A graph built earlier by plain "egr index" runs may hold leftovers a plain
-  index never prunes; start from an empty graph or add --clean for an exact state.
+  or nodes an older egr wrote for one relative path of two roots.
+  A plain "egr index" never prunes, so a graph indexed by plain runs may hold leftovers
+  (nodes of deleted files) the state does not know; start from an empty graph or add --clean for an exact state.
   --changed-from <ref> says "the graph describes <ref>": files "git diff <ref>"
   lists (plus untracked, not ignored, files) are compared by hash, every other
   file is taken as unchanged without being read for comparison. A wrong ref gives

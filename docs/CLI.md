@@ -107,7 +107,9 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   only for `egr watch` users: see "Did the last index run end?" under `watch`
   below.
 - `--incremental`: parse only the files whose **content** changed since the last
-  `--incremental` index, and write only the difference. Changed means a different
+  index of this directory, and write only the difference. (Every full
+  `egr index <dir>` leaves the state this needs, with or without `--incremental`,
+  since 0.17; the one exception is `--scip`, see below.) Changed means a different
   sha256 of the source text — not mtime, which a grammar upgrade or a
   time-preserving checkout leaves untouched. The graph ends up the same as
   `egr index <dir> --clean` over the same sources (nodes and edges alike), and a
@@ -125,23 +127,30 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   unchanged, 1 removed; …` (`incremental.reparsed` etc. with `--json`). On the
   egr repository itself (210 files), a full rebuild took about 26 s and an
   incremental index after editing 3 files about 0.4 s.
-  **It indexes in full instead — and prints the reason — when** it is the first
-  `--incremental` run; the state file was written by an older egr whose state
+  **It indexes in full instead — and prints the reason — when** there is no
+  state to use: the directory was last indexed with `--scip` (which keeps none),
+  by an egr before 0.17 (a full index of that egr kept none), or the state file
+  was lost (`no incremental state yet (…)`); the state file was written by an older egr whose state
   format differs (`incremental state was written by an older egr (state version
   1, now 3)`; a newer egr's file says `newer`, and a file that is damaged says it
   could not be read); egr is NEWER than the one that wrote the state, or a
   tree-sitter grammar version differs (so a grammar upgrade re-parses everything;
   an OLDER egr than the one that wrote the state carries on from it, with the
   warning above and `stateWrittenByNewerEgr` in `--json`, instead of parsing
-  everything again); the graph was
-  indexed again without `--incremental` since (the state is tied to the
-  manifest by a token); the graph holds fewer files than the state remembers; or
+  everything again); the
+  graph was indexed again since by a run that kept no state (`--scip`; the state
+  is tied to the manifest by a token); the graph holds fewer files than the state
+  remembers (it was emptied or replaced); or
   the graph was built by an older egr from roots that share a relative path (see
-  "Several roots in one graph" below). Plain `egr index`
-  without `--incremental` behaves exactly as before. Not supported with `--scip`
-  (refused); `--docs` still indexes every document. A graph built earlier by plain
-  `egr index` runs may hold leftovers a plain index never prunes and the state
-  cannot know about: start from an empty graph, or add `--clean` once
+  "Several roots in one graph" below). A plain `egr index` without
+  `--incremental` writes the same graph as before and now also writes the state
+  (a sha256 per file and the state file; the parser still runs once). With
+  `--scip` it writes none and removes the directory's: the overlay's edges are
+  not part of what the state remembers. `--incremental` itself is not supported
+  with `--scip` (refused); `--docs` still indexes every document. A plain index
+  never prunes, so the nodes of a file deleted since an earlier plain index stay
+  in the graph and the state cannot know about them: start from an empty graph,
+  or add `--clean` once
   (`egr index <dir> --incremental --clean` rebuilds and starts the state).
 - **Several roots in one graph** (`egr index a/src`, then `egr index b/src`, into
   one database — dev-platform indexes seven). A file's id is its path relative to
@@ -205,7 +214,7 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
 egr index ./src
 egr index . --docs
 egr index ./src --clean   # rebuild, pruning deleted nodes
-egr index ./src --incremental   # re-parse only what changed since the last --incremental run
+egr index ./src --incremental   # re-parse only what changed since the last index (a full index counts, except with --scip)
 egr index ./src --incremental --changed-from origin/main   # CI: git says what changed
 egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 ```

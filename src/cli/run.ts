@@ -764,6 +764,9 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   let parseHealth: Awaited<ReturnType<typeof indexProject>>["parseHealth"];
   let code: Omit<ProjectIndexResult, "parseHealth">;
   let incremental: { summary: IncrementalSummary; facts: DetailedProjectExtraction["facts"]; token: string } | undefined;
+  // The facts + token this run leaves as the root's incremental state. An `--incremental` run sets it (and says what it did
+  // in `incremental`); so does a plain full index (dev-platform #503), which has no summary of its own to print.
+  let remembered: { facts: DetailedProjectExtraction["facts"]; token: string } | undefined;
   if (opts.incremental) {
     const r = await indexCodeIncrementally(conn, {
       dir: opts.dir,
@@ -779,8 +782,30 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     });
     ({ parseHealth, ...code } = r.extraction);
     incremental = { summary: r.summary, facts: r.extraction.facts, token: r.token };
+    remembered = { facts: r.extraction.facts, token: r.token };
   } else {
-    ({ parseHealth, ...code } = await indexProject(conn, idFiles));
+    // A full index leaves the incremental state too (dev-platform #503). It used to go through `indexProject`, which keeps
+    // no facts, so only a first run made WITH `--incremental` left a state, and every `--incremental` run after a plain
+    // `egr index <dir>` was a full rebuild in disguise (measured on gin: 3.98 s for a one-file edit, 1.0 s with a state).
+    // The parser runs once either way; what is added is a sha256 per file and the state file.
+    // `--scip` leaves none: its overlay edges are not part of the facts, so a state written here would let a later
+    // `--incremental` diff tree-sitter's facts against a graph that also holds SCIP's edges (the same reason
+    // `--incremental` refuses `--scip`). Whatever state this root had goes before the graph is touched — it describes the
+    // graph as it was, and a run that dies in the middle must not leave it behind (see code-graph/incremental.ts).
+    if (opts.manifestPath && !opts.clean) dropRootState(statePathForManifest(opts.manifestPath), root);
+    const {
+      fragment,
+      facts,
+      freshPaths: _freshPaths,
+      parsed: _parsed,
+      reused: _reused,
+      parseHealth: health,
+      ...stats
+    } = extractProjectDetailed(idFiles, { hash: true });
+    await writeFragment(conn, fragment);
+    parseHealth = health;
+    code = stats;
+    if (opts.manifestPath && !opts.scip) remembered = { facts, token: newToken() };
   }
   // Seen-but-not-indexed accounting (XSPEC-414 R1). Derived from the SAME
   // walk `codeFiles` came from, so "code.files" and "unindexedCode.count"
@@ -842,19 +867,19 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // failing must not undo a successful index (same spirit as R1a's per-file
   // tolerance). The summary/diff are still computed when no manifestPath is
   // given, so programmatic/test callers get the counts without a file.
-  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, incremental?.token, assignment.rootLabel, startedAt);
+  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt);
   if (opts.manifestPath) {
     try {
       writeManifest(opts.manifestPath, nextManifest);
       // The state is written LAST and only once the manifest carrying its token is on disk: a state
       // without a matching manifest section is never used (see usableState).
-      if (incremental) {
+      if (remembered) {
         const statePath = statePathForManifest(opts.manifestPath);
         const state: IncrementalState = readState(statePath) ?? { version: STATE_VERSION, roots: {} };
         const section: RootState = {
-          token: incremental.token,
+          token: remembered.token,
           ...fingerprint(EGR_VERSION),
-          files: Object.fromEntries(incremental.facts.map((f) => [f.path, f])),
+          files: Object.fromEntries(remembered.facts.map((f) => [f.path, f])),
         };
         // `--clean` empties the whole graph, so no other root's remembered facts describe it any more.
         state.roots = opts.clean ? { [root]: section } : { ...state.roots, [root]: section };

@@ -69,7 +69,8 @@ egr <command> [args] [options]
   不會把記錄調低。沒有記錄的圖（舊版 egr 建的，或 manifest 不見了）視為「未知、較舊」：不警告、也不拒絕。
 - **這次執行有沒有結束？** `egr index` 會在同一個 manifest 裡記下每次執行怎麼結束；某個根目錄的上一次執行失敗或沒有結束時，
   查詢會說出來。這不只給 `egr watch` 的使用者：見下方 `watch` 的「上一次索引有沒有結束？」。
-- `--incremental`：只重新解析自上次 `--incremental` 索引後**內容**有變的檔案，只寫入差異。
+- `--incremental`：只重新解析自上次索引此目錄後**內容**有變的檔案，只寫入差異。（自 0.17 起，每一次全量 `egr index <dir>`
+  不論有沒有加 `--incremental`，都會留下這個狀態；唯一的例外是 `--scip`，見下方。）
   「有變」指原始碼的 sha256 不同，不看 mtime（升級 grammar 或保留時間戳的 checkout 不會動 mtime）。
   結果與對同一份原始碼執行 `egr index <dir> --clean` 的圖相同（節點與邊都相同）；被刪除、改名離開、
   或新被 `--exclude` 的檔案會從圖裡消失。CALLS 是跨檔解析的，所以**沒改的**檔案的邊也可能變：
@@ -80,12 +81,12 @@ egr <command> [args] [options]
   就地更新，所以 SAGE 的 `confidence` 會保留。摘要會說做了什麼：`incremental: 4 file(s) parsed
   (3 changed, 1 new), 5 reused unchanged, 1 removed; …`（`--json` 為 `incremental.reparsed` 等欄位）。
   在 egr 自己的 repo（210 個檔）上，全量重建約 26 秒，改 3 個檔後的增量索引約 0.4 秒。
-  **下列情況會改為全量索引，並印出原因**：第一次 `--incremental`；egr 比寫入狀態的版本**新**，或 tree-sitter grammar 版本不同
+  **下列情況會改為全量索引，並印出原因**：沒有可用的狀態（此目錄上一次索引用了 `--scip`，它不留狀態；或是 0.17 之前的 egr 建的，那時全量索引不留狀態；或狀態檔不見了，訊息為 `no incremental state yet (…)`）；egr 比寫入狀態的版本**新**，或 tree-sitter grammar 版本不同
   （所以升級 grammar 會全部重新解析；egr 比寫入狀態的版本**舊**時，會接著用該狀態，印出上面的警告，
-  `--json` 有 `stateWrittenByNewerEgr`，不會全部重新解析）；之後有人不加 `--incremental` 又索引過這張圖（狀態以 token 綁在 manifest 上）；
-  圖裡的檔案比狀態記得的少；或這張圖是舊版 egr 用「相對路徑相同的多個 root」建的（見下方「同一張圖的多個 root」）。
-  不加 `--incremental` 的 `egr index` 行為與以前完全相同。不能與 `--scip` 併用（會拒絕）；`--docs` 仍會索引全部文件。
-  若圖是早先用一般 `egr index` 建的，可能留有一般索引從不清除、狀態也不知道的殘留：請從空圖開始，
+  `--json` 有 `stateWrittenByNewerEgr`，不會全部重新解析）；之後又有一次不留狀態的索引（`--scip`；狀態以 token 綁在 manifest 上）寫過這張圖；
+  圖裡的檔案比狀態記得的少（圖被清空或換掉）；或這張圖是舊版 egr 用「相對路徑相同的多個 root」建的（見下方「同一張圖的多個 root」）。
+  不加 `--incremental` 的 `egr index` 寫出的圖與以前相同，現在另外會寫入狀態（每個檔案一個 sha256 加上狀態檔，解析器仍只跑一次）；加了 `--scip` 則不寫，並移除該目錄原有的狀態（SCIP 的邊不在狀態記得的內容裡）。`--incremental` 本身不能與 `--scip` 併用（會拒絕）；`--docs` 仍會索引全部文件。
+  一般索引從不清除節點，所以自上次一般索引後被刪掉的檔案，其節點仍留在圖裡，狀態也不知道它們：請從空圖開始，
   或加一次 `--clean`（`egr index <dir> --incremental --clean` 會重建並建立狀態）。
 - **同一張圖的多個 root**（`egr index a/src` 再 `egr index b/src`，寫進同一個資料庫；dev-platform 索引七個）：
   檔案的 id 是它相對於 root 的路徑（`src/index.ts`）。若**同一張圖的另一個 root 已經有這個 id**，
@@ -120,7 +121,7 @@ egr <command> [args] [options]
 egr index ./src
 egr index . --docs
 egr index ./src --clean   # 重建，清掉已刪除的節點
-egr index ./src --incremental   # 只重新解析自上次 --incremental 後有變的檔案
+egr index ./src --incremental   # 只重新解析自上次索引後有變的檔案（全量索引也算，加 --scip 的除外）
 egr index ./src --incremental --changed-from origin/main   # CI：由 git 告知哪些檔有變
 egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 ```

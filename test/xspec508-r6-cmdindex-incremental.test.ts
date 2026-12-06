@@ -266,13 +266,33 @@ describe("cmdIndex --incremental, called in-process (XSPEC-508 R6)", () => {
     });
   });
 
-  it("a plain index after the state was written makes the state stale (token mismatch): full, with that reason", async () => {
+  it("a plain index after the state was written replaces the state with one of its own (dev-platform #503): the next --incremental run uses it", async () => {
     await withEnv("token", async (e) => {
       const proj = join(e.dir, "proj");
       writeTree(proj, TREE);
       await cmdIndex(e.conn, { dir: proj, incremental: true, manifestPath: e.manifestPath });
-      await cmdIndex(e.conn, { dir: proj, manifestPath: e.manifestPath }); // a plain run rewrites the manifest section without the token
-      expect(readManifest(e.manifestPath)!.runs[resolve(proj)]!.incrementalToken).toBeUndefined();
+      const before = readManifest(e.manifestPath)!.runs[resolve(proj)]!.incrementalToken;
+      await cmdIndex(e.conn, { dir: proj, manifestPath: e.manifestPath });
+      const after = readManifest(e.manifestPath)!.runs[resolve(proj)]!.incrementalToken;
+      expect(after).toBeDefined();
+      expect(after).not.toBe(before); // a new token, written together with a new state
+      expect(readState(e.statePath)!.roots[resolve(proj)]!.token).toBe(after);
+
+      const r = await cmdIndex(e.conn, { dir: proj, incremental: true, manifestPath: e.manifestPath });
+      expect(inc(r).mode).toBe("incremental");
+      expect(inc(r).reparsed).toBe(0);
+    });
+  });
+
+  it("a state whose token the manifest no longer carries (an index that kept no state was the last to write it) is not trusted: full, 'token mismatch'", async () => {
+    await withEnv("token-mismatch", async (e) => {
+      const proj = join(e.dir, "proj");
+      writeTree(proj, TREE);
+      await cmdIndex(e.conn, { dir: proj, incremental: true, manifestPath: e.manifestPath });
+      // what a `--scip` index leaves behind: the manifest section rewritten without the token
+      const manifest = readManifest(e.manifestPath)!;
+      delete manifest.runs[resolve(proj)]!.incrementalToken;
+      writeFileSync(e.manifestPath, JSON.stringify(manifest));
 
       const r = await cmdIndex(e.conn, { dir: proj, incremental: true, manifestPath: e.manifestPath });
       expect(inc(r).mode).toBe("full");
