@@ -174,6 +174,12 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
       `egr index <dir> --clean --scip <file>` (`--incremental` refuses
       `--scip`).
 
+    Two more things a full index does not judge, so what was deleted there
+    stays until a full index parses that file or you run `--clean`: a file this
+    run could not parse (for example its grammar is not installed on this
+    machine), and a node two roots of an older egr's mixed graph share (see
+    "Inside a file that stays" below).
+
   **Upgrading from an earlier egr.** Before 0.17 only a run made with
   `--incremental` left a state, so a graph built by plain `egr index` runs of an
   earlier egr has none: the first `--incremental` run indexes in full (`no

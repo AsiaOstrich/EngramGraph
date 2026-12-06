@@ -730,7 +730,7 @@ async function recordIndexAttempt(opts: CmdIndexOptions, startedAt: string, run:
 }
 
 async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt: string): Promise<IndexResultSummary> {
-  if (opts.clean) await clearGraph(conn); // drop existing data so deleted nodes are pruned
+  if (opts.clean) await clearGraph(conn); // drop existing data: a rebuild from scratch
   if (opts.scip) await assertCallsSchemaHasProvenanceColumns(conn);
   // `detectShebangScripts: true` (XSPEC-414 R4 OQ2) only on the CODE walk —
   // see `walkFiles`' doc comment for why the docs walk below must NOT opt in.

@@ -378,8 +378,8 @@ Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
   the CALLS edges of UNCHANGED files that now resolve differently because a name
   they call was added, removed or became ambiguous elsewhere. Deleted,
   renamed-away and newly excluded files leave the graph. The result equals
-  "egr index <dir> --clean" on the same sources, except in the two cases
-  listed under "Needs --clean" below. The summary line
+  "egr index <dir> --clean" on the same sources, except in the cases
+  listed under "Needs --clean" and "Not judged either" below. The summary line
   "incremental: N file(s) parsed ..." says what was really parsed.
   Every full "egr index <dir>" leaves the state this needs (a sha256 per file
   and a state file), except one made with --scip, which keeps none.
@@ -407,6 +407,9 @@ Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
     (b) A --scip overlay wrote nodes or edges whose code is gone. A plain index
         does not judge them. Rebuild with "egr index <dir> --clean --scip <file>"
         (--incremental refuses --scip).
+  Not judged either, so what was deleted there stays until a full index parses
+  the file or --clean: a file this run could not parse (its grammar is not
+  installed here), and a node two roots of an older egr's mixed graph share.
   --changed-from <ref> says "the graph describes <ref>": files "git diff <ref>"
   lists (plus untracked, not ignored, files) are compared by hash, every other
   file is taken as unchanged without being read for comparison. A wrong ref gives
