@@ -24,7 +24,8 @@
  *  - an edge to or from a node declared in another directory is kept (that directory's documents may have declared
  *    it; its next `--docs` index decides), and makes it a `referenced` stub;
  *  - an edge to or from a node of this root is removed here and written again by the documents that remain, if
- *    they still declare it.
+ *    they still declare it; a node such a document links to is therefore a stub too (`stillReferenced`: the write that
+ *    follows brings it back, so it is kept here and counted as kept).
  *
  * A node nothing points at is deleted.
  *
@@ -63,7 +64,17 @@ const DECLARED_COLUMNS: Record<KnowledgeNodeKind, string[]> = {
   Decision: ["title", "date", "confidence", "path"],
 };
 
-export async function pruneRemovedDocs(conn: GraphConnection, owners: readonly ParsedKnowledgeDoc[], under: string): Promise<DocPruneStats> {
+/**
+ * `stillReferenced`: the nodes this run's documents link to without declaring them (`kind` and `id`; the stubs of the
+ * fragment about to be written). A removed document's node that one of them names is written back as a stub by that
+ * write, so it counts as kept (demoted), not as deleted: the count has to say what the graph holds afterwards.
+ */
+export async function pruneRemovedDocs(
+  conn: GraphConnection,
+  owners: readonly ParsedKnowledgeDoc[],
+  under: string,
+  stillReferenced: ReadonlySet<string> = new Set(),
+): Promise<DocPruneStats> {
   const stats: DocPruneStats = { specs: 0, decisions: 0, demoted: 0 };
   const root = canonicalFilePath(under);
   const prefix = root.endsWith("/") ? root : `${root}/`;
@@ -97,7 +108,8 @@ export async function pruneRemovedDocs(conn: GraphConnection, owners: readonly P
         if (from === kind) pointed += Number((await conn.query(`MATCH (:${kind} {id: $id})-[r:${rel}]->(:${to}) RETURN count(r) AS c`, { id }))[0]?.c ?? 0);
         if (to === kind) pointed += Number((await conn.query(`MATCH (:${from})-[r:${rel}]->(:${kind} {id: $id}) RETURN count(r) AS c`, { id }))[0]?.c ?? 0);
       }
-      if (pointed > 0) {
+      const linkedByRemainingDocs = stillReferenced.has(`${kind}\u0000${id}`);
+      if (pointed > 0 || linkedByRemainingDocs) {
         const cleared = DECLARED_COLUMNS[kind].map((c) => `n.${c} = NULL`).join(", ");
         await conn.execute(`MATCH (n:${kind} {id: $id}) SET ${cleared}, n.origin = $origin`, { id, origin: implemented > 0 ? "annotated" : "referenced" });
         stats.demoted += 1;

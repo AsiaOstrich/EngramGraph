@@ -283,9 +283,9 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 #    Big repo, re-indexing often? --incremental parses only the files whose content changed
 #    since the last index (a full `egr index` counts too, except with --scip) and ends with the graph
 #    a --clean rebuild would give (a missing state, or a changed egr/grammar version, indexes in full and says why).
-#    A full `egr index` removes the nodes of a file deleted since the last index of that directory; one limit:
-#    a function deleted from a file that still exists stays until --incremental or --clean removes it
-#    (see docs/CLI.md, `--incremental`)
+#    A full `egr index` removes the nodes of a file deleted since the last index of that directory. A function
+#    deleted from a file that still exists stays: only --clean removes it, except that an --incremental run made
+#    before the next full index removes it too (see docs/CLI.md, `--incremental`)
 egr index ./src --incremental
 
 # 2. "What breaks if I change this function?"

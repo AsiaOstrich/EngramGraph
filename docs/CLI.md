@@ -148,20 +148,23 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
     differs (so a grammar upgrade re-parses everything; an OLDER egr than the one
     that wrote the state carries on from it, with the warning above and
     `stateWrittenByNewerEgr` in `--json`, instead of parsing everything again).
-  - **What a full index removes, and the one limit.** A full `egr index <dir>`
+  - **What a full index removes, and its limits.** A full `egr index <dir>`
     removes the nodes of a file this directory held at its last index and no
     longer holds (deleted, renamed away, newly `--exclude`d); see "Files and
     documents that are gone" below. So, whatever order you run them in, full
     index, delete a file, full index, `--incremental` ends with the file's
     nodes gone (`egr callers` on its function exits 1, `no function named`).
-    The limit: a full index never looks inside a file that still exists. A
-    function deleted from it and a call that is no longer made stay in the
-    graph, and the state the full index writes has no memory of them, so no
-    later `--incremental` run removes them either. (An `--incremental` run made
-    before the next full index does remove them: it diffs against the state it
-    kept.) Rebuild once
-    with `egr index <dir> --incremental --clean` (it empties the graph,
-    rebuilds, and starts the state).
+    Its limits, each needing one `egr index <dir> --incremental --clean` (it
+    empties the graph, rebuilds, and starts the state):
+    - A full index never looks inside a file that still exists. A function
+      deleted from it and a call that is no longer made stay in the graph, and
+      the state the full index writes has no memory of them, so a later
+      `--incremental` run cannot remove them. (An `--incremental` run made
+      **before** that full index does: it diffs against the state it kept.)
+    - A file deleted while a full index of an older egr ran after the deletion:
+      that run rewrote the manifest without the file, so nothing names it.
+    - A graph an earlier egr built with plain `egr index` runs has no state;
+      see "Upgrading from an earlier egr" below.
 
   **Upgrading from an earlier egr.** Before 0.17 only a run made with
   `--incremental` left a state, so a graph built by plain `egr index` runs of an
@@ -182,13 +185,15 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   away, or newly matched by `--exclude`), its Module, its functions and classes,
   all their edges, and a `// implements` spec stub nobody implements any more.
   The run says so: `pruned: 1 file(s) this root held at its last index are gone
-  (…); 2 node(s) of them removed from the graph` (`pruned.files`, `pruned.nodes`
+  (deleted, renamed or now excluded); 2 node(s) of them removed from the graph` (`pruned.files`, `pruned.nodes`
   with `--json`; absent when nothing was removed). Before, such a file stayed:
   `egr callers` kept answering for a function in a file that no longer exists.
   Which files "the directory held" comes from the parse-health manifest's
   section of this directory, not from the graph, so a directory's index never
   touches another directory's files, and an id another directory's section lists
-  too (nodes an older egr mixed) is left alone. A graph whose manifest section
+  too (nodes an older egr mixed) is left alone. Only the CLI's `egr index <dir>`
+  (with or without `--docs`) removes anything: the MCP tools `index_code` and
+  `index_docs` are handed files, not a directory, and never remove. A graph whose manifest section
   was already rewritten without the file (a full index of an earlier egr after
   the deletion) cannot name it: `--clean` once.
   With `--docs` the same holds for documents: a Spec or Decision node that was
@@ -196,8 +201,8 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   document had) and that no document of this run declares any more is removed,
   with the edges the documents declared. It stays as a stub when something else
   still points at it: code that declares `// implements` it (an `annotated`
-  stub), or a link from a document of another directory (a `referenced` stub),
-  which is what `--clean` would leave. The summary says `knowledge: 1 spec(s)
+  stub), or a link from a document that remains, in this directory or another
+  (a `referenced` stub), which is what `--clean` would leave. The summary says `knowledge: 1 spec(s)
   and 0 decision(s) whose document is gone were removed` and `--json` has
   `knowledge.pruned` (`specs`, `decisions`, `demoted`). Without `--docs` no
   document was read, so none is judged; a node an earlier egr wrote without a

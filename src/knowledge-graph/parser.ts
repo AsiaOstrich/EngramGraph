@@ -591,6 +591,11 @@ async function forgetDecisionEdgesOf(conn: GraphConnection, owners: readonly Par
   }
 }
 
+/** The `kind` + `id` of every node the fragment only links to (a stub: `origin: "referenced"`), for `pruneRemovedDocs`. */
+function referencedStubs(fragment: GraphFragment): Set<string> {
+  return new Set(fragment.nodes.filter((n) => n.properties.origin === "referenced").map((n) => `${n.label}\u0000${n.id}`));
+}
+
 /** Ingest spec/decision docs and write them to the graph. */
 export async function indexKnowledgeDocs(
   conn: GraphConnection,
@@ -609,7 +614,7 @@ export async function indexKnowledgeDocs(
   const replaced = await replacedFromEarlierIndex(conn, source.owners);
   await forgetDecisionEdgesOf(conn, source.owners);
   // Before the write, so that a node a surviving document still links is written again as the stub it now is.
-  const pruned = opts.pruneUnder !== undefined ? await pruneRemovedDocs(conn, source.owners, opts.pruneUnder) : undefined;
+  const pruned = opts.pruneUnder !== undefined ? await pruneRemovedDocs(conn, source.owners, opts.pruneUnder, referencedStubs(fragment)) : undefined;
   await writeFragment(conn, fragment);
   return {
     specs: fragment.nodes.filter((n) => n.label === "Spec").length,

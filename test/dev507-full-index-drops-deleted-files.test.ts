@@ -310,6 +310,19 @@ describe("dev-platform #507: --docs removes the nodes of documents deleted since
     expect(g).toEqual(await oracleOf(s, ["--docs"]));
   });
 
+  it("a spec whose document is deleted while a document in the SAME directory still links it is a stub afterwards: counted as demoted, and the graph is what --clean gives", async () => {
+    const s = setup("docs-linked-in-same-dir", { "a.ts": TREE["a.ts"]!, "XSPEC-001-alpha.md": SPEC_DOC, "DEC-010-beta.md": DEC_DOC });
+    indexJson(s, ["--docs"]);
+    rmSync(join(s.proj, "XSPEC-001-alpha.md"));
+    const second = indexJson(s, ["--docs"]);
+    // the node is not gone: the surviving decision's link writes it back as the stub a reference makes
+    expect(second.knowledge!.pruned).toEqual({ specs: 1, decisions: 0, demoted: 1 });
+    const g = await dumpGraph(s.db);
+    expect(g.nodes.find((n) => n.startsWith("Spec|XSPEC-001|"))).toBe("Spec|XSPEC-001|null|referenced|null");
+    expect(g.edges).toContain("IMPACTS|DEC-010|XSPEC-001");
+    expect(g).toEqual(await oracleOf(s, ["--docs"]));
+  });
+
   it("an edge a deleted document declared goes with it, an edge the surviving documents still declare is rewritten", async () => {
     const s = setup("docs-edges", {
       "a.ts": TREE["a.ts"]!,
