@@ -280,15 +280,25 @@ describe("XSPEC-457 R2: the lock — every command that opens the graph fails wi
       encoding: "utf8",
     });
     if (seed.status !== 0) throw new Error(seed.stderr);
+    // The holder keeps its Database and Connection on globalThis. dev-platform #508: they used to be locals of the
+    // try block, so nothing referenced them once the first query resolved; a garbage collection in the holder closed
+    // the database and released the lock while the process stayed alive, and the last command of the table (`explore`)
+    // then answered on an unlocked graph. Measured: without the references a forced gc() lets `callers` and `explore`
+    // both answer; with them both are refused. The holder forces two collections before it reports "held", so a
+    // holder that drops its handles fails every case here, not one case now and then.
     holder = spawn(
       process.execPath,
       [
+        "--expose-gc",
         "-e",
         `const {Database,Connection}=require(${JSON.stringify(RYU)});
          try {
            const db=new Database(${JSON.stringify(lockedDb)});
            const c=new Connection(db);
-           c.query("RETURN 1").then(()=>process.stdout.write("held\\n")).catch((e)=>{console.error(String(e));process.exit(3);});
+           globalThis.__lockHandles=[db,c];
+           c.query("RETURN 1")
+             .then(async()=>{for(let i=0;i<2;i++){global.gc();await new Promise((r)=>setTimeout(r,100));}process.stdout.write("held\\n");})
+             .catch((e)=>{console.error(String(e));process.exit(3);});
            setInterval(()=>{},1000);
          } catch(e){console.error(String(e));process.exit(3);}`,
       ],
