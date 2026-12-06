@@ -8,8 +8,10 @@
  *
  * 1. Asks `diff-impact` (the same command, the same rules) which functions the change touched. Everything it refuses to
  *    guess stays refused: a file edited after the index, a file the graph does not hold, a deleted one, and so on.
- * 2. For each changed function, walks up the call edges with {@link testsReaching} — the walk `explore`'s `impact`
- *    uses — through up to `--depth` calls (default {@link IMPACT_TEST_DEPTH}), and keeps the functions in test files.
+ * 2. For each changed function, walks up the call edges with {@link callerClosure} through up to `--depth` calls
+ *    (default {@link DEFAULT_AFFECTED_DEPTH}, which is the most: the chain is read to its end), and keeps the functions in
+ *    test files. The same functions answer as in `explore`'s `impact` ({@link testsReaching}, default depth 3); this walk
+ *    goes level by level so that a deep chain does not enumerate paths, and says when `--depth` cut it short.
  * 3. Groups them by test file: each file says which changed function it reaches, in how many calls, and through which
  *    of its test functions. A changed file that is itself a test file is listed as such.
  * 4. Says whether the list may stand in for the suite (`narrowed`), with EVERY reason it may not.
@@ -33,6 +35,12 @@
  *   deleted line and a file that does not parse are not traced: the reason stays. Following another file's use of the
  *   name is not done.
  * - `not-analysed`: a changed source file diff-impact could not analyse (see its `notAnalysed`).
+ * - What the call graph does not hold, found from the functions the walk met (the changed ones and every caller found),
+ *   see {@link unseenCallReasons}: `ambiguous-call-sites` (the name is carried by several functions, so calls to it from
+ *   files that define none of them were skipped at index time), `top-level-call-sites` (a call to the name sits in no
+ *   function, so it has no caller node), `walk-truncated` (`--depth` stopped the walk with callers left) and
+ *   `call-sites-not-recorded` (the index has no record of what it could not link: run `egr index` again). Found in the
+ *   merged gin pull requests #3359 and #4417, where `narrowed: true` listed one test file and a second one failed.
  *
  * A changed function that shares its name with another function of the same file (two classes with a `run` method)
  * counts as reached by no test: the walk asks the call edges by name and file, so the tests it finds cannot be told
@@ -58,7 +66,10 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
 import type { GraphConnection } from "../graph-db/connection.js";
-import { IMPACT_TEST_DEPTH, isTestPath, testsReaching, type ReachingCaller } from "../code-graph/explore.js";
+import { isTestPath, type ReachingCaller } from "../code-graph/explore.js";
+import { callers } from "../code-graph/query.js";
+import { MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
+import type { DroppedCalls } from "../code-graph/extractor.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import type { ParseManifest } from "../code-graph/parse-manifest.js";
@@ -69,6 +80,13 @@ import { isTraceableFile, traceOutsideLines, type UsingFunction } from "./top-le
 
 /** The most calls `--depth` may ask for: the call walk ({@link testsReaching}, through `callers`) goes no further. */
 export const MAX_AFFECTED_DEPTH = 10;
+
+/**
+ * The calls `--depth` defaults to: the most it may be. A list that stops at 3 calls says "no test beyond" about a graph
+ * it did not read, so the walk is exhausted by default and `narrowed` is `false` when `--depth` cuts it short (see
+ * `walk-truncated`).
+ */
+export const DEFAULT_AFFECTED_DEPTH = MAX_AFFECTED_DEPTH;
 
 export const AFFECTED_TESTS_NOTE =
   "Run these first. The accuracy of this list has not been measured yet: do not skip the other tests on the strength of it. " +
@@ -96,7 +114,15 @@ export interface AffectedTestFile {
   reaches: AffectedReach[];
 }
 
-export type NarrowReasonKind = "untested-function" | "non-source-file" | "outside-function" | "not-analysed";
+export type NarrowReasonKind =
+  | "untested-function"
+  | "non-source-file"
+  | "outside-function"
+  | "not-analysed"
+  | "ambiguous-call-sites"
+  | "top-level-call-sites"
+  | "walk-truncated"
+  | "call-sites-not-recorded";
 
 export interface NarrowReason {
   kind: NarrowReasonKind;
@@ -239,13 +265,128 @@ function gitTop(repoDir: string): string {
   return r.status === 0 ? r.stdout.trim() : repoDir;
 }
 
+/** Tests that call the function themselves first, then by file and name (what `explore`'s impact lists do). */
+function testOrder(a: ReachingCaller, b: ReachingCaller): number {
+  return Number(b.hops === 1) - Number(a.hops === 1) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+
+const WALK_CHUNK = 200;
+
+/**
+ * Every function that reaches `target` through up to `depth` calls, each with the fewest calls it takes — and whether
+ * the walk stopped with callers still unread (`truncated`: a function `depth` calls away has a caller that is not in
+ * the answer).
+ *
+ * The first call is asked as `explore`'s impact asks it (by name and file, so the same functions answer); the rest is
+ * a level-by-level walk over the call edges by id, one query per level, so asking for 10 calls does not enumerate
+ * paths. The target itself is never its own caller.
+ */
+export async function callerClosure(conn: GraphConnection, target: { id: string; name: string; file: string }, depth: number): Promise<{ callers: ReachingCaller[]; truncated: boolean }> {
+  const hopsOf = new Map<string, ReachingCaller>();
+  let frontier: string[] = [];
+  for (const c of await callers(conn, target.name, 1, target.file)) {
+    if (c.id === target.id || hopsOf.has(c.id)) continue;
+    hopsOf.set(c.id, { ...c, hops: 1 });
+    frontier.push(c.id);
+  }
+  const next = async (ids: string[]): Promise<Array<{ id: string; name: string; file: string }>> => {
+    const found: Array<{ id: string; name: string; file: string }> = [];
+    for (let i = 0; i < ids.length; i += WALK_CHUNK) {
+      const rows = await conn.query(`MATCH (c:Function)-[:CALLS]->(f:Function) WHERE f.id IN $ids RETURN DISTINCT c.id AS id, c.name AS name, c.file AS file`, { ids: ids.slice(i, i + WALK_CHUNK) });
+      for (const r of rows) found.push({ id: String(r.id), name: String(r.name), file: String(r.file) });
+    }
+    return found;
+  };
+  for (let d = 2; d <= depth && frontier.length > 0; d++) {
+    const level: string[] = [];
+    for (const c of await next(frontier)) {
+      if (c.id === target.id || hopsOf.has(c.id)) continue;
+      hopsOf.set(c.id, { ...c, hops: d });
+      level.push(c.id);
+    }
+    frontier = level;
+  }
+  // The functions `depth` calls away: does anything call them that the walk did not take?
+  const truncated = frontier.length > 0 && (await next(frontier)).some((c) => c.id !== target.id && !hopsOf.has(c.id));
+  return { callers: [...hopsOf.values()], truncated };
+}
+
+/** What the index recorded of the call sites it could not draw an edge for: per name, or `null` when some root has no record. */
+function recordedDrops(manifest: ParseManifest | null): { drops: Map<string, { ambiguous: number; topLevel: number }>; unrecorded: string[] } {
+  const drops = new Map<string, { ambiguous: number; topLevel: number }>();
+  const unrecorded: string[] = [];
+  const sections = Object.entries(manifest?.runs ?? {}).filter(([root]) => root !== MCP_INDEX_ROOT);
+  if (sections.length === 0) unrecorded.push("(no index root)");
+  for (const [root, run] of sections) {
+    const rec: DroppedCalls | undefined = run.droppedCalls;
+    if (!rec) {
+      unrecorded.push(root);
+      continue;
+    }
+    for (const [name, n] of Object.entries(rec)) {
+      const cur = drops.get(name) ?? { ambiguous: 0, topLevel: 0 };
+      cur.ambiguous += n.ambiguous ?? 0;
+      cur.topLevel += n.topLevel ?? 0;
+      drops.set(name, cur);
+    }
+  }
+  return { drops, unrecorded };
+}
+
+/**
+ * The reasons that come from what the call graph does NOT hold, found from the functions the walk saw (the changed ones
+ * and every caller within `depth`):
+ *
+ * - `ambiguous-call-sites` / `top-level-call-sites`: a function the walk saw has a name that the index could not link
+ *   some call sites to — several functions carry it (so each call was skipped as ambiguous), or the call sits in no
+ *   function (a package-level initializer, module-level code). The callers behind those sites, and the tests that
+ *   reach them, are not in the walk. The name is matched, not the function: the index does not say which one a skipped
+ *   call meant, so it blocks for every function of that name (more fallbacks, never a missed test).
+ * - `walk-truncated`: `--depth` stopped the walk while a function `depth` calls away still had callers.
+ * - `call-sites-not-recorded`: an index root has no record of what it could not link (written by an older egr, or no
+ *   manifest section), so none of the above can be told: run `egr index` again.
+ */
+export async function unseenCallReasons(
+  conn: GraphConnection,
+  manifest: ParseManifest | null,
+  seen: ReadonlyArray<{ id: string; name: string; file: string }>,
+  truncated: ReadonlyArray<{ id: string; name: string; file: string }>,
+  depth: number,
+): Promise<NarrowReason[]> {
+  const reasons: NarrowReason[] = [];
+  const { drops, unrecorded } = recordedDrops(manifest);
+  for (const root of unrecorded) {
+    reasons.push({ kind: "call-sites-not-recorded", file: root, detail: `${root}: the index has no record of the call sites it could not link (written by an older egr, or no record at all), so the callers the walk cannot see are unknown; run \`egr index <dir> --incremental\` again` });
+  }
+  const flagged = seen.filter((f) => drops.has(f.name));
+  const lineOf = new Map<string, number>();
+  for (let i = 0; i < flagged.length; i += WALK_CHUNK) {
+    const rows = await conn.query(`MATCH (f:Function) WHERE f.id IN $ids RETURN f.id AS id, f.start_line AS line`, { ids: flagged.slice(i, i + WALK_CHUNK).map((f) => f.id) });
+    for (const r of rows) if (r.line !== null && r.line !== undefined) lineOf.set(String(r.id), Number(r.line));
+  }
+  const where = (f: { id: string; name: string; file: string }): string => `${f.name} (${f.file}${lineOf.has(f.id) ? `:${lineOf.get(f.id)}` : ""})`;
+  for (const f of flagged.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const n = drops.get(f.name)!;
+    if (n.ambiguous > 0) {
+      reasons.push({ kind: "ambiguous-call-sites", file: f.file, function: f.name, detail: `${where(f)} is on the walk, and ${n.ambiguous} call site(s) of the name \`${f.name}\` were not linked because several functions carry it: the callers behind them, and their tests, are not listed` });
+    }
+    if (n.topLevel > 0) {
+      reasons.push({ kind: "top-level-call-sites", file: f.file, function: f.name, detail: `${where(f)} is on the walk, and ${n.topLevel} call(s) to the name \`${f.name}\` sit outside every function (a package-level initializer, module-level code), which have no caller in the graph: what runs them, and its tests, are not listed` });
+    }
+  }
+  for (const f of truncated) {
+    reasons.push({ kind: "walk-truncated", file: f.file, function: f.name, detail: `the walk up from ${f.name} (${f.file}) stopped at --depth ${depth} while functions ${depth} call(s) away still have callers: the tests behind them are not listed (a larger --depth reads further)` });
+  }
+  return reasons;
+}
+
 /**
  * The answer to `egr affected-tests <ref>`. Throws what {@link diffImpact} throws (a ref git does not know, not a git
  * work tree, no manifest, a graph without end lines); a depth outside 1..{@link MAX_AFFECTED_DEPTH} is the caller's
  * usage error and is refused here too.
  */
 export async function affectedTests(conn: GraphConnection, manifest: ParseManifest | null, ref: string, opts: AffectedTestsOptions): Promise<AffectedTestsResult> {
-  const depth = opts.depth ?? IMPACT_TEST_DEPTH;
+  const depth = opts.depth ?? DEFAULT_AFFECTED_DEPTH;
   if (!Number.isInteger(depth) || depth < 1 || depth > MAX_AFFECTED_DEPTH) throw new Error(`--depth must be an integer from 1 to ${MAX_AFFECTED_DEPTH} (got ${String(depth)})`);
   const all = await diffImpact(conn, manifest, ref, { repoDir: opts.repoDir, codeExts: opts.codeExts });
   // diff-impact succeeded, so the directory is inside a git work tree.
@@ -269,7 +410,15 @@ export async function affectedTests(conn: GraphConnection, manifest: ParseManife
   for (const users of traced.values()) for (const u of users) if (!changedById.has(u.id)) changedById.set(u.id, u);
   const changed = [...changedById.values()];
   const reach = new Map<string, ReachingCaller[]>();
-  for (const f of changed) reach.set(f.id, (await testsReaching(conn, { id: f.id, name: f.name, file: f.file }, depth)).tests);
+  // What the walk saw, for the "the graph cannot see the rest" rules below: the changed functions and every caller found.
+  const seen = new Map<string, { id: string; name: string; file: string }>(changed.map((f) => [f.id, f]));
+  const truncated: Array<{ id: string; name: string; file: string }> = [];
+  for (const f of changed) {
+    const w = await callerClosure(conn, { id: f.id, name: f.name, file: f.file }, depth);
+    for (const c of w.callers) seen.set(c.id, c);
+    if (w.truncated) truncated.push(f);
+    reach.set(f.id, w.callers.filter((c) => isTestPath(c.file)).sort(testOrder));
+  }
   const sharedName = await idsSharingName(conn, changed);
   const reached = new Set([...reach].filter(([id, found]) => found.length > 0 && !sharedName.has(id)).map(([id]) => id));
   for (const f of changed) {
@@ -291,6 +440,7 @@ export async function affectedTests(conn: GraphConnection, manifest: ParseManife
   // XSPEC-545 R2: a changed non-source file that no test source or program source mentions (and is not a fixture, translation, configuration ...) is no reason.
   const clearedNonSource = clearableNonSourceFiles(gitTop(opts.repoDir ?? process.cwd()), d.ignoredFiles.map((i) => i.file), opts.codeExts);
   const reasons = narrowReasons(d, reached, sharedName, clearedOutside, clearedNonSource);
+  reasons.push(...(await unseenCallReasons(conn, manifest, [...seen.values()], truncated, depth)));
   return {
     ref,
     depth,

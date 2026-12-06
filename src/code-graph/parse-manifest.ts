@@ -44,6 +44,7 @@ import { createRequire } from "node:module";
 import { renameSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 
 import type { FileParseHealth } from "./parse-health.js";
+import type { DroppedCalls } from "./extractor.js";
 import { graphVersionAfterWrite } from "./egr-version.js";
 
 /**
@@ -169,6 +170,13 @@ export interface ManifestRun {
    * kept for as long as the section lives, so an id never changes under an existing graph.
    */
   rootLabel?: string;
+  /**
+   * The call sites this root's last index run could not draw an edge for, by callee name (`DroppedCalls`): the ones
+   * skipped as ambiguous and the ones with no enclosing function. `egr affected-tests` reads it to tell that a
+   * function it reaches is also called from a place the graph cannot see. Absent in a section an older egr wrote and
+   * in the MCP `index_code` record: "not recorded", which is NOT "none" — a reader that needs it must say so.
+   */
+  droppedCalls?: DroppedCalls;
 }
 
 /**
@@ -245,6 +253,7 @@ export function upsertRun(
   incrementalToken?: string,
   rootLabel?: string,
   startedAt?: string,
+  droppedCalls?: DroppedCalls,
 ): ParseManifest {
   const runs = { ...(prev?.runs ?? {}) };
   runs[root] = {
@@ -254,6 +263,7 @@ export function upsertRun(
     ...(exclude && exclude.length > 0 ? { exclude: [...exclude] } : {}),
     ...(incrementalToken ? { incrementalToken } : {}),
     ...(rootLabel ? { rootLabel } : {}),
+    ...(droppedCalls ? { droppedCalls } : {}),
   };
   return {
     egrVersion,

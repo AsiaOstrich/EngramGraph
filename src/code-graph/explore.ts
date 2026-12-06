@@ -655,7 +655,7 @@ export interface TestReach {
 
 /**
  * The tests that reach a function through up to `depth` calls — the computation behind `explore`'s `impact.tests`
- * (dev-platform #266) and `egr affected-tests` (XSPEC-541), shared so the two never disagree.
+ * (dev-platform #266). `egr affected-tests` (XSPEC-541) used to share it; it now walks level by level with its own `callerClosure` (it needs the whole chain, and to know when `--depth` cut it short), over the same call edges and the same first call.
  *
  * The walk is {@link callers}, the query `call_chain` and `egr callers` answer with, asked once per depth (1, 2, ...
  * `depth`): the first depth at which a caller appears is the fewest calls it takes. Nothing here re-implements the

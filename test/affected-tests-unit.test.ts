@@ -11,6 +11,7 @@ import { initSchema } from "../src/graph-db/schema.js";
 import type { ParseManifest } from "../src/code-graph/parse-manifest.js";
 import type { DiffImpactResult } from "../src/cli/diff-impact.js";
 import {
+  DEFAULT_AFFECTED_DEPTH,
   affectedTests,
   formatAffectedTests,
   formatAffectedTestsList,
@@ -227,7 +228,7 @@ describe("affectedTests over a real graph and git repository, in this process", 
       egrVersion: "0",
       grammarVersions: {},
       // Indexed "after" the edits (a start time in the future): nothing is stale.
-      runs: { [repo]: { indexedAt: new Date(Date.now() + 3_600_000).toISOString(), files: ["src/b.ts", "src/a.ts", "a.test.ts", "src/m.ts", "m.test.ts"].map(entry) } },
+      runs: { [repo]: { indexedAt: new Date(Date.now() + 3_600_000).toISOString(), files: ["src/b.ts", "src/a.ts", "a.test.ts", "src/m.ts", "m.test.ts"].map(entry), droppedCalls: {} } },
     };
   });
 
@@ -238,7 +239,7 @@ describe("affectedTests over a real graph and git repository, in this process", 
 
   it("lists the tests that reach the changed functions with the fewest calls, keeps the graph's own files out, and is not narrowed because B.run shares its name with A.run", async () => {
     const r = await affectedTests(conn, manifest, "HEAD", { repoDir: repo, codeExts: [".ts"], graphPath: join(repo, "mygraph.db") });
-    expect(r.depth).toBe(3);
+    expect(r.depth).toBe(DEFAULT_AFFECTED_DEPTH);
     expect(r.tests).toEqual([
       { file: "a.test.ts", changed: false, reaches: [{ function: "g", functionId: "src/b.ts#g", functionFile: "src/b.ts", hops: 2, via: ["testF"] }] },
       // Found by the name-and-file walk, so listed (run it first) ...
@@ -261,7 +262,8 @@ describe("affectedTests over a real graph and git repository, in this process", 
   it("at depth 1 the test two calls from g is not listed and g becomes a reason", async () => {
     const r = await affectedTests(conn, manifest, "HEAD", { repoDir: repo, codeExts: [".ts"], depth: 1, graphPath: join(repo, "mygraph.db") });
     expect(r.tests.map((t) => t.file)).toEqual(["m.test.ts"]);
-    expect(r.reasons.map((x) => x.function).sort()).toEqual(["g", "run"]);
+    // g: no test within 1 call, and the walk stopped with callers left (f is called by testF); run: its one test is listed.
+    expect(r.reasons.map((x) => [x.kind, x.function]).sort()).toEqual([["untested-function", "g"], ["untested-function", "run"], ["walk-truncated", "g"]]);
   });
 
   it("refuses a depth outside 1 to 10 before reading anything", async () => {

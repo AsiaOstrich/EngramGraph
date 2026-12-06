@@ -7,6 +7,7 @@
  */
 
 import type { FileParseHealth } from "./parse-health.js";
+import type { DroppedCalls } from "./extractor.js";
 import type { LanguageId } from "../../language-support.js";
 
 /**
@@ -139,6 +140,8 @@ export interface ProjectIndexResult {
   ambiguous: number;
   /** Calls whose callee name matched no known function (skipped). */
   unresolved: number;
+  /** The skipped call sites that a function of the project could be the callee of, by name (`DroppedCalls` in extractor.ts). */
+  droppedCalls: DroppedCalls;
   /** Per-file raw parse-health, one entry per input file (XSPEC-334 R1b). */
   parseHealth: FileParseHealth[];
   /** Languages skipped for want of a grammar (XSPEC-365 R2). Empty is normal. */

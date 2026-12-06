@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { STATE_VERSION } from "../src/code-graph/incremental.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 
 /**
@@ -190,14 +191,16 @@ it("XSPEC-544 R1: egr affected-tests lists the test file whose anonymous it(...)
   expect(out.tests.map((t) => t.file)).toEqual(["a.test.ts"]);
   expect(out.tests[0]!.changed).toBe(false);
   expect(out.tests[0]!.reaches).toEqual([{ function: "sumValues", functionId: "src/calc.ts#sumValues", functionFile: "src/calc.ts", hops: 1, via: ["it: adds"] }]);
-  expect(out.narrowed).toBe(true);
-  expect(out.reasons).toEqual([]);
+  // sumValues is also called at the top level of src/notatest.ts (an `it(...)` written in a file that is not a test file, so it
+  // has no blocks: R3). That call has no caller node, so the list cannot be said to be all of it.
+  expect(out.narrowed).toBe(false);
+  expect(out.reasons.map((r) => [r.kind, r.function, r.file])).toEqual([["top-level-call-sites", "sumValues", "src/calc.ts"]]);
 
   // the text, and the --list form a CI script reads
   const t = fx.egr(["affected-tests", "HEAD"]);
   expect(t.stdout).toMatch(/reaches sumValues \(src\/calc\.ts\) in 1 call\(s\) via it: adds/);
   const l = fx.egr(["affected-tests", "HEAD", "--list"]);
-  expect(l.stdout).toBe("a.test.ts\n");
+  expect(l.stdout).toBe("ALL\n");
 }, 120_000);
 
 it("XSPEC-544 R1: mocha style (describe / before / it with function expressions in a .spec.js file) and the vitest forms .each, .only, .skip, and an untitled it are all found", () => {
@@ -349,14 +352,14 @@ it("XSPEC-544: an incremental state written by an earlier egr (version 3) is not
   const fx = fixture();
   const statePath = fx.db.replace(/\.db$/, "") + ".incremental-state.json";
   const state = JSON.parse(readFileSync(statePath, "utf8")) as { version: number };
-  expect(state.version).toBe(4);
+  expect(state.version).toBe(STATE_VERSION);
 
   // an earlier egr's state, on a graph that was indexed by it (no blocks yet): pretend by version 3
   writeFileSync(statePath, JSON.stringify({ ...state, version: 3 }));
   const r = fx.reindex();
   expect(r.status, r.stderr).toBe(0);
-  expect(r.stdout).toMatch(/older egr \(state version 3, now 4\), so every file is parsed again/);
-  expect((JSON.parse(readFileSync(statePath, "utf8")) as { version: number }).version).toBe(4);
+  expect(r.stdout).toMatch(new RegExp(`older egr \\(state version 3, now ${STATE_VERSION}\\), so every file is parsed again`));
+  expect((JSON.parse(readFileSync(statePath, "utf8")) as { version: number }).version).toBe(STATE_VERSION);
   expect(names(callers(fx, "sumValues"))).toEqual(["it: adds"]);
 });
 
