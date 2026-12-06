@@ -81,12 +81,16 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   This list is fixed: `.gitignore` is **not** read. A generated or vendored
   directory under another name (e.g. `packages/`) is indexed like any other.
 - `--clean`: drop the graph's data before indexing. Indexing is otherwise an
-  upsert (MERGE): it removes the nodes of a **file** that was deleted, renamed
-  away or newly `--exclude`d since the last index of this directory (and, with
-  `--docs`, of a **document** that is gone; see "Files and documents that are
-  gone" below), but not a function deleted from a file that still exists, and
-  not an edge that no longer holds. `--clean` rebuilds from scratch to prune
-  those.
+  upsert (MERGE) that also removes what the directory no longer holds: the
+  nodes of a **file** that was deleted, renamed away or newly `--exclude`d since
+  the last index of this directory (and, with `--docs`, of a **document** that
+  is gone; see "Files and documents that are gone" below), and, inside a file
+  that stays, the functions, classes and call, import and `// implements`
+  edges tree-sitter wrote for it that it no longer holds (see "Inside a file
+  that stays" below). What it does not remove, and `--clean` rebuilds from
+  scratch to prune: nodes and edges a `--scip` overlay wrote (rebuild with
+  `--clean --scip <file>`), and a file deleted before a full index of an older egr
+  ran (that run rewrote the manifest without it, so nothing names the file).
 - **A graph written by a newer egr.** The graph's parse-health manifest
   (`<graph>.parse-manifest.json`) records the newest egr version that has written
   it (`graphEgrVersion`; versions compare as semver, so `0.16.0-beta.2` is older
@@ -148,31 +152,43 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
     differs (so a grammar upgrade re-parses everything; an OLDER egr than the one
     that wrote the state carries on from it, with the warning above and
     `stateWrittenByNewerEgr` in `--json`, instead of parsing everything again).
-  - **What a full index removes, and its limits.** A full `egr index <dir>`
-    removes the nodes of a file this directory held at its last index and no
-    longer holds (deleted, renamed away, newly `--exclude`d); see "Files and
-    documents that are gone" below. So, whatever order you run them in, full
-    index, delete a file, full index, `--incremental` ends with the file's
-    nodes gone (`egr callers` on its function exits 1, `no function named`).
-    Its limits, each needing one `egr index <dir> --incremental --clean` (it
-    empties the graph, rebuilds, and starts the state):
-    - A full index never looks inside a file that still exists. A function
-      deleted from it and a call that is no longer made stay in the graph, and
-      the state the full index writes has no memory of them, so a later
-      `--incremental` run cannot remove them. (An `--incremental` run made
-      **before** that full index does: it diffs against the state it kept.)
+  - **What a full index removes, and what still needs `--clean`.** A full
+    `egr index <dir>` removes the nodes of a file this directory held at its
+    last index and no longer holds (deleted, renamed away, newly `--exclude`d;
+    see "Files and documents that are gone" below), and, inside every file that
+    stays, what tree-sitter wrote for it earlier and the run did not write
+    again (a deleted function or class, a call, import or `// implements` no
+    longer made; see "Inside a file that stays" below; since 0.17). So,
+    whatever order you run them in, full index, edit or delete, full index,
+    `--incremental` ends with the graph `egr index <dir> --clean` gives
+    (`egr callers` on a deleted function exits 1, `no function named`), and the
+    state the full index writes does not remember what was removed. Two cases
+    still need `--clean`:
     - A file deleted while a full index of an older egr ran after the deletion:
-      that run rewrote the manifest without the file, so nothing names it.
-    - A graph an earlier egr built with plain `egr index` runs has no state;
-      see "Upgrading from an earlier egr" below.
+      that run rewrote the manifest without the file, so nothing names it. Run
+      `egr index <dir> --incremental --clean` once (it empties the graph,
+      rebuilds, and starts the state).
+    - What a `--scip` overlay wrote (a `Function` or `Class` node, or a `CALLS`
+      edge, whose `provider` is `scip`): a plain index does not judge it, so it
+      stays when the code it described is gone. Rebuild with
+      `egr index <dir> --clean --scip <file>` (`--incremental` refuses
+      `--scip`).
+
+    Two more things a full index does not judge, so what was deleted there
+    stays until a full index parses that file or you run `--clean`: a file this
+    run could not parse (for example its grammar is not installed on this
+    machine), and a node two roots of an older egr's mixed graph share (see
+    "Inside a file that stays" below).
 
   **Upgrading from an earlier egr.** Before 0.17 only a run made with
   `--incremental` left a state, so a graph built by plain `egr index` runs of an
   earlier egr has none: the first `--incremental` run indexes in full (`no
-  incremental state yet`) and starts the state from there, but it cannot remove
-  what those plain runs left behind (an earlier egr's full index never removed a
-  file deleted since: the graph still holds it, and no record names it any
-  more), so add `--clean` once. A state file written
+  incremental state yet`) and starts the state from there. Since 0.17 that full
+  run also removes what the files that stay no longer hold (see "Inside a file
+  that stays" below), so a function an earlier egr's plain runs left behind goes
+  too. What it cannot remove is a file deleted before an earlier egr's last full
+  index (that run rewrote the manifest without it: the graph still holds the
+  file, and no record names it any more), so add `--clean` once for that. A state file written
   by an older egr whose state format differs is named as such
   (`incremental state was written by an older egr (state version 1, now 3)`; a
   newer egr's file says `newer`, and a file that is damaged says it could not be
@@ -207,6 +223,32 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   `knowledge.pruned` (`specs`, `decisions`, `demoted`). Without `--docs` no
   document was read, so none is judged; a node an earlier egr wrote without a
   `path` belongs to no directory and stays.
+- **Inside a file that stays** (since 0.17). A full `egr index <dir>` (and an
+  `--incremental` run that fell back to one) parses every file of the directory,
+  so what it has just written is everything tree-sitter finds there. What
+  tree-sitter wrote for those files earlier and the run did not write again is
+  removed: a function or class the file no longer defines, a `CALLS` edge it no
+  longer makes (also one in an **untouched** file whose callee name stopped
+  resolving, because another file now defines the same name), an `IMPORTS` edge,
+  an `IMPLEMENTS` edge and the spec stub nobody implements any more. The graph
+  is then the one `egr index <dir> --clean` gives, node for node and edge for
+  edge, and the state the run writes is exact. The run says so: `pruned in
+  files that remain: 1 node(s) and 1 edge(s) tree-sitter wrote and those files
+  no longer hold (…)` (`prunedInFiles.nodes`, `prunedInFiles.edges` with
+  `--json`; absent when nothing was removed). The edge count includes the edges
+  that went with a removed function. Before, `egr callers` kept answering for a
+  function deleted from a file that stays, and only `--clean` removed it.
+  **What `--scip` wrote is not touched:** a `Function` or `Class` node, or a
+  `CALLS` edge, whose `provider` is `scip` is kept even though tree-sitter did
+  not write it again (it goes with `--clean`); a row with no recorded provider
+  (an earlier egr wrote it) counts as tree-sitter's, since SCIP always records
+  its own. A node both roots of an older egr's mixed graph claim (see "Several
+  roots in one graph" below) is not judged. Neither is a file this run could not
+  parse (its language's grammar is not installed on this machine, or the parse
+  failed): whatever the graph holds for it stays, so a machine that lacks a
+  grammar does not erase that language's functions. An `--incremental` run that used its
+  state reports what it removed under `incremental` instead. Only the CLI's
+  `egr index <dir>` does this, not the MCP `index_code`, which is handed files.
 - **Several roots in one graph** (`egr index a/src`, then `egr index b/src`, into
   one database — dev-platform indexes seven). A file's id is its path relative to
   its root (`src/index.ts`). If **another root of the same graph already holds
@@ -268,7 +310,7 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
 ```bash
 egr index ./src
 egr index . --docs
-egr index ./src --clean   # rebuild, pruning deleted nodes
+egr index ./src --clean   # rebuild from scratch
 egr index ./src --incremental   # re-parse only what changed since the last index (a full index counts, except with --scip)
 egr index ./src --incremental --changed-from origin/main   # CI: git says what changed
 egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
@@ -341,10 +383,11 @@ library method that a project class overrides still loses the edge to the
 override: where the SCIP index has an answer, its answer is taken. A later
 `egr index` without `--scip` (including `--incremental` and `egr watch`) writes
 tree-sitter's name matches back; index with `--scip` again to remove them.
-A graph an earlier egr indexed also keeps the edges the earlier rules drew:
-`egr index` adds and updates edges but never removes one the current rules no
-longer draw, so rebuild once with `egr index <dir> --clean` (add `--scip <file>`
-if you use it).
+A graph an earlier egr indexed also holds the edges the earlier rules drew. The
+first full `egr index <dir>` of this egr removes the ones tree-sitter wrote and
+the current rules no longer draw (see "Inside a file that stays" above); the
+edges a `--scip` overlay wrote stay, so if you use SCIP rebuild once with
+`egr index <dir> --clean --scip <file>`.
 
 [SCIP]: https://github.com/sourcegraph/scip
 

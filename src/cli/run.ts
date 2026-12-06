@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 
 import pkg from "../../package.json" with { type: "json" };
 import type { GraphConnection } from "../graph-db/connection.js";
+import type { GraphFragment } from "../graph-db/types.js";
 import type { ProjectFile, ProjectIndexResult } from "../code-graph/types.js";
 import { clearGraph } from "../graph-db/schema.js";
 import { writeFragment } from "../graph-db/writer.js";
@@ -69,7 +70,7 @@ import {
   type RootState,
 } from "../code-graph/incremental.js";
 import { assignIds, type IdAssignment } from "../code-graph/root-ids.js";
-import { goneModuleIds, pruneModules, type PruneStats } from "../code-graph/prune.js";
+import { goneModuleIds, pruneModules, pruneStaleInFiles, type PruneStats, type StaleStats } from "../code-graph/prune.js";
 import { walkFiles, summarizeUnindexed, type ExcludedByPattern, type UnindexedSummary } from "./walk.js";
 import { compileExcludes, type ExcludeMatcher } from "./exclude.js";
 import { msysPathConversionHint } from "./index-hints.js";
@@ -177,6 +178,13 @@ export interface IndexResultSummary {
    * also the case after an `--incremental` run that had already removed them (`incremental.removed`).
    */
   pruned?: PruneStats;
+  /**
+   * What this run removed from files that STAY: Functions and Classes a file no longer defines, and the CALLS, IMPORTS
+   * and IMPLEMENTS edges it no longer makes (dev-platform #509; see `pruneStaleInFiles` in `code-graph/prune.ts`).
+   * Only tree-sitter's own rows: what a `--scip` overlay wrote is left alone. Absent when nothing was removed, and on an
+   * `--incremental` run that diffed against its state (`incremental.nodesRemoved` / `edgesRemoved` say what it removed).
+   */
+  prunedInFiles?: StaleStats;
   /**
    * Present when files of this root got a root-qualified id because another root of the graph
    * already holds their relative path (XSPEC-508 R6). Without it those files would have been
@@ -521,6 +529,9 @@ async function indexCodeIncrementally(
 
   // 2. Full: index everything and start the state from it.
   if (!prev) {
+    // The state (if one is left) describes the graph as it was; this run edits it, and must not leave that behind if it dies
+    // in the middle - the same rule the incremental branch below and a plain full index follow.
+    if (statePath) dropRootState(statePath, root);
     const extraction = extractProjectDetailed(codeFiles, { hash: true });
     await writeFragment(conn, extraction.fragment);
     return {
@@ -719,7 +730,7 @@ async function recordIndexAttempt(opts: CmdIndexOptions, startedAt: string, run:
 }
 
 async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt: string): Promise<IndexResultSummary> {
-  if (opts.clean) await clearGraph(conn); // drop existing data so deleted nodes are pruned
+  if (opts.clean) await clearGraph(conn); // drop existing data: a rebuild from scratch
   if (opts.scip) await assertCallsSchemaHasProvenanceColumns(conn);
   // `detectShebangScripts: true` (XSPEC-414 R4 OQ2) only on the CODE walk —
   // see `walkFiles`' doc comment for why the docs walk below must NOT opt in.
@@ -776,6 +787,9 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // The facts + token this run leaves as the root's incremental state. An `--incremental` run sets it (and says what it did
   // in `incremental`); so does a plain full index (dev-platform #503), which has no summary of its own to print.
   let remembered: { facts: DetailedProjectExtraction["facts"]; token: string } | undefined;
+  // The fragment of a run that parsed EVERY file (a full index, or an `--incremental` that fell back to one): it is the
+  // whole truth about what tree-sitter finds in the root, so what the graph holds for these files beyond it is stale (#509).
+  let wholeFragment: GraphFragment | undefined;
   if (opts.incremental) {
     const r = await indexCodeIncrementally(conn, {
       dir: opts.dir,
@@ -792,6 +806,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     ({ parseHealth, droppedCalls, ...code } = r.extraction);
     incremental = { summary: r.summary, facts: r.extraction.facts, token: r.token };
     remembered = { facts: r.extraction.facts, token: r.token };
+    if (r.summary.mode === "full") wholeFragment = r.extraction.fragment;
   } else {
     // A full index leaves the incremental state too (dev-platform #503). It used to go through `indexProject`, which keeps
     // no facts, so only a first run made WITH `--incremental` left a state, and every `--incremental` run after a plain
@@ -813,6 +828,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
       ...stats
     } = extractProjectDetailed(idFiles, { hash: true });
     await writeFragment(conn, fragment);
+    wholeFragment = fragment;
     parseHealth = health;
     droppedCalls = dropped;
     code = stats;
@@ -824,12 +840,22 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // there is nothing to remove. It runs before the SCIP overlay and the documents, which add to what is left.
   const gone = opts.clean ? [] : goneModuleIds({ root, manifest: prevManifest, held: new Set(assignment.ids.values()) });
   const pruned = gone.length > 0 ? await pruneModules(conn, gone) : undefined;
+  // And what the files that stay no longer hold (dev-platform #509): a function deleted from one, a call, an import or an
+  // `// implements` it no longer makes. Only tree-sitter's own rows (SCIP's stay), only files this run really parsed (a
+  // language whose grammar is missing here leaves the graph's rows for those files alone), and not a node another root
+  // also claims. After `--clean` the graph was empty before the write, so there is nothing stale.
+  const sharedIds = new Set(assignment.shared.map((x) => x.id));
+  const staleInFiles =
+    wholeFragment && !opts.clean
+      ? await pruneStaleInFiles(conn, { fragment: wholeFragment, skip: sharedIds })
+      : undefined;
   // Seen-but-not-indexed accounting (XSPEC-414 R1). Derived from the SAME
   // walk `codeFiles` came from, so "code.files" and "unindexedCode.count"
   // describe the same tree, not two walks that could disagree.
   const result: IndexResultSummary = { code, unindexedCode: summarizeUnindexed(codeWalk.unindexed) };
   if (incremental) result.incremental = incremental.summary;
   if (pruned && pruned.files > 0) result.pruned = pruned;
+  if (staleInFiles && staleInFiles.nodes + staleInFiles.edges > 0) result.prunedInFiles = staleInFiles;
   if (assignment.qualified > 0 && assignment.rootLabel) {
     result.rootQualifiedIds = {
       label: assignment.rootLabel,

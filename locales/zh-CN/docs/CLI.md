@@ -56,7 +56,7 @@ egr <command> [args] [options]
   （例如 `packages/`）会和其他目录一样被索引。
 - `--clean`：索引前先清空图谱数据。索引本是 upsert（MERGE）：它会移除自上次索引此目录以来被删除、
   改名离开或新被 `--exclude` 覆盖的**文件**的节点（加 `--docs` 时，也包括已不存在的**文档**；见下方“已不存在的文件与文档”），
-  但不会移除仍存在的文件里被删掉的函数，也不会移除已不成立的边；`--clean` 从头重建以清掉这些。
+  以及仍存在的文件里，tree-sitter 先前为它写入、而它已不再有的函数、类与调用／导入／`// implements` 边（见下方“仍存在的文件内部”）。它不会移除、需要 `--clean` 从头重建的有：`--scip` 叠加写入的节点与边（用 `--clean --scip <file>` 重建），以及在旧版 egr 的全量索引之前就已被删除的文件（那次执行把 manifest 重写成不含它，没有任何记录点名它）。
 - **较新版 egr 写过的图。** 图旁边的解析健康 manifest（`<graph>.parse-manifest.json`）会记录写过这张图的
   最新 egr 版本（`graphEgrVersion`；版本按 semver 比较，所以 `0.16.0-beta.2` 比 `0.16.0` 旧）。
   当它比你正在运行的 egr 新，每个打开这张图的 `egr` 命令都会在 stderr 打印警告（MCP server 不会；stdout 与 `--json` 仍只有答案）。
@@ -85,14 +85,16 @@ egr <command> [args] [options]
   **现行行为。**
   - 每一次全量 `egr index <dir>`，无论有没有加 `--incremental`，都会留下这个状态（自 0.17 起）。代价是每个文件一个 sha256 加上状态文件；解析器仍只跑一次，写出的图与以前相同。唯一的例外是 `--scip`：SCIP 的边不在状态记得的内容里，所以这种执行不写状态，并移除该目录原有的状态。`--incremental` 本身不能与 `--scip` 并用（会拒绝）；`--docs` 仍会索引全部文档。
   - **下列情况会改为全量索引，并打印原因**：这个目录从未索引进这张图；没有可用的状态（此目录上一次索引用了 `--scip`，或状态文件不见了，消息为 `no incremental state yet (…)`）；之后又有一次不留状态的索引（`--scip`；状态以 token 绑在 manifest 上）写过这张图；图里的文件比状态记得的少（图被清空或换掉）；egr 比写入状态的版本**新**，或 tree-sitter grammar 版本不同（所以升级 grammar 会全部重新解析；egr 比写入状态的版本**旧**时，会接着用该状态，打印上面的警告，`--json` 有 `stateWrittenByNewerEgr`，不会全部重新解析）。
-  - **全量索引会移除什么，以及它的限制。** 全量 `egr index <dir>` 会移除“此目录上次索引时有、现在没有”的文件（被删除、改名离开、新被 `--exclude` 覆盖）的节点，见下方“已不存在的文件与文档”。所以不论执行顺序，全量索引、删文件、全量索引、`--incremental` 的结果都是该文件的节点已消失（对它的函数执行 `egr callers` 会以 `no function named` 结束、退出码 1）。它的限制如下，每一项都要用一次 `egr index <dir> --incremental --clean` 处理（它会清空图、重建并建立状态）：
-    - 全量索引不会查看仍存在的文件内部。从文件里删掉的函数、已不再发生的调用都会留在图里，而全量索引写出的状态不记得它们，所以之后的 `--incremental` 移除不了。（在该次全量索引**之前**做的 `--incremental` 可以移除，因为它会与保留下来的状态比对。）
-    - 文件被删之后，又跑了旧版 egr 的全量索引：那次执行重写了 manifest 且不再列出该文件，没有任何记录点名它。
-    - 早先版本的 egr 用普通 `egr index` 建的图没有状态；见下方“从旧版 egr 升级”。
+  - **全量索引会移除什么，以及哪些还需要 `--clean`。** 全量 `egr index <dir>` 会移除“此目录上次索引时有、现在没有”的文件（被删除、改名离开、新被 `--exclude` 覆盖）的节点，见下方“已不存在的文件与文档”；也会移除每个仍存在的文件里 tree-sitter 先前写入、而这次执行没有再写的东西（被删掉的函数或类、不再发生的调用、导入或 `// implements`），见下方“仍存在的文件内部”（自 0.17 起）。所以不论执行顺序，全量索引、修改或删除、全量索引、`--incremental` 的结果都与 `egr index <dir> --clean` 的图相同（对已删函数执行 `egr callers` 会以 `no function named` 结束、退出码 1），全量索引写出的状态也不会记得被移除的东西。仍有两种情况需要 `--clean`：
+    - 文件被删之后，又跑了旧版 egr 的全量索引：那次执行重写了 manifest 且不再列出该文件，没有任何记录点名它。请执行一次 `egr index <dir> --incremental --clean`（它会清空图、重建并建立状态）。
+    - `--scip` 叠加写入的东西（`provider` 为 `scip` 的 `Function` 或 `Class` 节点、`CALLS` 边）：普通索引不判断它们，所以它们描述的代码已不在时仍会留着。请用 `egr index <dir> --clean --scip <file>` 重建（`--incremental` 会拒绝 `--scip`）。
 
-  **从旧版 egr 升级。** 0.17 之前只有带 `--incremental` 的执行会留下状态，所以早先版本用普通 `egr index` 建的图没有状态：第一次 `--incremental` 会全量索引（`no incremental state yet`）并从那里开始建状态，但它无法移除那些普通索引留下的残留（早先版本的全量索引从不移除之后被删的文件：图里还有它，也没有任何记录再提到它），所以请加一次 `--clean`。旧版 egr 写的状态文件若格式不同，会如实说明（`incremental state was written by an older egr (state version 1, now 3)`；较新版 egr 的文件会写 `newer`，文件损坏则说无法读取），并全量索引。旧版 egr 用“相对路径相同的多个 root”建的图也会全量索引（见下方“同一张图的多个 root”）。
+    另有两种情况全量索引不判断，其中被删掉的东西会留着，直到某次全量索引解析到该文件，或执行 `--clean`：这次执行无法解析的文件（例如这台机器没有安装该语言的语法），以及旧版 egr 混合图里两个 root 共享的节点（见下方“仍存在的文件内部”）。
+
+  **从旧版 egr 升级。** 0.17 之前只有带 `--incremental` 的执行会留下状态，所以早先版本用普通 `egr index` 建的图没有状态：第一次 `--incremental` 会全量索引（`no incremental state yet`）并从那里开始建状态，自 0.17 起，那次全量执行也会移除仍存在的文件里不再有的东西（见下方“仍存在的文件内部”），所以早先版本的普通索引留下的函数也会被清掉。它无法移除的，是在早先版本最后一次全量索引之前就被删掉的文件（那次执行把 manifest 重写成不含它：图里还有它，也没有任何记录再提到它），那种情况请加一次 `--clean`。旧版 egr 写的状态文件若格式不同，会如实说明（`incremental state was written by an older egr (state version 1, now 3)`；较新版 egr 的文件会写 `newer`，文件损坏则说无法读取），并全量索引。旧版 egr 用“相对路径相同的多个 root”建的图也会全量索引（见下方“同一张图的多个 root”）。
 - **已不存在的文件与文档**（自 0.17 起）。全量 `egr index <dir>`（以及退回全量的 `--incremental`）会对“此目录上次索引时有、现在没有”的每个文件（被删除、改名离开、或新被 `--exclude` 覆盖）移除它的 Module、函数与类、它们所有的边，以及不再有人 `// implements` 的规格 stub。执行会说明：`pruned: 1 file(s) this root held at its last index are gone (deleted, renamed or now excluded); 2 node(s) of them removed from the graph`（`--json` 为 `pruned.files`、`pruned.nodes`；没有移除任何东西时不会出现）。以前这种文件会留下：`egr callers` 仍会回答一个已不存在的文件里的函数。“此目录有过哪些文件”来自 parse-health manifest 中此目录的分区，而不是图本身，所以一个目录的索引不会动到另一个目录的文件；另一个目录的分区也列出的 id（旧版 egr 混在一起的节点）会被保留。只有 CLI 的 `egr index <dir>`（加不加 `--docs` 都一样）会移除东西：MCP 的 `index_code` 与 `index_docs` 拿到的是文件而不是目录，从不移除。若图的 manifest 分区已经在删文件之后被重写（早先版本的全量索引），就无法点名该文件：请用一次 `--clean`。
   加 `--docs` 时，文档同样处理：从 `<dir>` 下某份文档读进来的 Spec 或 Decision 节点（看它的 `path`，即该文档当时的绝对位置），若本次执行没有任何文档再声明它，就会连同文档声明的边一起移除。若还有别的东西指向它，则留下为 stub：代码用 `// implements` 声明它（`annotated` stub），或仍存在的文档（本目录或另一个目录的）链接它（`referenced` stub），这与 `--clean` 的结果相同。摘要会写 `knowledge: 1 spec(s) and 0 decision(s) whose document is gone were removed`，`--json` 有 `knowledge.pruned`（`specs`、`decisions`、`demoted`）。不加 `--docs` 就没有读过任何文档，所以不会判断它们；早先版本的 egr 写入、没有 `path` 的节点不属于任何目录，会保留。
+- **仍存在的文件内部**（自 0.17 起）。全量 `egr index <dir>`（以及退回全量的 `--incremental`）会解析此目录的每个文件，所以它刚写入的就是 tree-sitter 在那里找得到的全部。tree-sitter 先前为这些文件写入、而这次执行没有再写的东西会被移除：文件不再定义的函数或类、不再发生的 `CALLS` 边（也包括**没被改动**的文件里的边，只要它调用的名称因为别的文件现在也定义了同名而不再能解析）、`IMPORTS` 边、`IMPLEMENTS` 边，以及不再有人实现的规格 stub。图因此与 `egr index <dir> --clean` 的结果逐节点、逐边相同，这次执行写出的状态也是精确的。执行会说明：`pruned in files that remain: 1 node(s) and 1 edge(s) tree-sitter wrote and those files no longer hold (…)`（`--json` 为 `prunedInFiles.nodes`、`prunedInFiles.edges`；没有移除任何东西时不会出现）。边的数量包含随被移除的函数一并消失的边。以前，从仍存在的文件里删掉的函数，`egr callers` 仍会回答，只有 `--clean` 清得掉。**`--scip` 写入的东西不会被动到：**`provider` 为 `scip` 的 `Function` 或 `Class` 节点、`CALLS` 边，即使 tree-sitter 没有再写，也会保留（它们随 `--clean` 一起清掉）；没有记录 provider 的行（早先版本的 egr 写的）视为 tree-sitter 的，因为 SCIP 一律记录自己的 provider。旧版 egr 混在一起的图里、两个 root 都声称拥有的节点（见下方“同一张图的多个 root”）不会被判断。这次执行没能解析的文件（该语言的 grammar 没装在这台机器上，或解析失败）也不会被判断：图里原有的行都留着，所以缺 grammar 的机器不会抹掉那个语言的函数。用了状态的 `--incremental` 执行则改在 `incremental` 下报告它移除了什么。只有 CLI 的 `egr index <dir>` 会这样做，MCP 的 `index_code` 拿到的是文件，不会。
 - **同一张图的多个 root**（`egr index a/src` 再 `egr index b/src`，写进同一个数据库；dev-platform 索引七个）：
   文件的 id 是它相对于 root 的路径（`src/index.ts`）。若**同一张图的另一个 root 已经有这个 id**，
   这个文件改以 `<root 最后两段>/<路径>` 为 id（`b/src/index.ts`；摘要会打印 `ids: …`，`--json` 有 `rootQualifiedIds`），
@@ -125,7 +127,7 @@ egr <command> [args] [options]
 ```bash
 egr index ./src
 egr index . --docs
-egr index ./src --clean   # 重建，清掉已删除的节点
+egr index ./src --clean   # 从头重建
 egr index ./src --incremental   # 只重新解析自上次索引后有变的文件（全量索引也算，加 --scip 的除外）
 egr index ./src --incremental --changed-from origin/main   # CI：由 git 告知哪些文件有变
 egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
@@ -177,8 +179,7 @@ SCIP 索引都在被调用名称的位置上有函数引用时，tree-sitter 从
 通过其他接收者的调用，索引解析成库方法、而项目类覆写了那个方法时，连到覆写版本的边仍会被移除，
 那个调用者因此会漏掉：SCIP 索引有答案的地方，就采用它的答案。之后不加 `--scip` 再跑 `egr index`
 （包括 `--incremental` 与 `egr watch`）会把 tree-sitter 的名称匹配写回去；要再加 `--scip` 索引一次才会移除。
-旧版 egr 索引出来的图也会留着旧规则画过的边：`egr index` 只会新增与更新边，不会移除当前规则已不再画的边，
-所以要用 `egr index <dir> --clean` 重建一次（若你使用 SCIP，再加 `--scip <file>`）。
+旧版 egr 索引出来的图也会留着旧规则画过的边。这个版本第一次全量 `egr index <dir>` 会移除 tree-sitter 写的、而当前规则已不再画的那些（见上方“仍存在的文件内部”）；`--scip` 叠加写入的边会留着，所以若你使用 SCIP，请用 `egr index <dir> --clean --scip <file>` 重建一次。
 
 [SCIP]: https://github.com/sourcegraph/scip
 

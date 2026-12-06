@@ -303,14 +303,14 @@ it("XSPEC-544 R1: after a line is inserted above an it(...) block, egr index --i
   expect(d.functions.map((f) => f.id)).not.toContain("a.test.ts#test@5:14");
 }, 120_000);
 
-it("XSPEC-544 R1: after a line is inserted above an it(...) block, egr index --clean leaves exactly one node for the block (a plain egr index keeps the node of the old line, as it does for any function that is gone)", () => {
+it("XSPEC-544 R1: after a line is inserted above an it(...) block, a plain egr index leaves exactly one node for the block, as --clean does (a full index removes the node of the old line, as it does for any function a file no longer defines: dev-platform #509)", () => {
   const fx = fixture();
   fx.write("a.test.ts", A_TEST.replace('  it("adds"', '  // a comment line added above\n  it("adds"'));
-  // documented behaviour of a plain index, for every kind of node: it adds and updates, it does not remove
+  // a plain index removes what the file no longer holds (before #509 it kept the node of the old line until --clean)
   const plain = fx.egr(["index", fx.repo]);
   expect(plain.status, plain.stderr).toBe(0);
-  expect(callers(fx, "sumValues").map((c) => c.id)).toEqual(["a.test.ts#test@5:14", "a.test.ts#test@6:14"]);
-  // and the rebuild is the way out
+  expect(callers(fx, "sumValues")).toEqual([{ id: "a.test.ts#test@6:14", name: "it: adds", file: "a.test.ts" }]);
+  // and a rebuild gives the same
   const clean = fx.egr(["index", fx.repo, "--clean"]);
   expect(clean.status, clean.stderr).toBe(0);
   expect(callers(fx, "sumValues")).toEqual([{ id: "a.test.ts#test@6:14", name: "it: adds", file: "a.test.ts" }]);
