@@ -21,6 +21,7 @@ import { extractRefs, parseFrontMatter } from "../adapters/knowledge-source.js";
 import type { GraphConnection } from "../graph-db/connection.js";
 import type { GraphEdge, GraphFragment, GraphNode } from "../graph-db/types.js";
 import { writeFragment } from "../graph-db/writer.js";
+import { pruneRemovedDocs, type DocPruneStats } from "./prune.js";
 import { readBodyStatus } from "./status.js";
 import { canonicalFilePath } from "../code-graph/path-utils.js";
 import { classifyLeadingRef, classifyRef, extractRefIds, type ClassifiedRef } from "./linker.js";
@@ -409,6 +410,11 @@ export interface KnowledgeIndexResult {
    * they equal the nodes in the graph (plus none lost to a silent overwrite).
    */
   conflicts: KnowledgeConflict[];
+  /**
+   * Spec and Decision nodes this run removed because the document they were read from is gone (dev-platform #507).
+   * Present only when `indexKnowledgeDocs` was given a directory to judge (`pruneUnder`) and something was removed.
+   */
+  pruned?: DocPruneStats;
 }
 
 /** One id claimed by several documents of the same run: who owns it, and who was set aside. */
@@ -585,15 +591,30 @@ async function forgetDecisionEdgesOf(conn: GraphConnection, owners: readonly Par
   }
 }
 
+/** The `kind` + `id` of every node the fragment only links to (a stub: `origin: "referenced"`), for `pruneRemovedDocs`. */
+function referencedStubs(fragment: GraphFragment): Set<string> {
+  return new Set(fragment.nodes.filter((n) => n.properties.origin === "referenced").map((n) => `${n.label}\u0000${n.id}`));
+}
+
 /** Ingest spec/decision docs and write them to the graph. */
 export async function indexKnowledgeDocs(
   conn: GraphConnection,
   docs: KnowledgeDoc[],
+  opts: {
+    /**
+     * The directory `docs` were read from, when they are ALL of its documents (`egr index <dir> --docs`): a node a
+     * document under it declared earlier and no document of this run owns is removed (`knowledge-graph/prune.ts`).
+     * Left out (the MCP `index_docs` tool hands over some documents, not a directory), nothing is removed.
+     */
+    pruneUnder?: string;
+  } = {},
 ): Promise<KnowledgeIndexResult> {
   const source = new SpecDecisionKnowledgeSource(docs);
   const fragment = await source.ingest();
   const replaced = await replacedFromEarlierIndex(conn, source.owners);
   await forgetDecisionEdgesOf(conn, source.owners);
+  // Before the write, so that a node a surviving document still links is written again as the stub it now is.
+  const pruned = opts.pruneUnder !== undefined ? await pruneRemovedDocs(conn, source.owners, opts.pruneUnder, referencedStubs(fragment)) : undefined;
   await writeFragment(conn, fragment);
   return {
     specs: fragment.nodes.filter((n) => n.label === "Spec").length,
@@ -605,5 +626,6 @@ export async function indexKnowledgeDocs(
     docsScanned: docs.length,
     docsUnresolved: source.unresolved,
     conflicts: [...source.conflicts, ...replaced],
+    ...(pruned && pruned.specs + pruned.decisions > 0 ? { pruned } : {}),
   };
 }

@@ -69,6 +69,7 @@ import {
   type RootState,
 } from "../code-graph/incremental.js";
 import { assignIds, type IdAssignment } from "../code-graph/root-ids.js";
+import { goneModuleIds, pruneModules, type PruneStats } from "../code-graph/prune.js";
 import { walkFiles, summarizeUnindexed, type ExcludedByPattern, type UnindexedSummary } from "./walk.js";
 import { compileExcludes, type ExcludeMatcher } from "./exclude.js";
 import { msysPathConversionHint } from "./index-hints.js";
@@ -170,6 +171,12 @@ export interface IndexResultSummary {
   excluded?: { patterns: string[]; paths: string[]; files: number; byPattern: ExcludedByPattern[] };
   /** Present exactly when `--incremental` was given (XSPEC-508 R6). */
   incremental?: IncrementalSummary;
+  /**
+   * Files this root held at its last index and no longer holds (deleted, renamed away, newly excluded) that this run
+   * removed from the graph (dev-platform #507; see `code-graph/prune.ts`). Absent when nothing was removed — which is
+   * also the case after an `--incremental` run that had already removed them (`incremental.removed`).
+   */
+  pruned?: PruneStats;
   /**
    * Present when files of this root got a root-qualified id because another root of the graph
    * already holds their relative path (XSPEC-508 R6). Without it those files would have been
@@ -811,11 +818,18 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     code = stats;
     if (opts.manifestPath && !opts.scip) remembered = { facts, token: newToken() };
   }
+  // The files this root held at its last index and no longer holds (dev-platform #507). Neither a full index nor an
+  // `--incremental` run that fell back to one removes them (an upsert only sees the files it walked), and the state a
+  // full index leaves no longer lists them either, so this is where they go. After `--clean` the graph is empty and
+  // there is nothing to remove. It runs before the SCIP overlay and the documents, which add to what is left.
+  const gone = opts.clean ? [] : goneModuleIds({ root, manifest: prevManifest, held: new Set(assignment.ids.values()) });
+  const pruned = gone.length > 0 ? await pruneModules(conn, gone) : undefined;
   // Seen-but-not-indexed accounting (XSPEC-414 R1). Derived from the SAME
   // walk `codeFiles` came from, so "code.files" and "unindexedCode.count"
   // describe the same tree, not two walks that could disagree.
   const result: IndexResultSummary = { code, unindexedCode: summarizeUnindexed(codeWalk.unindexed) };
   if (incremental) result.incremental = incremental.summary;
+  if (pruned && pruned.files > 0) result.pruned = pruned;
   if (assignment.qualified > 0 && assignment.rootLabel) {
     result.rootQualifiedIds = {
       label: assignment.rootLabel,
@@ -850,7 +864,8 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   }
   if (opts.docs) {
     const { docs, files: docFiles } = collectKnowledgeDocs(opts.dir, exclude);
-    result.knowledge = await indexKnowledgeDocs(conn, docs);
+    // `docs` is every document under `opts.dir`, so one an earlier index read from here and this run did not is gone.
+    result.knowledge = await indexKnowledgeDocs(conn, docs, { pruneUnder: opts.dir });
     // XSPEC-457 R7: the code walk saw every `.md` as "not covered by any
     // supported language", and with `--docs` the same files went into the graph
     // a moment later — so the summary said a document was indexed and, on the

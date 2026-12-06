@@ -391,10 +391,11 @@ describe("cmdIndex --incremental, called in-process (XSPEC-508 R6)", () => {
       const r = await cmdIndex(e.conn, { dir: proj, incremental: true, manifestPath: e.manifestPath });
       expect(inc(r).mode).toBe("full");
       expect(inc(r).reason).toContain("incremental");
-      // The documented limit (incremental.ts, "Known limits"): a full index never prunes, so the
-      // half-edited graph still holds c.ts. What matters is that the state is rebuilt from the sources
-      // (a.ts, b.ts) and the run after this one is incremental again.
-      expect(await ids(e.conn, "Module")).toEqual(["a.ts", "b.ts", "c.ts"]);
+      // The full run that follows the crash removes c.ts too (dev-platform #507): the manifest still lists
+      // it from the last run that finished, and it is no longer on disk. (Before #507 a full index never
+      // pruned, so the half-edited graph kept c.ts.) The state is rebuilt from the sources (a.ts, b.ts)
+      // and the run after this one is incremental again.
+      expect(await ids(e.conn, "Module")).toEqual(["a.ts", "b.ts"]);
       expect(Object.keys(readState(e.statePath)!.roots[resolve(proj)]!.files).sort()).toEqual(["a.ts", "b.ts"]);
       expect(inc(await cmdIndex(e.conn, { dir: proj, incremental: true, manifestPath: e.manifestPath })).mode).toBe("incremental");
     });

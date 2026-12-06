@@ -44,12 +44,14 @@
  *    `--incremental` (dev-platform #503; without it each `--incremental` run after a
  *    plain index was a full rebuild). The exception is `--scip`: its overlay edges
  *    are not part of the facts, so such a run keeps no state and removes the root's.
- *  - A plain index never prunes. A file deleted after the state was written is removed
- *    by the next `--incremental` run (the state still remembers it), also when a plain
- *    index ran before the deletion. But when a plain index runs AFTER the deletion, it
- *    leaves the file's nodes in the graph and writes a state that no longer lists the
- *    file, so no later `--incremental` run removes them. Add `--clean` once for a state
- *    that is exact.
+ *  - A plain index removes the files of its root that are gone (dev-platform #507,
+ *    `prune.ts`: the files the manifest lists for the root and the walk no longer finds),
+ *    so a file deleted after the state was written is gone whether the next run is
+ *    `--incremental` or a plain index. It does not look INSIDE a file that still exists:
+ *    a function deleted from one, and a call no longer made, stay, and the state a plain
+ *    index writes has no memory of them, so no later `--incremental` run removes them.
+ *    (An `--incremental` run made before the plain index does: it diffs against the state
+ *    it kept.) Add `--clean` once for a state that is exact.
  *  - Two roots of one graph that hold the same relative path used to be one
  *    Module node. They are not any more: the second root's file gets a
  *    root-qualified id (`root-ids.ts`), recorded in the state as `moduleId`, so
@@ -373,7 +375,7 @@ async function deleteNodes(conn: GraphConnection, label: "Function" | "Class" | 
 }
 
 /** Drop a `// implements` stub nobody implements any more — and only a stub, and only when nothing else points at it. */
-async function deleteOrphanSpecStub(conn: GraphConnection, id: string): Promise<boolean> {
+export async function deleteOrphanSpecStub(conn: GraphConnection, id: string): Promise<boolean> {
   const rows = await conn.query(`MATCH (s:Spec {id: $id}) RETURN s.origin AS origin`, { id });
   if (rows.length === 0 || rows[0]!.origin !== "annotated") return false;
   const incident = [

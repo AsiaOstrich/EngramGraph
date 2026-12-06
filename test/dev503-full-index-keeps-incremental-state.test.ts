@@ -190,18 +190,19 @@ describe("dev-platform #503: a full index leaves the incremental state the next 
     expect(await dumpGraph(s.db)).toEqual(await oracleOf(s));
   });
 
-  it("the documented limit: full index -> delete a file -> FULL index again -> --incremental does not remove the nodes (removed 0; --clean does)", async () => {
+  it("full index -> delete a file -> FULL index again -> --incremental: the second full index already removed the file (dev-platform #507), and --incremental has nothing left to do", async () => {
     const s = setup("delete-between-full-indexes");
     indexJson(s, []);
     rmSync(join(s.proj, "b.ts"));
-    indexJson(s, []); // a full index never deletes nodes, and writes a state that no longer lists b.ts
+    indexJson(s, []); // a full index removes the nodes of a file deleted since the last index, and writes a state that no longer lists b.ts
 
     const r = indexJson(s, ["--incremental"]);
     expect(r.incremental).toMatchObject({ mode: "incremental", reparsed: 0, removed: 0 });
-    expect(callersOf(s, "beta")).toEqual(["c.ts#gamma"]); // still known to the graph: the limit docs/CLI.md names
-    // the remedy the docs give
-    indexJson(s, ["--incremental", "--clean"]);
-    expect(egr(s, s.db, ["callers", "beta", "--json"]).status).toBe(1);
+    // read back: the function is gone from the graph (an unknown name is an error, not "(none)")
+    const gone = egr(s, s.db, ["callers", "beta", "--json"]);
+    expect(gone.status).toBe(1);
+    expect(gone.stderr).toContain('no function named "beta"');
+    expect(await dumpGraph(s.db)).toEqual(await oracleOf(s));
   });
 
   it("an index with --scip keeps no state, so the next --incremental says it has none and indexes in full", () => {
