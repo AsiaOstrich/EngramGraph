@@ -40,10 +40,16 @@
  *
  * ## Known limits (documented, not hidden)
  *
- *  - The first `--incremental` run on a graph that was built by earlier plain
- *    `egr index` runs does not know what those left behind (a plain index never
- *    prunes). It is a full index and starts the state from there; start from an
- *    empty graph or add `--clean` for a state that is exact.
+ *  - Every full `egr index <dir>` leaves this state too, not only a run made with
+ *    `--incremental` (dev-platform #503; without it each `--incremental` run after a
+ *    plain index was a full rebuild). The exception is `--scip`: its overlay edges
+ *    are not part of the facts, so such a run keeps no state and removes the root's.
+ *  - A plain index never prunes. A file deleted after the state was written is removed
+ *    by the next `--incremental` run (the state still remembers it), also when a plain
+ *    index ran before the deletion. But when a plain index runs AFTER the deletion, it
+ *    leaves the file's nodes in the graph and writes a state that no longer lists the
+ *    file, so no later `--incremental` run removes them. Add `--clean` once for a state
+ *    that is exact.
  *  - Two roots of one graph that hold the same relative path used to be one
  *    Module node. They are not any more: the second root's file gets a
  *    root-qualified id (`root-ids.ts`), recorded in the state as `moduleId`, so
@@ -201,7 +207,7 @@ function stateProblemReason(problem: StateProblem | undefined): string {
     case "unreadable":
       return "the incremental state file could not be read (it is damaged or is not a state file), so every file is parsed again";
     default:
-      return "no incremental state yet (the graph was built without --incremental, or the state was lost)";
+      return "no incremental state yet (the last index of this root kept none: it was made with --scip, or by an egr that kept none, or the state file was lost)";
   }
 }
 

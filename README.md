@@ -101,7 +101,7 @@ Prebuilt coverage as of `engramgraph@0.9.1`:
 | Windows x64 | ✅ prebuilt | ⚠️ Dart compiles | Same as above — see [Windows](#windows-enabling-the-dart-grammar) for the two traps that make this harder than it sounds |
 | Windows ARM64 | ❌ **no prebuilt** | ⚠️ Dart compiles | Needs a toolchain even for the graph database; untested |
 | Linux ARM64 (any glibc) | ❌ **broken upstream** | ⚠️ Dart compiles | Upstream ships the x86-64 binary under the arm64 filename — [predictable-labs/ryugraph#48](https://github.com/predictable-labs/ryugraph/issues/48) |
-| Linux x64, glibc < 2.38 (Ubuntu 22.04 LTS, Debian 12) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs a newer glibc than these still-common LTS distros ship |
+| Linux x64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 binary is `GLIBC_2.38`) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
 **Linux x64 is the only platform that installs with no compiler at all.** Everywhere
 else, `npm install` compiles at least the Dart grammar
@@ -237,7 +237,7 @@ text doesn't always describe the real cause:
 | Error you see | What it usually means |
 |---|---|
 | `ryujs.node: cannot open shared object file: No such file or directory` (file *does* exist per `ls`) | Wrong CPU architecture — the binary at that path is for a different platform/arch than the one you're running on |
-| `.../libc.so.6: version 'GLIBC_2.38' not found` | Your distro's glibc is older than what the prebuilt binary requires (see matrix above) |
+| `.../libc.so.6: version 'GLIBC_2.38' not found` | Your distro's glibc is older than what the prebuilt binary requires: **2.38 or newer** (see matrix above; `ldd --version` shows yours). Since 0.17 egr prints this as `egr: egr could not load its graph database engine …` followed by `This usually means the system's glibc is too old …`, and `egr --help` / `--version` still answer |
 | `npm warn allow-scripts ... not yet covered by allowScripts` | npm ≥ 11 blocked the install script that copies the native binary — run `npm approve-scripts --all` then reinstall/rebuild |
 | `gyp ERR! find VS - missing any VC++ toolset` (Windows) | No usable MSVC compiler. Two different causes produce this identical line — see [Windows: enabling the Dart grammar](#windows-enabling-the-dart-grammar). Note this is **not fatal**: it only costs you Dart |
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** doesn't recognise Visual Studio 2026. Install the C++ workload into **Build Tools 2022**, or upgrade node-gyp to 12.x |
@@ -281,8 +281,11 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 #    Windows Git Bash turns a leading "/" into C:/Program Files/Git/ — for --exclude "/logs/"
 #    put MSYS_NO_PATHCONV=1 in front of the command (or write "//logs/")
 #    Big repo, re-indexing often? --incremental parses only the files whose content changed
-#    since the last --incremental run and ends with the graph a --clean rebuild would give
-#    (the first run, or a changed egr/grammar version, indexes in full and says why)
+#    since the last index (a full `egr index` counts too, except with --scip) and ends with the graph
+#    a --clean rebuild would give (a missing state, or a changed egr/grammar version, indexes in full and says why).
+#    One limit: a full `egr index` never deletes nodes, so if a file is deleted and a full `egr index`
+#    runs before the next --incremental, the file's nodes stay in the graph; rebuild once with --clean
+#    (see docs/CLI.md, `--incremental`)
 egr index ./src --incremental
 
 # 2. "What breaks if I change this function?"

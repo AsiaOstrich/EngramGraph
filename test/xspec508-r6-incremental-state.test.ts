@@ -229,7 +229,7 @@ describe("usableState: the reasons a remembered state is refused (XSPEC-508 R6)"
     ["a manifest without this root", { manifest: manifestWith(undefined), state: stateWith(rootState(facts)) }, "has not been indexed into this graph before"],
     ["no state", { manifest: manifestWith({ incrementalToken: "t1" }), state: null }, "no incremental state yet"],
     ["a state without this root", { manifest: manifestWith({ incrementalToken: "t1" }), state: stateWith(undefined) }, "no incremental state for this root yet"],
-    ["a section with no token (a plain index wrote it)", { manifest: manifestWith({}), state: stateWith(rootState(facts, "t1")) }, "token mismatch"],
+    ["a section with no token (a run that kept no state wrote it)", { manifest: manifestWith({}), state: stateWith(rootState(facts, "t1")) }, "token mismatch"],
     ["a token that differs", { manifest: manifestWith({ incrementalToken: "other" }), state: stateWith(rootState(facts, "t1")) }, "token mismatch"],
     ["another egr version", { manifest: manifestWith({ incrementalToken: "t1" }), state: stateWith({ ...rootState(facts, "t1"), egrVersion: "1.0.0" }) }, "parser fingerprint differs"],
     [

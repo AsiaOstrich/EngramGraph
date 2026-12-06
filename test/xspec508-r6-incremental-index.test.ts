@@ -345,18 +345,17 @@ describe("egr index --incremental (XSPEC-508 R6)", () => {
     expect(indexJson([proj, "--incremental"], db, dir).incremental).toMatchObject({ mode: "incremental", reparsed: 0 });
   });
 
-  it("indexes in full when a plain `egr index` touched the graph after the state was written", () => {
+  it("a plain `egr index` after the state was written leaves a state of its own, so the next --incremental run parses nothing (dev-platform #503)", () => {
     const dir = mkdtempSync(join(scratch, "token-"));
     const proj = join(dir, "proj");
     const db = join(dir, "g", "graph.db");
     mkdirSync(join(dir, "g"));
     writeTree(proj, BEFORE);
     indexJson([proj, "--incremental"], db, dir);
-    expect(egr(["index", proj], db, dir).status).toBe(0); // no --incremental: the state no longer describes the graph
+    expect(egr(["index", proj], db, dir).status).toBe(0); // no --incremental: it writes the state itself
     const r = indexJson([proj, "--incremental"], db, dir);
-    expect(r.incremental.mode).toBe("full");
-    expect(r.incremental.reason).toMatch(/again|mismatch/);
-    expect(r.incremental.reparsed).toBe(r.code.files);
+    expect(r.incremental).toMatchObject({ mode: "incremental", reparsed: 0 });
+    expect(r.incremental.reason).toBeUndefined();
   });
 
   it("refuses --incremental with --scip, and --changed-from without --incremental", () => {

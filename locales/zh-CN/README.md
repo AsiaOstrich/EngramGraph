@@ -87,7 +87,7 @@ EngramGraph 有**两个**互相独立的原生依赖，而它们的失败方式�
 | Windows x64 | ✅ 已预构建 | ⚠️ Dart 需编译 | 同上——但请看 [Windows](#windows启用-dart-语法)，那里有两个让这件事比听起来难的陷阱 |
 | Windows ARM64 | ❌ **无预构建** | ⚠️ Dart 需编译 | 连图数据库都需要工具链；未经测试 |
 | Linux ARM64（任何 glibc）| ❌ **上游有问题** | ⚠️ Dart 需编译 | 上游把 x86-64 的二进制文件用 arm64 文件名发布——[predictable-labs/ryugraph#48](https://github.com/predictable-labs/ryugraph/issues/48) |
-| Linux x64，glibc < 2.38（Ubuntu 22.04 LTS、Debian 12）| ❌ **上游有问题** | ✅ 16 个全部已预构建 | `ryugraph` 的二进制文件所需的 glibc 比这些仍常见的 LTS 发行版更新 |
+| Linux x64，glibc < 2.38（Ubuntu 22.04 LTS 为 2.35、Debian 12“bookworm”为 2.36）| ❌ **上游有问题** | ✅ 16 个全部已预构建 | `ryugraph` 的二进制文件需要 glibc **2.38 或更新**（实测：其 Linux x64 二进制文件中最高的 `GLIBC_` 符号版本是 `GLIBC_2.38`），比这些仍常见的 LTS 发行版更新。用 `ldd --version` 检查你的版本 |
 
 **Linux x64 是唯一完全不需要编译器就能安装的平台。** 其他每个平台上，`npm install` 至少会编译 Dart 语法（[`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只发布 `linux-x64` 的预构建二进制文件）。该语法是**可选依赖（optional dependency）**：编译失败时 npm 会继续、安装会成功，而 `egr` 会在你索引时告诉你 Dart 不可用。安装期也会有一条前置提示先讲清楚这件事，不必等编译器的错误刷过去才知道。
 
@@ -169,7 +169,7 @@ Linux 上的原生二进制文件加载失败，会通过 Node 的 `dlopen` 呈�
 | 你看到的错误 | 通常代表的含义 |
 |------|------|
 | `ryujs.node: cannot open shared object file: No such file or directory`（用 `ls` 检查文件*确实存在*）| CPU 架构不对——该路径上的二进制文件是给另一个平台/架构用的 |
-| `.../libc.so.6: version 'GLIBC_2.38' not found` | 你的发行版 glibc 版本比预构建二进制文件要求的旧（见上方矩阵）|
+| `.../libc.so.6: version 'GLIBC_2.38' not found` | 你的发行版 glibc 版本比预构建二进制文件要求的旧：需要 **2.38 或更新**（见上方矩阵；`ldd --version` 可查你的版本）。自 0.17 起 egr 会把它打印成 `egr: egr could not load its graph database engine …`，后接 `This usually means the system's glibc is too old …`；`egr --help` / `--version` 仍可使用 |
 | `npm warn allow-scripts ... not yet covered by allowScripts` | npm ≥ 11 挡下了复制原生二进制文件的安装脚本——执行 `npm approve-scripts --all` 后重新安装/重建 |
 | `gyp ERR! find VS - missing any VC++ toolset`（Windows）| 没有可用的 MSVC 编译器。两种不同成因会产生这一模一样的行——见 [Windows：启用 Dart 语法](#windows启用-dart-语法)。注意这**不是致命错误**：它只让你失去 Dart |
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** 不认识 Visual Studio 2026。请改把 C++ 工作负载装进 **Build Tools 2022**，或把 node-gyp 升到 12.x |
@@ -210,8 +210,10 @@ egr index ./src --docs
 egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 #    Windows Git Bash 会把开头的 "/" 改成 C:/Program Files/Git/——--exclude "/logs/" 请在命令前加
 #    MSYS_NO_PATHCONV=1（或写成 "//logs/"）
-#    大型 repo、常要重新索引？--incremental 只重新解析自上次 --incremental 后内容有变的文件，
-#    结果与 --clean 全量重建相同（第一次、或 egr/grammar 版本变了，会全量索引并说明原因）
+#    大型 repo、常要重新索引？--incremental 只重新解析自上次索引后内容有变的文件（全量索引也算，加 --scip 的除外），
+#    结果与 --clean 全量重建相同（没有状态、或 egr/grammar 版本变了，会全量索引并说明原因）。
+#    一个限制：全量 `egr index` 从不删除节点，所以若文件被删、且在下一次 --incremental 之前又跑了全量
+#    `egr index`，该文件的节点会留在图里；请用 --clean 重建一次（见 docs/CLI.md 的 `--incremental`）
 egr index ./src --incremental
 
 # 2.“改这个函数会牵动什么？”
