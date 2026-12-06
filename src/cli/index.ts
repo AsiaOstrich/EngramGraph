@@ -388,11 +388,12 @@ Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
   egr than the one that wrote the state carries on from it and says so; it does
   not parse everything again), or nodes an older egr wrote for one relative
   path of two roots.
-  One limit: a full "egr index" never deletes nodes. A file deleted after the
-  state was written is removed by the next --incremental run, but if a full
-  "egr index" runs after the deletion and before that run, the file's nodes stay
-  and no later --incremental run removes them: add --clean once (an earlier
-  egr's plain-index graph has no state: same remedy).
+  A full "egr index <dir>" removes the nodes of a file the directory held at its
+  last index and no longer holds (deleted, renamed away, newly --exclude'd) and
+  prints "pruned: N file(s) ..."; with --docs it does the same for a spec or
+  decision whose document is gone. One limit: it never looks inside a file that
+  still exists, so a function deleted from one stays until --incremental (run
+  before the next full index) or --clean removes it.
   --changed-from <ref> says "the graph describes <ref>": files "git diff <ref>"
   lists (plus untracked, not ignored, files) are compared by hash, every other
   file is taken as unchanged without being read for comparison. A wrong ref gives
@@ -1036,6 +1037,16 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
               (inc.changedFrom !== undefined ? ` (changed files from git diff ${inc.changedFrom})` : "") +
               (inc.stateWrittenByNewerEgr !== undefined ? ` — the remembered facts were written by egr ${inc.stateWrittenByNewerEgr}, newer than this egr ${VERSION}; carried on from them instead of parsing everything again` : "")
           : "";
+        // Files of this root that are gone since its last index, and what was removed with them (dev-platform #507).
+        const pr = s.pruned;
+        const prunedLine = pr
+          ? `\npruned: ${pr.files} file(s) this root held at its last index are gone (deleted, renamed or now excluded); ${pr.nodes} node(s) of them removed from the graph`
+          : "";
+        const kp = s.knowledge?.pruned;
+        const knowledgePruned = kp
+          ? `\nknowledge: ${kp.specs} spec(s) and ${kp.decisions} decision(s) whose document is gone were removed` +
+            (kp.demoted > 0 ? ` (${kp.demoted} kept as a stub: code or another directory's document still points at it)` : "")
+          : "";
         // Roots that share a relative path (XSPEC-508 R6): the second one's files carry a root-qualified id.
         const rq = s.rootQualifiedIds;
         const rootIdsLine = rq
@@ -1048,7 +1059,7 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
             `an older egr wrote ONE node for the same relative path of both roots, so their functions and call edges are mixed. ` +
             `Rebuild the graph once (egr index <dir> --clean, or index-all.sh --clean) to separate them.`
           : "";
-        return `code: ${s.code.files} files, ${s.code.functions} functions, ${s.code.classes} classes, ${s.code.calls} calls, ${s.code.implements} implements (ambiguous ${s.code.ambiguous}, unresolved ${s.code.unresolved})${k}${kConflicts}${kReplaced}${kWarning}${scip}${parse}${incLine}${rootIdsLine}${sharedLine}${skipped}${skippedUnrecognized}${symlinked}${worktrees}${unreadable}${excludedLine}${unindexed}${hints}`;
+        return `code: ${s.code.files} files, ${s.code.functions} functions, ${s.code.classes} classes, ${s.code.calls} calls, ${s.code.implements} implements (ambiguous ${s.code.ambiguous}, unresolved ${s.code.unresolved})${k}${knowledgePruned}${kConflicts}${kReplaced}${kWarning}${scip}${parse}${incLine}${prunedLine}${rootIdsLine}${sharedLine}${skipped}${skippedUnrecognized}${symlinked}${worktrees}${unreadable}${excludedLine}${unindexed}${hints}`;
       });
       break;
     }

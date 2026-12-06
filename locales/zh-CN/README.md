@@ -212,8 +212,8 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 #    MSYS_NO_PATHCONV=1（或写成 "//logs/"）
 #    大型 repo、常要重新索引？--incremental 只重新解析自上次索引后内容有变的文件（全量索引也算，加 --scip 的除外），
 #    结果与 --clean 全量重建相同（没有状态、或 egr/grammar 版本变了，会全量索引并说明原因）。
-#    一个限制：全量 `egr index` 从不删除节点，所以若文件被删、且在下一次 --incremental 之前又跑了全量
-#    `egr index`，该文件的节点会留在图里；请用 --clean 重建一次（见 docs/CLI.md 的 `--incremental`）
+#    全量 `egr index` 会移除上次索引后已被删除的文件的节点；一个限制：从仍存在的文件里删掉的函数
+#    会留着，直到 --incremental 或 --clean 把它移除（见 docs/CLI.md 的 `--incremental`）
 egr index ./src --incremental
 
 # 2.“改这个函数会牵动什么？”

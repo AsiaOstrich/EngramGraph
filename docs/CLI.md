@@ -81,8 +81,12 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   This list is fixed: `.gitignore` is **not** read. A generated or vendored
   directory under another name (e.g. `packages/`) is indexed like any other.
 - `--clean`: drop the graph's data before indexing. Indexing is otherwise an
-  upsert (MERGE) that never deletes, so a node removed from the code lingers;
-  `--clean` rebuilds from scratch to prune it.
+  upsert (MERGE): it removes the nodes of a **file** that was deleted, renamed
+  away or newly `--exclude`d since the last index of this directory (and, with
+  `--docs`, of a **document** that is gone; see "Files and documents that are
+  gone" below), but not a function deleted from a file that still exists, and
+  not an edge that no longer holds. `--clean` rebuilds from scratch to prune
+  those.
 - **A graph written by a newer egr.** The graph's parse-health manifest
   (`<graph>.parse-manifest.json`) records the newest egr version that has written
   it (`graphEgrVersion`; versions compare as semver, so `0.16.0-beta.2` is older
@@ -144,29 +148,60 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
     differs (so a grammar upgrade re-parses everything; an OLDER egr than the one
     that wrote the state carries on from it, with the warning above and
     `stateWrittenByNewerEgr` in `--json`, instead of parsing everything again).
-  - **One limit.** A full `egr index` adds and updates nodes but never deletes
-    one. A file deleted after the state was written is removed by the next
-    `--incremental` run, also when a full index ran before the deletion (the
-    state still remembers the file). But when a full `egr index` runs **after**
-    the deletion and before the next `--incremental`, it leaves the file's nodes
-    in the graph and writes a state that no longer lists the file, so no later
-    `--incremental` run removes them. Measured: full index, delete a file,
-    `--incremental` → the file's nodes are removed; full index, delete a file,
-    full index, `--incremental` → `removed: 0` and the function is still found.
-    Rebuild once with `egr index <dir> --incremental --clean` (it empties the
-    graph, rebuilds, and starts the state).
+  - **What a full index removes, and the one limit.** A full `egr index <dir>`
+    removes the nodes of a file this directory held at its last index and no
+    longer holds (deleted, renamed away, newly `--exclude`d); see "Files and
+    documents that are gone" below. So, whatever order you run them in, full
+    index, delete a file, full index, `--incremental` ends with the file's
+    nodes gone (`egr callers` on its function exits 1, `no function named`).
+    The limit: a full index never looks inside a file that still exists. A
+    function deleted from it and a call that is no longer made stay in the
+    graph, and the state the full index writes has no memory of them, so no
+    later `--incremental` run removes them either. (An `--incremental` run made
+    before the next full index does remove them: it diffs against the state it
+    kept.) Rebuild once
+    with `egr index <dir> --incremental --clean` (it empties the graph,
+    rebuilds, and starts the state).
 
   **Upgrading from an earlier egr.** Before 0.17 only a run made with
   `--incremental` left a state, so a graph built by plain `egr index` runs of an
   earlier egr has none: the first `--incremental` run indexes in full (`no
   incremental state yet`) and starts the state from there, but it cannot remove
-  what those plain runs left behind, so add `--clean` once. A state file written
+  what those plain runs left behind (an earlier egr's full index never removed a
+  file deleted since: the graph still holds it, and no record names it any
+  more), so add `--clean` once. A state file written
   by an older egr whose state format differs is named as such
   (`incremental state was written by an older egr (state version 1, now 3)`; a
   newer egr's file says `newer`, and a file that is damaged says it could not be
   read), and the run indexes in full. A graph built by an older egr from roots
   that share a relative path also indexes in full (see "Several roots in one
   graph" below).
+- **Files and documents that are gone** (since 0.17). A full `egr index <dir>`
+  (and an `--incremental` run that fell back to one) removes, for every file the
+  directory held at its last index that is not there now (deleted, renamed
+  away, or newly matched by `--exclude`), its Module, its functions and classes,
+  all their edges, and a `// implements` spec stub nobody implements any more.
+  The run says so: `pruned: 1 file(s) this root held at its last index are gone
+  (…); 2 node(s) of them removed from the graph` (`pruned.files`, `pruned.nodes`
+  with `--json`; absent when nothing was removed). Before, such a file stayed:
+  `egr callers` kept answering for a function in a file that no longer exists.
+  Which files "the directory held" comes from the parse-health manifest's
+  section of this directory, not from the graph, so a directory's index never
+  touches another directory's files, and an id another directory's section lists
+  too (nodes an older egr mixed) is left alone. A graph whose manifest section
+  was already rewritten without the file (a full index of an earlier egr after
+  the deletion) cannot name it: `--clean` once.
+  With `--docs` the same holds for documents: a Spec or Decision node that was
+  read from a document under `<dir>` (its `path`, the absolute location the
+  document had) and that no document of this run declares any more is removed,
+  with the edges the documents declared. It stays as a stub when something else
+  still points at it: code that declares `// implements` it (an `annotated`
+  stub), or a link from a document of another directory (a `referenced` stub),
+  which is what `--clean` would leave. The summary says `knowledge: 1 spec(s)
+  and 0 decision(s) whose document is gone were removed` and `--json` has
+  `knowledge.pruned` (`specs`, `decisions`, `demoted`). Without `--docs` no
+  document was read, so none is judged; a node an earlier egr wrote without a
+  `path` belongs to no directory and stays.
 - **Several roots in one graph** (`egr index a/src`, then `egr index b/src`, into
   one database — dev-platform indexes seven). A file's id is its path relative to
   its root (`src/index.ts`). If **another root of the same graph already holds
