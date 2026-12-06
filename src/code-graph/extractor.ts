@@ -363,6 +363,13 @@ export interface Extraction {
   implementsEdges: GraphEdge[];
   /** Unresolved call records. */
   rawCalls: RawCall[];
+  /**
+   * The callee names of call sites that have NO enclosing function — package-level initializers and the func literals in
+   * them, module top-level code, a class body outside a method. Such a call has no caller node, so no edge can be
+   * written for it ({@link rawCalls} only holds enclosed calls); the names are kept so that `egr affected-tests` can
+   * tell that a function is called from somewhere the call graph cannot see.
+   */
+  orphanCalls: string[];
   /** Unresolved module-relationship references (XSPEC-414 R2/R4). Empty for every language that doesn't capture `@reference.import`. */
   rawImports: RawImport[];
   /** What the file imports, as names (decision 736A); empty except for Python / TypeScript / JavaScript. See `import-bindings.ts`. */
@@ -457,6 +464,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
   const names = new Map<string, string>();
   const nested: Array<[string, string]> = [];
   const rawCalls: RawCall[] = [];
+  const orphanCalls: string[] = [];
 
   const { definitions, callSites, imports } = runTagQuery(
     languageFor(language),
@@ -602,6 +610,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
     // Finding no enclosing function reproduces that gate exactly.
     const enclosing = findEnclosingFunction(enclosers, call.node);
     if (enclosing) rawCalls.push({ from: enclosing.id, callee: call.name, file: idPath, ...(call.receiver !== undefined ? { receiver: call.receiver } : {}) });
+    else orphanCalls.push(call.name);
   }
 
   // `// implements XSPEC-NNN` / `/* implements SPEC-NNN */` — a file-level
@@ -629,7 +638,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
 
   const importBindings = extractImportBindings(language, tree.rootNode);
 
-  return { nodes, defines, implementsEdges, rawCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
+  return { nodes, defines, implementsEdges, rawCalls, orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
 }
 
 /**
@@ -779,6 +788,8 @@ export interface ProjectExtraction {
   ambiguous: number;
   /** Calls whose callee name matched no known function (skipped). */
   unresolved: number;
+  /** The skipped call sites that a function of the project could be the callee of, by name (see {@link DroppedCalls}). */
+  droppedCalls: DroppedCalls;
   /** Per-file raw parse-health, one entry per input file (XSPEC-334 R1b). */
   parseHealth: FileParseHealth[];
   /** Languages skipped for want of a grammar (XSPEC-365 R2). Empty is normal. */
@@ -854,6 +865,12 @@ export interface FileFacts {
    * The receiver is absent for a bare call and in state an older egr wrote; see {@link RawCall.receiver}.
    */
   calls: Array<[string, string, number] | [string, string, number, string]>;
+  /**
+   * Callee names of call sites with no enclosing function, with how many sites each: `[callee, count]` (see
+   * {@link Extraction.orphanCalls}). Absent when there are none, and in state an older egr wrote (which the state
+   * version refuses, so it is never read as "none").
+   */
+  orphanCalls?: Array<[string, number]>;
   /** What the file imports, as names (decision 736A). Absent when it imports nothing a binding can describe, and in state an older egr wrote. */
   bindings?: ImportBinding[];
   /** Cleaned `#include`/`source` targets, unresolved. */
@@ -876,6 +893,8 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     if (hit) hit[2] += 1;
     else callCounts.set(key, c.receiver === undefined ? [c.from, c.callee, 1] : [c.from, c.callee, 1, c.receiver]);
   }
+  const orphanCounts = new Map<string, number>();
+  for (const name of ex.orphanCalls) orphanCounts.set(name, (orphanCounts.get(name) ?? 0) + 1);
   return {
     path,
     ...(moduleId !== undefined && moduleId !== path ? { moduleId } : {}),
@@ -887,6 +906,7 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     names: [...ex.names.entries()],
     ...(ex.nested.length > 0 ? { nested: ex.nested } : {}),
     calls: [...callCounts.values()],
+    ...(orphanCounts.size > 0 ? { orphanCalls: [...orphanCounts] } : {}),
     ...(ex.importBindings.length > 0 ? { bindings: ex.importBindings } : {}),
     imports: ex.rawImports.map((i) => i.target),
     health,
@@ -904,7 +924,27 @@ export interface ResolvedEdges {
    * of the project: a method called on a literal, or a name the file imports from outside the project.
    */
   unresolved: number;
+  /** The call sites no edge stands for, by callee name — see {@link DroppedCalls}. */
+  dropped: DroppedCalls;
 }
+
+/**
+ * The call sites of a project that the graph holds NO edge for, keyed by the callee's name, for the names that some
+ * function of the project carries (a call to a name nothing in the project defines cannot reach a project function, so
+ * it is not kept). Two kinds, and only these two, because they are the ones where a project function IS the callee
+ * and the graph still has no edge to it:
+ *
+ *  - `ambiguous`: the call sites skipped because several functions carry the name and the caller's imports did not
+ *    pick one (`r.ServeHTTP(w, req)` with two `ServeHTTP` in the project), and the calls ON a receiver that were linked to
+ *    the caller's own file's function of that name while other functions of the project carry it too (the receiver's
+ *    type is not known, so the other definitions may be the callee, and no edge says so). The count is call sites.
+ *  - `topLevel`: the call sites with no enclosing function (a package-level `var x = New()`, the func literal inside
+ *    it, module-level code), which have no caller node to draw an edge from.
+ *
+ * `egr affected-tests` reads it (through the parse manifest) to tell that a function it reaches is also called from a
+ * place the call graph cannot see; a name absent from it has no such call site.
+ */
+export type DroppedCalls = Record<string, { ambiguous?: number; topLevel?: number }>;
 
 /**
  * Resolve CALLS and IMPORTS across files from {@link FileFacts} alone — the
@@ -950,6 +990,11 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
   const resolved: Array<{ from: string; to: string; tier: CallResolutionTier; count: number }> = [];
   let ambiguous = 0;
   let unresolved = 0;
+  const dropped: DroppedCalls = {};
+  const drop = (name: string, kind: "ambiguous" | "topLevel", count: number): void => {
+    const entry = (dropped[name] ??= {});
+    entry[kind] = (entry[kind] ?? 0) + count;
+  };
   for (const f of facts) {
     const moduleId = moduleIdOf(f);
     const fnIds = new Set(f.fnIds);
@@ -983,6 +1028,10 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
         }
         // Lexical shadowing: this caller's own file defines the name (XSPEC-333 R3 OQ-4: same-file tier).
         resolved.push({ from, to: local, tier: "same-file", count });
+        // A call ON something (`a.Run()`) that lands on this file's `Run` while other functions of the project carry the
+        // name too: nothing says the receiver is of this file's type, so the call may have meant one of the others, and
+        // no edge to those exists (a test file with its own fake `Run` that calls the real `a.Run()`).
+        if (receiver !== undefined && (globalIndex.get(callee)?.size ?? 0) > 1) drop(callee, "ambiguous", count);
         continue;
       }
       if (outside) {
@@ -1004,9 +1053,14 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
         // Several definitions carry this name and none is in the caller's file: the caller's imports may name one.
         const viaImport = resolveByImport(importIndex, f, receiver, callee, ids);
         if (viaImport) resolved.push({ from, to: viaImport, tier: "import", count });
-        else ambiguous += count;
+        else {
+          ambiguous += count;
+          drop(callee, "ambiguous", count);
+        }
       }
     }
+    // Call sites with no enclosing function have no caller node: no edge, whatever the name resolves to.
+    for (const [callee, count] of f.orphanCalls ?? []) if (globalIndex.has(callee)) drop(callee, "topLevel", count);
   }
   const calls = buildCallEdges(resolved);
 
@@ -1045,7 +1099,7 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
       imports.push({ label: "IMPORTS", fromLabel: "Module", from: idOfPath.get(file)!, toLabel: "Module", to: idOfPath.get(resolvedPath)! });
     }
   }
-  return { calls, imports, ambiguous, unresolved };
+  return { calls, imports, ambiguous, unresolved, dropped };
 }
 
 /** What {@link extractProjectDetailed} returns beyond a {@link ProjectExtraction}. */
@@ -1250,7 +1304,7 @@ export function extractProjectDetailed(files: ProjectFile[], opts: DetailedExtra
 
   // Cross-file CALLS / IMPORTS: one resolution over every file's facts, the
   // freshly parsed and (with `reuse`) the reused alike.
-  const { calls, imports: importEdges, ambiguous, unresolved } = resolveFacts(facts);
+  const { calls, imports: importEdges, ambiguous, unresolved, dropped } = resolveFacts(facts);
 
   const fnCount = facts.reduce((n, f) => n + f.fnIds.length, 0);
   const classCount = facts.reduce((n, f) => n + f.classIds.length, 0);
@@ -1272,6 +1326,7 @@ export function extractProjectDetailed(files: ProjectFile[], opts: DetailedExtra
     imports: importEdges.length,
     ambiguous,
     unresolved,
+    droppedCalls: dropped,
     parseHealth,
     skippedLanguages: [...skipped.values()],
     skippedUnrecognized: [...unrecognized.entries()].map(([ext, files]) => ({ ext, files })),

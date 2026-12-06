@@ -75,8 +75,9 @@ import { grammarVersions, type ParseManifest } from "./parse-manifest.js";
  * Bump when the shape of {@link FileFacts} or the resolution it feeds changes: an old state is then ignored, not misread.
  * 4: a test file's anonymous `it` / `describe` callbacks became function nodes (XSPEC-544), so the nodes and calls of an
  * unchanged test file differ from what an older egr wrote: the first `--incremental` run after upgrading parses every file again.
+ * 5: a file's call sites outside every function are kept (`FileFacts.orphanCalls`), for `egr affected-tests`: an older state has none, and "none" is not what it would mean.
  */
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
 
 /** One index root's remembered facts. */
 export interface RootState {

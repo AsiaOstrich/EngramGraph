@@ -107,9 +107,10 @@ export interface IndexResultSummary {
    * Everything `indexProject` returns except the bulky per-file array — derived
    * from `ProjectIndexResult` rather than restated, so a field added there
    * (`skippedLanguages`, XSPEC-365 R2) reaches the CLI summary instead of being
-   * silently dropped by a hand-maintained copy of the shape.
+   * silently dropped by a hand-maintained copy of the shape. `droppedCalls` goes
+   * to the manifest (`upsertRun`), not to this summary.
    */
-  code: Omit<ProjectIndexResult, "parseHealth">;
+  code: Omit<ProjectIndexResult, "parseHealth" | "droppedCalls">;
   // Was an inline restatement of KnowledgeIndexResult's five fields — a second
   // copy that had to be edited in lockstep, and the reason `docsScanned` /
   // `docsUnresolved` were invisible here until the compiler said so. Reference
@@ -762,7 +763,8 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // on-disk manifest, while `code` (the 7 numeric counts) is what the compact
   // summary surfaces — keeping the per-file array out of `--json` output.
   let parseHealth: Awaited<ReturnType<typeof indexProject>>["parseHealth"];
-  let code: Omit<ProjectIndexResult, "parseHealth">;
+  let droppedCalls: Awaited<ReturnType<typeof indexProject>>["droppedCalls"];
+  let code: Omit<ProjectIndexResult, "parseHealth" | "droppedCalls">;
   let incremental: { summary: IncrementalSummary; facts: DetailedProjectExtraction["facts"]; token: string } | undefined;
   // The facts + token this run leaves as the root's incremental state. An `--incremental` run sets it (and says what it did
   // in `incremental`); so does a plain full index (dev-platform #503), which has no summary of its own to print.
@@ -780,7 +782,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
       changedFrom: opts.changedFrom,
       assignment,
     });
-    ({ parseHealth, ...code } = r.extraction);
+    ({ parseHealth, droppedCalls, ...code } = r.extraction);
     incremental = { summary: r.summary, facts: r.extraction.facts, token: r.token };
     remembered = { facts: r.extraction.facts, token: r.token };
   } else {
@@ -800,10 +802,12 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
       parsed: _parsed,
       reused: _reused,
       parseHealth: health,
+      droppedCalls: dropped,
       ...stats
     } = extractProjectDetailed(idFiles, { hash: true });
     await writeFragment(conn, fragment);
     parseHealth = health;
+    droppedCalls = dropped;
     code = stats;
     if (opts.manifestPath && !opts.scip) remembered = { facts, token: newToken() };
   }
@@ -867,7 +871,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // failing must not undo a successful index (same spirit as R1a's per-file
   // tolerance). The summary/diff are still computed when no manifestPath is
   // given, so programmatic/test callers get the counts without a file.
-  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt);
+  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt, droppedCalls);
   if (opts.manifestPath) {
     try {
       writeManifest(opts.manifestPath, nextManifest);

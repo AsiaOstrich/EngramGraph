@@ -180,7 +180,7 @@ Commands:
                                   changed functions (found as diff-impact
                                   finds them, same rules), and the test
                                   functions that reach each one through up to
-                                  --depth N calls (default 3, at most 10),
+                                  --depth N calls (default 10, also the most),
                                   grouped by test file with the function
                                   reached and the number of calls; a changed
                                   test file is listed itself. Then
@@ -194,7 +194,14 @@ Commands:
                                   name or folder and that is no fixture,
                                   translation or config), a changed line in no
                                   function, a file that could not be
-                                  analysed. A changed import or top-level
+                                  analysed; on the walk, a function whose call
+                                  sites the index could not all link (several
+                                  functions carry its name, or a call sits in
+                                  no function); a --depth that stopped the
+                                  walk while callers remain (a chain longer
+                                  than 10 calls always does); an index that
+                                  recorded none of this (run egr index <dir>
+                                  again). A changed import or top-level
                                   const / let / var that is not exported is
                                   traced to the functions of the same file
                                   that use it, and their tests are listed

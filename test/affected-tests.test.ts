@@ -176,7 +176,7 @@ it("XSPEC-541 R1: egr affected-tests lists the test file that reaches a changed 
 
   const out = json(fx.egr(["affected-tests", "HEAD", "--json"]));
   expect(out.ref).toBe("HEAD");
-  expect(out.depth).toBe(3);
+  expect(out.depth).toBe(10); // the walk is read to its end by default (DEFAULT_AFFECTED_DEPTH)
   expect(out.tests.map((t) => t.file)).toEqual(["a.test.ts"]);
   const a = out.tests[0]!;
   expect(a.changed).toBe(false);
@@ -211,7 +211,8 @@ it("XSPEC-541 R1: --depth limits how many calls away a test may be — at depth 
   expect(out.depth).toBe(1);
   expect(out.tests).toEqual([]);
   expect(out.narrowed).toBe(false);
-  expect(out.reasons.map((r) => [r.kind, r.function])).toEqual([["untested-function", "g"]]);
+  // g has no test within 1 call, and the walk stopped while f (one call away) still has a caller, testF.
+  expect(out.reasons.map((r) => [r.kind, r.function])).toEqual([["untested-function", "g"], ["walk-truncated", "g"]]);
 
   // A depth that is not a positive integer up to 10 is a usage error, not an answer.
   for (const bad of ["0", "abc", "11"]) {
