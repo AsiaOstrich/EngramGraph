@@ -194,13 +194,14 @@ Commands:
                                   name or folder and that is no fixture,
                                   translation or config), a changed line in no
                                   function, a file that could not be
-                                  analysed, a function on the walk that the
-                                  index could not link every call site of
-                                  (several functions carry its name, or a
-                                  call sits in no function), a --depth that
-                                  stopped the walk while callers remain, an
-                                  index that did not record its unlinked call
-                                  sites (run egr index again). A changed import or top-level
+                                  analysed; on the walk, a function whose call
+                                  sites the index could not all link (several
+                                  functions carry its name, or a call sits in
+                                  no function); a --depth that stopped the
+                                  walk while callers remain (a chain longer
+                                  than 10 calls always does); an index that
+                                  recorded none of this (run egr index <dir>
+                                  again). A changed import or top-level
                                   const / let / var that is not exported is
                                   traced to the functions of the same file
                                   that use it, and their tests are listed

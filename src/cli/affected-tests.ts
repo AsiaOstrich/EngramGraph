@@ -9,8 +9,8 @@
  * 1. Asks `diff-impact` (the same command, the same rules) which functions the change touched. Everything it refuses to
  *    guess stays refused: a file edited after the index, a file the graph does not hold, a deleted one, and so on.
  * 2. For each changed function, walks up the call edges with {@link callerClosure} through up to `--depth` calls
- *    (default {@link DEFAULT_AFFECTED_DEPTH}, which is the most: the chain is read to its end), and keeps the functions in
- *    test files. The same functions answer as in `explore`'s `impact` ({@link testsReaching}, default depth 3); this walk
+ *    (default {@link DEFAULT_AFFECTED_DEPTH}, which is also the most; a chain longer than that ends in `walk-truncated`), and
+ *    keeps the functions in test files. The same functions answer as in `explore`'s `impact` ({@link testsReaching}, default depth 3); this walk
  *    goes level by level so that a deep chain does not enumerate paths, and says when `--depth` cut it short.
  * 3. Groups them by test file: each file says which changed function it reaches, in how many calls, and through which
  *    of its test functions. A changed file that is itself a test file is listed as such.
@@ -39,8 +39,9 @@
  *   see {@link unseenCallReasons}: `ambiguous-call-sites` (the name is carried by several functions, so calls to it from
  *   files that define none of them were skipped at index time), `top-level-call-sites` (a call to the name sits in no
  *   function, so it has no caller node), `walk-truncated` (`--depth` stopped the walk with callers left) and
- *   `call-sites-not-recorded` (the index has no record of what it could not link: run `egr index` again). Found in the
- *   merged gin pull requests #3359 and #4417, where `narrowed: true` listed one test file and a second one failed.
+ *   `call-sites-not-recorded` (the index has no record of what it could not link: run `egr index <dir>` again, with or
+ *   without `--incremental`; an index built only through MCP `index_code` needs one CLI run). Found in the
+ *   merged pull requests #3359 and #4417 of gin-gonic/gin, where `narrowed: true` listed one test file and a second one failed.
  *
  * A changed function that shares its name with another function of the same file (two classes with a `run` method)
  * counts as reached by no test: the walk asks the call edges by name and file, so the tests it finds cannot be told
@@ -83,8 +84,8 @@ export const MAX_AFFECTED_DEPTH = 10;
 
 /**
  * The calls `--depth` defaults to: the most it may be. A list that stops at 3 calls says "no test beyond" about a graph
- * it did not read, so the walk is exhausted by default and `narrowed` is `false` when `--depth` cuts it short (see
- * `walk-truncated`).
+ * it did not read, so the walk goes as far as it may by default, and `narrowed` is `false` (`walk-truncated`) when the
+ * depth cuts it short, which for a chain longer than this is the case whatever `--depth` is.
  */
 export const DEFAULT_AFFECTED_DEPTH = MAX_AFFECTED_DEPTH;
 
@@ -356,7 +357,7 @@ export async function unseenCallReasons(
   const reasons: NarrowReason[] = [];
   const { drops, unrecorded } = recordedDrops(manifest);
   for (const root of unrecorded) {
-    reasons.push({ kind: "call-sites-not-recorded", file: root, detail: `${root}: the index has no record of the call sites it could not link (written by an older egr, or no record at all), so the callers the walk cannot see are unknown; run \`egr index <dir> --incremental\` again` });
+    reasons.push({ kind: "call-sites-not-recorded", file: root, detail: `${root}: the index has no record of the call sites it could not link (written by an older egr, or no record at all), so the callers the walk cannot see are unknown; run \`egr index <dir>\` again (with or without --incremental; an index built only through the MCP \`index_code\` tool needs one run of the CLI)` });
   }
   const flagged = seen.filter((f) => drops.has(f.name));
   const lineOf = new Map<string, number>();
@@ -375,7 +376,9 @@ export async function unseenCallReasons(
     }
   }
   for (const f of truncated) {
-    reasons.push({ kind: "walk-truncated", file: f.file, function: f.name, detail: `the walk up from ${f.name} (${f.file}) stopped at --depth ${depth} while functions ${depth} call(s) away still have callers: the tests behind them are not listed (a larger --depth reads further)` });
+    reasons.push({ kind: "walk-truncated", file: f.file, function: f.name, detail: `the walk up from ${f.name} (${f.file}) stopped at --depth ${depth} while functions ${depth} call(s) away still have callers: the tests behind them are not listed (${
+        depth >= MAX_AFFECTED_DEPTH ? `--depth ${MAX_AFFECTED_DEPTH} is the most it takes, so only the whole suite covers a chain this long` : "a larger --depth reads further"
+      })` });
   }
   return reasons;
 }

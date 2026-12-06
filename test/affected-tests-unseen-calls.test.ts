@@ -250,11 +250,34 @@ it("--depth that stops the walk while callers remain is narrowed: false (`walk-t
   expect(cut.tests.map((t) => t.file)).toEqual(["core_test.go"]);
   expect(cut.narrowed).toBe(false);
   expect(cut.reasons.map((x) => [x.kind, x.function])).toEqual([["walk-truncated", "Core"]]);
+  // A smaller --depth can still be raised, and the reason says so.
+  expect(cut.reasons[0]!.detail).toMatch(/a larger --depth reads further/);
 
   // Exactly the length of the chain (Core <- Mid1 <- Mid2 <- Mid3 <- TestDeep is 4 calls): nothing is left beyond.
   const whole = ask(fx, "--depth", "4");
   expect(whole.narrowed).toBe(true);
   expect(whole.tests.map((t) => t.file)).toEqual(["core_test.go", "deep_test.go"]);
+}, 120_000);
+
+it("a chain longer than the largest --depth is narrowed: false (`walk-truncated`) at the default depth, and the reason does not tell the user to raise --depth, which cannot go higher", () => {
+  // Core <- Mid1 <- ... <- Mid11 <- TestLong: the test is 12 calls from Core, the walk reads 10.
+  const mids = Array.from({ length: 11 }, (_, i) => `func Mid${i + 1}() int {\n\treturn ${i === 0 ? "Core()" : `Mid${i}()`}\n}\n`).join("\n");
+  const fx = fixture({
+    ...BASE,
+    "mid.go": `package lib\n\n${mids}`,
+    "long_test.go": ["package lib", "", 'import "testing"', "", "func TestLong(t *testing.T) {", "\tMid11()", "}", ""].join("\n"),
+  });
+  fx.write("core.go", CORE_EDITED);
+  fx.reindex();
+
+  const out = ask(fx);
+  expect(out.depth).toBe(10);
+  expect(out.tests.map((t) => t.file)).toEqual(["core_test.go"]); // the 12-call test is past the walk
+  expect(out.narrowed).toBe(false);
+  expect(out.reasons.map((x) => [x.kind, x.function])).toEqual([["walk-truncated", "Core"]]);
+  expect(out.reasons[0]!.detail).not.toMatch(/larger --depth/);
+  expect(out.reasons[0]!.detail).toMatch(/--depth 10 is the most it takes, so only the whole suite covers a chain this long/);
+  expect(fx.egr(["affected-tests", "HEAD", "--list"]).stdout).toBe("ALL\n");
 }, 120_000);
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -279,7 +302,7 @@ it("an index whose manifest has no record of the unlinked call sites (an older e
   const out = ask(fx);
   expect(out.narrowed).toBe(false);
   expect(out.reasons.map((x) => x.kind)).toEqual(["call-sites-not-recorded"]);
-  expect(out.reasons[0]!.detail).toMatch(/run `egr index <dir> --incremental` again/);
+  expect(out.reasons[0]!.detail).toMatch(/run `egr index <dir>` again \(with or without --incremental; an index built only through the MCP `index_code` tool needs one run of the CLI\)/);
 }, 120_000);
 
 // ---------------------------------------------------------------------------------------------------------------------
