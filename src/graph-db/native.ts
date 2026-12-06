@@ -11,27 +11,91 @@
  * module that text came out of a static `import` of `ryugraph`: a stack trace at start-up, for every
  * command, saying nothing about what to do.
  *
+ * dev-platform #501: on Linux ARM64 the load fails for a different reason. `ryugraph` 25.9.1 ships
+ * `prebuilt/ryujs-linux-arm64.node` byte-identical to the x86-64 file (measured: both SHA-256
+ * `d03950c6…`, `file` says "ELF 64-bit LSB shared object, x86-64"; predictable-labs/ryugraph#48), so
+ * `ryujs.node` copied for an arm64 machine is an x86-64 binary. glibc then reports it as
+ * "cannot open shared object file: No such file or directory" although the file is there, which sends
+ * the reader looking for a missing file. The loader below reads the binary's ELF header and, when its
+ * machine is not the one Node runs on, says so.
+ *
  * The module is loaded the first time a graph is opened, not when egr starts, so `egr --help` and
  * `egr --version` still answer on such a system and the failure arrives as an ordinary error
  * ("egr: ...") of the command that needed the graph.
  */
 
+import { closeSync, openSync, readSync } from "node:fs";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 
 /** The glibc version the Linux x64 `ryugraph` binary needs at least. Pinned by `test/native-load-error.test.ts`. */
 export const REQUIRED_GLIBC = "2.38";
 
 type Ryugraph = typeof import("ryugraph");
 
+/** ELF `e_machine` values, by the name Node uses in `process.arch`. */
+const ELF_MACHINES: Readonly<Record<number, string>> = { 62: "x64", 183: "arm64" };
+
+/**
+ * The CPU architecture an ELF file is built for, in Node's `process.arch` spelling (`x64`, `arm64`),
+ * `"unknown"` for an ELF file of another machine, and `null` when the file is not an ELF file or
+ * cannot be read (macOS and Windows binaries are not ELF; no claim is made about them).
+ */
+export function elfArchitecture(file: string): string | null {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, "r");
+    const head = Buffer.alloc(20);
+    if (readSync(fd, head, 0, 20, 0) < 20) return null;
+    if (head.readUInt32BE(0) !== 0x7f454c46) return null; // "\x7fELF"
+    const machine = head[5] === 2 ? head.readUInt16BE(18) : head.readUInt16LE(18);
+    return ELF_MACHINES[machine] ?? "unknown";
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** What {@link describeNativeLoadError} knows about the system besides the error text. Tests inject it. */
+export interface NativeLoadContext {
+  /** The architecture the loaded `ryujs.node` is built for ({@link elfArchitecture}), or null when unknown. */
+  binaryArch?: string | null;
+  platform?: string;
+  arch?: string;
+}
+
 /**
  * What to tell the user about a failure to load the native module: the engine's own text always,
- * plus, when that text names a glibc version the system does not have, the cause and the way to check.
- * Any other failure (a binary for another architecture, a missing file) is passed on with its own
- * text only: guessing "glibc" for those would send the reader to the wrong place.
+ * plus the cause when it is one we have evidence for:
+ *  - the binary is built for another CPU architecture than Node runs on (ELF header read, not guessed);
+ *    on Linux ARM64 this is the known upstream packaging error;
+ *  - the text names a glibc version the system does not have.
+ * Any other failure (a missing file) is passed on with its own text only: guessing a cause for those
+ * would send the reader to the wrong place.
  */
-export function describeNativeLoadError(err: unknown): string {
+export function describeNativeLoadError(err: unknown, context: NativeLoadContext = {}): string {
   const original = err instanceof Error ? err.message : String(err);
   const head = `could not load the graph database engine (the native module of ryugraph): ${original}`;
+  const platform = context.platform ?? process.platform;
+  const arch = context.arch ?? process.arch;
+  const binaryArch = context.binaryArch ?? null;
+  if (binaryArch !== null && binaryArch !== arch) {
+    const built = binaryArch === "unknown" ? "another architecture" : binaryArch === "x64" ? "x86-64" : binaryArch;
+    const where = `the engine's binary (ryujs.node) is built for ${built}, but this machine runs ${arch === "x64" ? "x86-64" : arch}`;
+    if (platform === "linux" && arch === "arm64" && binaryArch === "x64") {
+      return (
+        `${head}\n` +
+        `${where}. This is an upstream packaging error: ryugraph 25.9.x ships its x86-64 binary under the Linux arm64 file name ` +
+        `(predictable-labs/ryugraph#48), so egr does not run on Linux ARM64 yet. The loader's "No such file or directory" ` +
+        `is how glibc reports a binary of the wrong architecture; the file is there. ` +
+        `Workaround: run egr as x86-64, for example in Docker with "--platform linux/amd64" on an image with glibc ${REQUIRED_GLIBC} or newer ` +
+        `(node:22-trixie works; the default node:22 image is Debian 12 and is too old), at the cost of emulation on ARM64 hardware. ` +
+        `On macOS, Windows x64 and Linux x64 egr runs natively.`
+      );
+    }
+    return `${head}\n${where}. A binary of the wrong architecture cannot be loaded; reinstall egr on this machine so its native module is built or fetched for ${arch}.`;
+  }
   const glibc = /version [`'"]?GLIBC_(\d+(?:\.\d+)+)[`'"]? not found/.exec(original);
   if (!glibc) return head;
   return (
@@ -56,6 +120,15 @@ export function loadRyugraph(): Ryugraph {
     loaded = createRequire(import.meta.url)("ryugraph") as Ryugraph;
     return loaded;
   } catch (err) {
-    throw new Error(describeNativeLoadError(err), { cause: err });
+    throw new Error(describeNativeLoadError(err, { binaryArch: installedBinaryArchitecture() }), { cause: err });
+  }
+}
+
+/** The architecture of the `ryujs.node` that `require("ryugraph")` loads, or null when it cannot be found. */
+function installedBinaryArchitecture(): string | null {
+  try {
+    return elfArchitecture(join(dirname(createRequire(import.meta.url).resolve("ryugraph")), "ryujs.node"));
+  } catch {
+    return null;
   }
 }
