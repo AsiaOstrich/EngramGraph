@@ -31,7 +31,7 @@ type Ryugraph = typeof import("ryugraph");
  */
 export function describeNativeLoadError(err: unknown): string {
   const original = err instanceof Error ? err.message : String(err);
-  const head = `egr could not load its graph database engine (the native module of ryugraph): ${original}`;
+  const head = `could not load the graph database engine (the native module of ryugraph): ${original}`;
   const glibc = /version [`'"]?GLIBC_(\d+(?:\.\d+)+)[`'"]? not found/.exec(original);
   if (!glibc) return head;
   return (

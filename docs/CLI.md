@@ -107,10 +107,8 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   only for `egr watch` users: see "Did the last index run end?" under `watch`
   below.
 - `--incremental`: parse only the files whose **content** changed since the last
-  index of this directory, and write only the difference. (Every full
-  `egr index <dir>` leaves the state this needs, with or without `--incremental`,
-  since 0.17; the one exception is `--scip`, see below.) Changed means a different
-  sha256 of the source text — not mtime, which a grammar upgrade or a
+  index of this directory, and write only the difference. Changed means a
+  different sha256 of the source text — not mtime, which a grammar upgrade or a
   time-preserving checkout leaves untouched. The graph ends up the same as
   `egr index <dir> --clean` over the same sources (nodes and edges alike), and a
   deleted, renamed-away or newly `--exclude`d file leaves the graph. CALLS are
@@ -127,31 +125,48 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   unchanged, 1 removed; …` (`incremental.reparsed` etc. with `--json`). On the
   egr repository itself (210 files), a full rebuild took about 26 s and an
   incremental index after editing 3 files about 0.4 s.
-  **It indexes in full instead — and prints the reason — when** there is no
-  state to use: the directory was last indexed with `--scip` (which keeps none),
-  by an egr before 0.17 (a full index of that egr kept none), or the state file
-  was lost (`no incremental state yet (…)`); the state file was written by an older egr whose state
-  format differs (`incremental state was written by an older egr (state version
-  1, now 3)`; a newer egr's file says `newer`, and a file that is damaged says it
-  could not be read); egr is NEWER than the one that wrote the state, or a
-  tree-sitter grammar version differs (so a grammar upgrade re-parses everything;
-  an OLDER egr than the one that wrote the state carries on from it, with the
-  warning above and `stateWrittenByNewerEgr` in `--json`, instead of parsing
-  everything again); the
-  graph was indexed again since by a run that kept no state (`--scip`; the state
-  is tied to the manifest by a token); the graph holds fewer files than the state
-  remembers (it was emptied or replaced); or
-  the graph was built by an older egr from roots that share a relative path (see
-  "Several roots in one graph" below). A plain `egr index` without
-  `--incremental` writes the same graph as before and now also writes the state
-  (a sha256 per file and the state file; the parser still runs once). With
-  `--scip` it writes none and removes the directory's: the overlay's edges are
-  not part of what the state remembers. `--incremental` itself is not supported
-  with `--scip` (refused); `--docs` still indexes every document. A plain index
-  never prunes, so the nodes of a file deleted since an earlier plain index stay
-  in the graph and the state cannot know about them: start from an empty graph,
-  or add `--clean` once
-  (`egr index <dir> --incremental --clean` rebuilds and starts the state).
+
+  **How it behaves now.**
+  - Every full `egr index <dir>` leaves the state this needs, with or without
+    `--incremental` (since 0.17). It costs a sha256 per file and the state file;
+    the parser still runs once and the graph it writes is the same as before. The
+    one exception is `--scip`: the overlay's edges are not part of what the state
+    remembers, so such a run writes no state and removes the directory's.
+    `--incremental` itself is refused with `--scip`; `--docs` still indexes every
+    document.
+  - **It indexes in full instead — and prints the reason — when** this directory
+    was never indexed into this graph; there is no state to use (the directory
+    was last indexed with `--scip`, or the state file was lost: `no incremental
+    state yet (…)`); the graph was indexed again since by a run that kept no
+    state (`--scip`; the state is tied to the manifest by a token); the graph
+    holds fewer files than the state remembers (it was emptied or replaced); egr
+    is NEWER than the one that wrote the state, or a tree-sitter grammar version
+    differs (so a grammar upgrade re-parses everything; an OLDER egr than the one
+    that wrote the state carries on from it, with the warning above and
+    `stateWrittenByNewerEgr` in `--json`, instead of parsing everything again).
+  - **One limit.** A full `egr index` adds and updates nodes but never deletes
+    one. A file deleted after the state was written is removed by the next
+    `--incremental` run, also when a full index ran before the deletion (the
+    state still remembers the file). But when a full `egr index` runs **after**
+    the deletion and before the next `--incremental`, it leaves the file's nodes
+    in the graph and writes a state that no longer lists the file, so no later
+    `--incremental` run removes them. Measured: full index, delete a file,
+    `--incremental` → the file's nodes are removed; full index, delete a file,
+    full index, `--incremental` → `removed: 0` and the function is still found.
+    Rebuild once with `egr index <dir> --incremental --clean` (it empties the
+    graph, rebuilds, and starts the state).
+
+  **Upgrading from an earlier egr.** Before 0.17 only a run made with
+  `--incremental` left a state, so a graph built by plain `egr index` runs of an
+  earlier egr has none: the first `--incremental` run indexes in full (`no
+  incremental state yet`) and starts the state from there, but it cannot remove
+  what those plain runs left behind, so add `--clean` once. A state file written
+  by an older egr whose state format differs is named as such
+  (`incremental state was written by an older egr (state version 1, now 3)`; a
+  newer egr's file says `newer`, and a file that is damaged says it could not be
+  read), and the run indexes in full. A graph built by an older egr from roots
+  that share a relative path also indexes in full (see "Several roots in one
+  graph" below).
 - **Several roots in one graph** (`egr index a/src`, then `egr index b/src`, into
   one database — dev-platform indexes seven). A file's id is its path relative to
   its root (`src/index.ts`). If **another root of the same graph already holds
@@ -377,7 +392,7 @@ difference). Runs until you stop it (Ctrl-C, or SIGTERM where the platform has o
 egr watch .                        # leave it running in a terminal, or under a process manager
 egr watch ./src --debounce 1000 --exclude "generated/**"
 # [watch] watching /work/proj (debounce 500 ms); catching up first with: egr index . --incremental
-# [watch] index done (initial): incremental: indexed in full — the first --incremental run; 210 file(s) parsed, state saved for the next run
+# [watch] index done (initial): incremental: indexed in full — no parse-health manifest yet (first index of this graph); 210 file(s) parsed, state saved for the next run
 # [watch] ready
 # [watch] index done (src/model.ts): incremental: 1 file(s) parsed (1 changed, 0 new), 209 reused unchanged, 0 removed; graph updated: 0 node(s) and 0 edge(s) removed, 0 node(s) added, 3 edge(s) written
 ```

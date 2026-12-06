@@ -91,7 +91,7 @@ describe("dev-platform #502: a graph engine that cannot load says why", () => {
     expect(typeof loadRyugraph().Database).toBe("function");
   });
 
-  it("the built CLI: a graph command on a system that cannot load the engine exits 1 with the explanation on one `egr:` line, no stack trace", () => {
+  it("the built CLI: a graph command on a system that cannot load the engine exits 1 with the explanation on one `egr:` message, no stack trace", () => {
     const dir = mkdtempSync(join(scratch, "cli-"));
     mkdirSync(join(dir, "proj"));
     writeFileSync(join(dir, "proj", "a.ts"), "export function alpha() { return 1 }\n");
@@ -102,7 +102,7 @@ describe("dev-platform #502: a graph engine that cannot load says why", () => {
 
     const r = runWith(failingDlopen(GLIBC_TEXT), ["callers", "alpha"], db, dir);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("egr: egr could not load its graph database engine");
+    expect(r.stderr).toContain("egr: could not load the graph database engine");
     expect(r.stderr).toContain(GLIBC_TEXT);
     expect(r.stderr).toContain(`glibc ${REQUIRED_GLIBC} or newer`);
     expect(r.stderr).toContain("ldd --version");

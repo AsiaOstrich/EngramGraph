@@ -282,7 +282,10 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 #    put MSYS_NO_PATHCONV=1 in front of the command (or write "//logs/")
 #    Big repo, re-indexing often? --incremental parses only the files whose content changed
 #    since the last index (a full `egr index` counts too, except with --scip) and ends with the graph
-#    a --clean rebuild would give (a missing state, or a changed egr/grammar version, indexes in full and says why)
+#    a --clean rebuild would give (a missing state, or a changed egr/grammar version, indexes in full and says why).
+#    One limit: a full `egr index` never deletes nodes, so if a file is deleted and a full `egr index`
+#    runs before the next --incremental, the file's nodes stay in the graph; rebuild once with --clean
+#    (see docs/CLI.md, `--incremental`)
 egr index ./src --incremental
 
 # 2. "What breaks if I change this function?"

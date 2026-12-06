@@ -211,7 +211,9 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 #    Windows Git Bash 會把開頭的 "/" 改成 C:/Program Files/Git/——--exclude "/logs/" 請在指令前加
 #    MSYS_NO_PATHCONV=1（或寫成 "//logs/"）
 #    大型 repo、常要重新索引？--incremental 只重新解析自上次索引後內容有變的檔案（全量索引也算，加 --scip 的除外），
-#    結果與 --clean 全量重建相同（第一次、或 egr/grammar 版本變了，會全量索引並說明原因）
+#    結果與 --clean 全量重建相同（沒有狀態、或 egr/grammar 版本變了，會全量索引並說明原因）。
+#    一個限制：全量 `egr index` 從不刪除節點，所以若檔案被刪、且在下一次 --incremental 之前又跑了全量
+#    `egr index`，該檔的節點會留在圖裡；請用 --clean 重建一次（見 docs/CLI.md 的 `--incremental`）
 egr index ./src --incremental
 
 # 2.「改這個函式會牽動什麼？」

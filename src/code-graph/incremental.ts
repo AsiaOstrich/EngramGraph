@@ -44,10 +44,12 @@
  *    `--incremental` (dev-platform #503; without it each `--incremental` run after a
  *    plain index was a full rebuild). The exception is `--scip`: its overlay edges
  *    are not part of the facts, so such a run keeps no state and removes the root's.
- *  - A plain index never prunes: the nodes of a file deleted since an earlier plain
- *    index are still in the graph, and the state (which lists the files that exist
- *    now) does not know them, so no later `--incremental` run removes them either.
- *    Start from an empty graph or add `--clean` for a state that is exact.
+ *  - A plain index never prunes. A file deleted after the state was written is removed
+ *    by the next `--incremental` run (the state still remembers it), also when a plain
+ *    index ran before the deletion. But when a plain index runs AFTER the deletion, it
+ *    leaves the file's nodes in the graph and writes a state that no longer lists the
+ *    file, so no later `--incremental` run removes them. Add `--clean` once for a state
+ *    that is exact.
  *  - Two roots of one graph that hold the same relative path used to be one
  *    Module node. They are not any more: the second root's file gets a
  *    root-qualified id (`root-ids.ts`), recorded in the state as `moduleId`, so
