@@ -110,9 +110,9 @@ function runWith(preload: string | null, args: string[], db: string, cwd: string
 }
 
 describe("dev-platform #502: a graph engine that cannot load says why", () => {
-  it("the glibc version the message names is the one the installed Linux x64 binary needs (a ryugraph upgrade that changes it fails here)", () => {
+  it.each(["x64", "arm64"])("the glibc version the message names is the one the installed Linux %s binary needs (a ryugraph upgrade that changes it fails here)", (arch) => {
     const pkg = dirname(createRequire(import.meta.url).resolve("ryugraph"));
-    const binary = join(pkg, "prebuilt", "ryujs-linux-x64.node");
+    const binary = join(pkg, "prebuilt", `ryujs-linux-${arch}.node`);
     expect(existsSync(binary)).toBe(true);
     const text = readFileSync(binary).toString("latin1");
     const versions = [...text.matchAll(/GLIBC_(\d+)\.(\d+)(?:\.(\d+))?(?![\w.])/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)] as const);
@@ -166,7 +166,7 @@ describe("dev-platform #502: a graph engine that cannot load says why", () => {
   });
 });
 
-describe("dev-platform #501: on Linux ARM64 the engine's binary is the x86-64 one, and the error says so", () => {
+describe("dev-platform #501: where the engine's Linux arm64 binary is the old x86-64 one, the error says so", () => {
   it("elfArchitecture reads the machine from the ELF header (x86-64, aarch64, big-endian, another machine) and claims nothing about files that are not ELF", () => {
     const f = (name: string, data: Buffer) => {
       const p = join(scratch, name);
@@ -182,13 +182,13 @@ describe("dev-platform #501: on Linux ARM64 the engine's binary is the x86-64 on
     expect(elfArchitecture(join(scratch, "missing.node"))).toBeNull();
   });
 
-  it("the installed ryugraph's linux-arm64 prebuilt is still an x86-64 file, byte-identical to the linux-x64 one (when this fails, upstream fixed it: remove the 'not supported' row and message)", () => {
+  it("the installed ryugraph's linux-arm64 prebuilt is a real aarch64 file, not the x86-64 one under another name (when this fails, the old defect is back: this message and the README row apply again)", () => {
     const prebuilt = join(dirname(createRequire(import.meta.url).resolve("ryugraph")), "prebuilt");
     const arm = join(prebuilt, "ryujs-linux-arm64.node");
     const x64 = join(prebuilt, "ryujs-linux-x64.node");
     expect(elfArchitecture(x64)).toBe("x64");
-    expect(elfArchitecture(arm)).toBe("x64");
-    expect(readFileSync(arm).equals(readFileSync(x64))).toBe(true);
+    expect(elfArchitecture(arm)).toBe("arm64");
+    expect(readFileSync(arm).equals(readFileSync(x64))).toBe(false);
   });
 
   const NO_SUCH_FILE = "/app/node_modules/ryugraph/ryujs.node: cannot open shared object file: No such file or directory";
@@ -198,6 +198,7 @@ describe("dev-platform #501: on Linux ARM64 the engine's binary is the x86-64 on
     expect(m).toContain(NO_SUCH_FILE);
     expect(m).toContain("built for x86-64, but this machine runs arm64");
     expect(m).toContain("predictable-labs/ryugraph#48");
+    expect(m).toContain("25.9.1-asiaostrich.3 or newer");
     expect(m).toContain("--platform linux/amd64");
     expect(m).toContain("node:22-trixie");
     expect(m).toContain("default node:22 image");

@@ -2,22 +2,27 @@
  * Loading the graph engine's native module (`ryugraph`), and saying what a failure to load it means
  * (dev-platform #502).
  *
- * The engine is a prebuilt C++ addon. On Linux x64 its binary needs glibc 2.38 or newer (measured:
- * the highest `GLIBC_` symbol version in `ryugraph`'s `prebuilt/ryujs-linux-x64.node` is `GLIBC_2.38`;
- * `test/native-load-error.test.ts` re-measures it against the installed binary, so a `ryugraph`
+ * The engine is a prebuilt C++ addon. On Linux (x64 and arm64) its binary needs glibc 2.38 or newer (measured:
+ * the highest `GLIBC_` symbol version in `ryugraph`'s `prebuilt/ryujs-linux-x64.node` and
+ * `prebuilt/ryujs-linux-arm64.node` is `GLIBC_2.38` in both; the arm64 one re-measured 2026-12-07 on
+ * 25.9.1-asiaostrich.3, in a linux/arm64 container where Debian 12 refused to load it and Debian 13 loaded it;
+ * `test/native-load-error.test.ts` re-measures both against the installed binaries, so a `ryugraph`
  * upgrade that changes it fails there). Debian 12 (bookworm, glibc 2.36) and Ubuntu 22.04 (2.35) are
  * older. There Node's `dlopen` fails with
  * "/lib/.../libc.so.6: version `GLIBC_2.38' not found (required by .../ryujs.node)", and before this
  * module that text came out of a static `import` of `ryugraph`: a stack trace at start-up, for every
  * command, saying nothing about what to do.
  *
- * dev-platform #501: on Linux ARM64 the load fails for a different reason. `ryugraph` 25.9.1 ships
+ * dev-platform #501: on Linux ARM64 the load used to fail for a different reason, and the check below stays
+ * for installs that still carry the old file. `ryugraph` 25.9.1 and its first fork build
+ * (25.9.1-asiaostrich.2) ship
  * `prebuilt/ryujs-linux-arm64.node` byte-identical to the x86-64 file (measured: both SHA-256
  * `d03950c6…`, `file` says "ELF 64-bit LSB shared object, x86-64"; predictable-labs/ryugraph#48), so
  * `ryujs.node` copied for an arm64 machine is an x86-64 binary. glibc then reports it as
  * "cannot open shared object file: No such file or directory" although the file is there, which sends
  * the reader looking for a missing file. The loader below reads the binary's ELF header and, when its
- * machine is not the one Node runs on, says so.
+ * machine is not the one Node runs on, says so. 25.9.1-asiaostrich.3 ships a real aarch64 binary
+ * (ELF e_machine 0xb7), which is what engramgraph depends on now.
  *
  * The module is loaded the first time a graph is opened, not when egr starts, so `egr --help` and
  * `egr --version` still answer on such a system and the failure arrives as an ordinary error
@@ -28,7 +33,7 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-/** The glibc version the Linux x64 `ryugraph` binary needs at least. Pinned by `test/native-load-error.test.ts`. */
+/** The glibc version the Linux `ryugraph` binaries (x64 and arm64) need at least. Pinned by `test/native-load-error.test.ts`. */
 export const REQUIRED_GLIBC = "2.38";
 
 type Ryugraph = typeof import("ryugraph");
@@ -86,10 +91,11 @@ export function describeNativeLoadError(err: unknown, context: NativeLoadContext
     if (platform === "linux" && arch === "arm64" && binaryArch === "x64") {
       return (
         `${head}\n` +
-        `${where}. This is an upstream packaging error: ryugraph 25.9.x ships its x86-64 binary under the Linux arm64 file name ` +
-        `(predictable-labs/ryugraph#48), so egr does not run on Linux ARM64 yet. The loader's "No such file or directory" ` +
+        `${where}. This is an upstream packaging error: ryugraph 25.9.1 and 25.9.1-asiaostrich.2 ship their x86-64 binary under the Linux arm64 file name ` +
+        `(predictable-labs/ryugraph#48). The loader's "No such file or directory" ` +
         `is how glibc reports a binary of the wrong architecture; the file is there. ` +
-        `Workaround: run egr as x86-64, for example in Docker with "--platform linux/amd64" on an image with glibc ${REQUIRED_GLIBC} or newer ` +
+        `Fix: install an engramgraph release whose ryugraph is 25.9.1-asiaostrich.3 or newer, which ships a real arm64 binary. ` +
+        `Until then, workaround: run egr as x86-64, for example in Docker with "--platform linux/amd64" on an image with glibc ${REQUIRED_GLIBC} or newer ` +
         `(node:22-trixie works; the default node:22 image is Debian 12 and is too old), at the cost of emulation on ARM64 hardware. ` +
         `On macOS, Windows x64 and Linux x64 egr runs natively.`
       );
@@ -100,7 +106,7 @@ export function describeNativeLoadError(err: unknown, context: NativeLoadContext
   if (!glibc) return head;
   return (
     `${head}\n` +
-    `This usually means the system's glibc is too old: the engine's Linux x64 binary needs glibc ${REQUIRED_GLIBC} or newer ` +
+    `This usually means the system's glibc is too old: the engine's Linux binary (x64 and arm64) needs glibc ${REQUIRED_GLIBC} or newer ` +
     `(the loader names GLIBC_${glibc[1]}). Check with "ldd --version". ` +
     `Debian 12 "bookworm" (glibc 2.36) and Ubuntu 22.04 (2.35) are too old; Debian 13 and Ubuntu 24.04 are new enough. ` +
     `Run egr on a newer distribution, or in a container based on one.`

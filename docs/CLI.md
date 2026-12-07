@@ -1012,6 +1012,7 @@ The network line is worked out from what is on disk, not from a fixed list.
 `god-nodes`, `communities` and `related` need ryugraph's ALGO extension; it
 normally comes from the `@asiaostrich/engramgraph-algo-<platform>` package that
 `npm install` brings with `engramgraph`, and is loaded by path with no download.
+Without that package and without a copy in ryugraph's `~/.ryu` cache, the commands try to download it; egr first asks `extension.ryugraph.io` and gives up after 5 seconds if it does not answer, instead of waiting about 75 seconds for the download itself to fail.
 `doctor --json` has `algo.source` (`bundled-package` | `user-cache` | `download`
 | `undetermined`), `networkStatus` (`none` | `needed` | `undetermined`) and
 `networkCommands` (empty unless a download is needed). On a platform where it
