@@ -18,7 +18,7 @@ status: complete
 > 以及参照 [SAGE](https://arxiv.org/abs/2605.12061) 自演化图谱记忆设计的
 > 置信度反馈层（在人工构建的测试图上，有反馈时排序更准；目前没有自动反馈来源）。
 
-**许可：** MIT · **运行环境：** Node.js ≥ 22 · **图数据库：** [Kuzu](https://kuzudb.github.io/)（嵌入式、Cypher）· **无需 LLM**（确定性）· **可完全离线使用**——`god-nodes`／`communities`／`related` 所需的图算法扩展，在 Windows x64、Linux x64、Linux ARM64 与 macOS 上会随包一起安装
+**许可：** MIT · **运行环境：** Node.js ≥ 22 · **图数据库：** [Kuzu](https://kuzudb.github.io/)（嵌入式、Cypher）· **无需 LLM**（确定性）· **可完全离线使用**——`god-nodes`／`communities`／`related` 所需的图算法扩展，在 Windows x64、Linux x64 与 macOS 上会随包一起安装
 
 EngramGraph 是通用引擎。默认行为（“单一 repo + 通用 markdown”）对任何项目
 开箱即用；项目专属行为则通过可插拔的 adapter 提供。SAGE 置信度反馈目前要手动输入：
@@ -86,7 +86,7 @@ EngramGraph 有**两个**互相独立的原生依赖，而它们的失败方式�
 | macOS x64（Intel）| ✅ 已预构建 | ⚠️ Dart 需编译 | 同上 |
 | Windows x64 | ✅ 已预构建 | ⚠️ Dart 需编译 | 同上——但请看 [Windows](#windows启用-dart-语法)，那里有两个让这件事比听起来难的陷阱 |
 | Windows ARM64 | ❌ **无预构建** | ⚠️ Dart 需编译 | 连图数据库都需要工具链；未经测试 |
-| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已预构建（计划于 0.17）| ⚠️ Dart 需编译 | 有 C/C++ 工具链就是全部；没有的话是**除 Dart 以外**的所有语言。已在 Debian 13 的 `linux/arm64` 容器实测：安装、`index`、`callers`、`doctor` 都能用。 `god-nodes`、`communities`、`related` 加载 `ryugraph` 包内附带的 ALGO 扩展（`extensions/linux-arm64/`；需要 `@asiaostrich/ryugraph` 25.9.1-asiaostrich.4 及以上）|
+| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已预构建（计划于 0.17）| ⚠️ Dart 需编译 | 有 C/C++ 工具链就是全部；没有的话是**除 Dart 以外**的所有语言。已在 Debian 13 的 `linux/arm64` 容器以 ryugraph `.3` 实测：安装、`index`、`callers`、`doctor` 都能用。`god-nodes`、`communities`、`related` 用的 ALGO 扩展预定随 `@asiaostrich/ryugraph` 25.9.1-asiaostrich.4 内附（`extensions/linux-arm64/`；尚未发布、尚未在 arm64 实测）；在那之前这三个命令会改为下载|
 | Linux x64 或 ARM64，glibc < 2.38（Ubuntu 22.04 LTS 为 2.35、Debian 12“bookworm”为 2.36）| ❌ **上游有问题** | ✅ 16 个全部已预构建 | `ryugraph` 的二进制文件需要 glibc **2.38 或更新**（实测：其 Linux x64 与 arm64 二进制文件中最高的 `GLIBC_` 符号版本都是 `GLIBC_2.38`；Debian 12 的 `linux/arm64` 容器加载不了 arm64 那个），比这些仍常见的 LTS 发行版更新。用 `ldd --version` 检查你的版本 |
 
 **Linux x64 是唯一完全不需要编译器就能安装的平台。** 其他每个平台上，`npm install` 至少会编译 Dart 语法（[`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只发布 `linux-x64` 的预构建二进制文件）。该语法是**可选依赖（optional dependency）**：编译失败时 npm 会继续、安装会成功，而 `egr` 会在你索引时告诉你 Dart 不可用。安装期也会有一条前置提示先讲清楚这件事，不必等编译器的错误刷过去才知道。
@@ -179,7 +179,7 @@ Linux 上的原生二进制文件加载失败，会通过 Node 的 `dlopen` 呈�
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** 不认识 Visual Studio 2026。请改把 C++ 工作负载装进 **Build Tools 2022**，或把 node-gyp 升到 12.x |
 | Windows/macOS 上一整屏 `node-gyp` 输出、最后是 `npm error code 1` | Dart 语法编译失败。没有 C/C++ 工具链时这是预期结果，而且可以承受——其他语言全部照常运行 |
 | 索引时出现 `Dart support is not enabled in this installation` | 同一件事的另一端。`egr` 是正常的，只是这台机器没有构建 Dart 语法 |
-| `... the installed ryugraph has no ALGO extension at extensions/<platform>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`、`communities`、`related` 需要 ryugraph 的 ALGO 扩展。它放在 `ryugraph` 包里，每个平台一个文件，在 `extensions/<platform>-<arch>/`，所以一般安装不需联网。出现这条消息代表装到的 `ryugraph` 比 `25.9.1-asiaostrich.4` 旧、没有那个文件——最常见的原因是公司内部 npm 镜像提供的是旧版本。请让镜像提供 `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` 或更新的版本，再重新安装 `engramgraph`。只有你的平台没有预构建扩展时，egr 才会从 `extension.ryugraph.io` 下载，失败时会打印离线构建步骤。若写的是 `Could not reach extension.ryugraph.io`，代表该主机 5 秒内没有响应，egr 因此没有尝试下载（那会多等约 75 秒）；同一条消息里有离线构建步骤，而 `~/.ryu` 里已有的扩展会直接使用、不会先问该主机 |
+| `... the installed ryugraph has no ALGO extension at extensions/<platform>-<arch>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`、`communities`、`related` 需要 ryugraph 的 ALGO 扩展。它放在 `ryugraph` 包里，每个平台一个文件，在 `extensions/<platform>-<arch>/`，所以一般安装不需联网。出现这条消息代表装到的 `ryugraph` 比 `25.9.1-asiaostrich.4` 旧、没有那个文件——最常见的原因是公司内部 npm 镜像提供的是旧版本。请让镜像提供 `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` 或更新的版本，再重新安装 `engramgraph`。只有你的平台没有预构建扩展时，egr 才会从 `extension.ryugraph.io` 下载，失败时会打印离线构建步骤。若写的是 `Could not reach extension.ryugraph.io`，代表该主机 5 秒内没有响应，egr 因此没有尝试下载（那会多等约 75 秒）；同一条消息里有离线构建步骤，而 `~/.ryu` 里已有的扩展会直接使用、不会先问该主机 |
 
 如果你遇到的问题不在上表范围内，请先查看
 [predictable-labs/ryugraph 的 issues](https://github.com/predictable-labs/ryugraph/issues)，
@@ -196,7 +196,7 @@ cmake-js 8 修好了，但 ryugraph 的版本范围够不到它，而本软件�
 engramgraph 现在改为依赖 [`@asiaostrich/ryugraph`](https://github.com/AsiaOstrich/ryugraph/tree/asiaostrich/v25.9.1)：
 `ryugraph@25.9.1` 的安全重新打包版——上游自己的 tarball 与引擎二进制文件，一个字节都没改（Linux arm64 那个除外，见下），
 只把 `cmake-js` 升到 `^8.0.0`。它以 npm 别名声明
-（`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.3"`），所以仍安装在
+（`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.4"`），所以仍安装在
 `node_modules/ryugraph`。有一个引擎文件与上游不同：自 `.3` 起，Linux arm64 的二进制文件是原生构建的 aarch64 版本，
 而不是上游那个用该文件名发布的 x86-64 文件（[predictable-labs/ryugraph#48](https://github.com/predictable-labs/ryugraph/issues/48)）。用户安装后不再带有 tar／cmake-js 的公告；发版闸门
 （`npm run audit:ship`）会把打包好的 tarball 装进空目录来检查这一点，

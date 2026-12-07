@@ -12,7 +12,7 @@
 > hand-built test graph, ranking improves when feedback is supplied; no automatic
 > feedback source ships yet).
 
-**License:** MIT · **Runtime:** Node.js ≥ 22 · **Graph DB:** [Kuzu](https://kuzudb.github.io/) (embedded, Cypher) · **No LLM required** (deterministic) · **Works offline** — the graph-algorithm extension behind `god-nodes` / `communities` / `related` is installed with the package on Windows x64, Linux x64, Linux ARM64 and macOS ([details](#troubleshooting-misleading-native-binary-errors))
+**License:** MIT · **Runtime:** Node.js ≥ 22 · **Graph DB:** [Kuzu](https://kuzudb.github.io/) (embedded, Cypher) · **No LLM required** (deterministic) · **Works offline** — the graph-algorithm extension behind `god-nodes` / `communities` / `related` is installed with the package on Windows x64, Linux x64 and macOS ([details](#troubleshooting-misleading-native-binary-errors))
 
 EngramGraph is a general-purpose engine. The defaults ("single repo + generic
 markdown") work out of the box for any project; project-specific behaviour is
@@ -100,7 +100,7 @@ Prebuilt coverage as of `engramgraph@0.9.1`:
 | macOS x64 (Intel) | ✅ prebuilt | ⚠️ Dart compiles | Same as above |
 | Windows x64 | ✅ prebuilt | ⚠️ Dart compiles | Same as above — see [Windows](#windows-enabling-the-dart-grammar) for the two traps that make this harder than it sounds |
 | Windows ARM64 | ❌ **no prebuilt** | ⚠️ Dart compiles | Needs a toolchain even for the graph database; untested |
-| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (planned for 0.17) | ⚠️ Dart compiles | Everything if you have a C/C++ toolchain; otherwise all languages **except Dart**. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers` and `doctor` work. `god-nodes`, `communities` and `related` load the ALGO extension that ships inside the `ryugraph` package (`extensions/linux-arm64/`; needs `@asiaostrich/ryugraph` 25.9.1-asiaostrich.4 or newer) |
+| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (planned for 0.17) | ⚠️ Dart compiles | Everything if you have a C/C++ toolchain; otherwise all languages **except Dart**. Measured in a `linux/arm64` container on Debian 13 with ryugraph `.3`: install, `index`, `callers` and `doctor` work. The ALGO extension for `god-nodes`, `communities` and `related` is planned to ship inside `@asiaostrich/ryugraph` 25.9.1-asiaostrich.4 (`extensions/linux-arm64/`; not yet released or measured on arm64); until then these three commands download it |
 | Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
 **Linux x64 is the only platform that installs with no compiler at all.** Everywhere
@@ -249,7 +249,7 @@ text doesn't always describe the real cause:
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** doesn't recognise Visual Studio 2026. Install the C++ workload into **Build Tools 2022**, or upgrade node-gyp to 12.x |
 | A wall of `node-gyp` output ending in `npm error code 1`, on Windows/macOS | The Dart grammar failed to compile. Expected without a C/C++ toolchain, and survivable — every other language still works |
 | `Dart support is not enabled in this installation` (at index time) | The above, seen from the other end. `egr` is working; the Dart grammar isn't built here |
-| `... the installed ryugraph has no ALGO extension at extensions/<platform>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`, `communities` and `related` need ryugraph's ALGO extension. It ships inside the `ryugraph` package, one file per platform in `extensions/<platform>-<arch>/`, so a normal install needs no network. This message means the `ryugraph` that is installed is older than `25.9.1-asiaostrich.4` and does not have the file — most often an internal npm mirror that serves an older version. Make the mirror serve `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` or newer, then reinstall `engramgraph`. Only when no extension exists for your platform does egr download it from `extension.ryugraph.io`; the error then prints the offline build steps. If it says `Could not reach extension.ryugraph.io`, the host did not answer within 5 seconds and egr did not try the download, which would have waited about 75 seconds; the offline build steps are in the same message, and an extension already in `~/.ryu` is used without asking the host |
+| `... the installed ryugraph has no ALGO extension at extensions/<platform>-<arch>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`, `communities` and `related` need ryugraph's ALGO extension. It ships inside the `ryugraph` package, one file per platform in `extensions/<platform>-<arch>/`, so a normal install needs no network. This message means the `ryugraph` that is installed is older than `25.9.1-asiaostrich.4` and does not have the file — most often an internal npm mirror that serves an older version. Make the mirror serve `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` or newer, then reinstall `engramgraph`. Only when no extension exists for your platform does egr download it from `extension.ryugraph.io`; the error then prints the offline build steps. If it says `Could not reach extension.ryugraph.io`, the host did not answer within 5 seconds and egr did not try the download, which would have waited about 75 seconds; the offline build steps are in the same message, and an extension already in `~/.ryu` is used without asking the host |
 
 If you hit something not covered here, please check
 [predictable-labs/ryugraph's issues](https://github.com/predictable-labs/ryugraph/issues)
@@ -268,7 +268,7 @@ and an `overrides` entry in this package does not reach your install
 engramgraph now depends on [`@asiaostrich/ryugraph`](https://github.com/AsiaOstrich/ryugraph/tree/asiaostrich/v25.9.1),
 a security repack of `ryugraph@25.9.1`: upstream's own tarball and engine binaries, byte for
 byte (except the Linux arm64 one, below), with `cmake-js` raised to `^8.0.0`. It is declared as an npm alias
-(`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.3"`), so it still installs at
+(`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.4"`), so it still installs at
 `node_modules/ryugraph`. One engine file differs from upstream: since `.3` the Linux arm64 binary is
 a native aarch64 build instead of upstream's x86-64 file under that name
 ([predictable-labs/ryugraph#48](https://github.com/predictable-labs/ryugraph/issues/48)). A consumer install no longer carries the tar/cmake-js advisories; the
