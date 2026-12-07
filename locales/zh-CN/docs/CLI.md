@@ -640,8 +640,8 @@ egr doctor --json
 这个平台有哪些原生依赖必须从源码编译、**这台机器上**是否有命令需要联网，以及 MCP 的注册命令。
 
 联网那一行是看磁盘上实际有什么算出来的，不是一份固定清单。`god-nodes`、`communities`、`related`
-需要 ryugraph 的 ALGO 扩展；它通常来自 `npm install` 随 `engramgraph` 一起装进来的
-`@asiaostrich/engramgraph-algo-<platform>` 包，按路径加载，不下载。`doctor --json` 带有
+需要 ryugraph 的 ALGO 扩展；它通常放在 `npm install` 随 `engramgraph` 一起装进来的 `ryugraph` 包里
+（`extensions/<platform>-<arch>/libalgo.ryu_extension`），按路径加载，不下载。`doctor --json` 带有
 `algo.source`（`bundled-package`｜`user-cache`｜`download`｜`undetermined`）、
 `networkStatus`（`none`｜`needed`｜`undetermined`）与 `networkCommands`（除非需要下载，否则为空）。
 判不出来的平台它会明说，不会猜。

@@ -5,10 +5,15 @@
  *
  *   node scripts/algo-package.mjs <platform-key> <path/to/libalgo.ryu_extension> <out-dir> [source-run-url]
  *
- * The platform list and the extension version are read from
- * src/structural-memory/algo-extension.ts — the file engramgraph itself uses —
- * so there is one list, not a second copy here. test/algo-package-script.test.ts
- * asserts this parser returns exactly what that module exports.
+ * NOTE (dev-platform #501, decision 932): engramgraph no longer depends on these packages --
+ * the extension ships inside @asiaostrich/ryugraph >= 25.9.1-asiaostrich.4. This script and
+ * .github/workflows/algo-packages.yml stay only until the four published packages are
+ * deprecated and the workflow is retired; nothing needs them rebuilt.
+ *
+ * The package names live here now (they used to be read from algo-extension.ts, which no
+ * longer has a per-platform package table); the extension version is still read from that
+ * file, the one engramgraph itself uses. test/algo-package-script.test.ts asserts the
+ * version parser returns what that module exports and that the keys here are its platforms.
  */
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,14 +21,19 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+export const ALGO_PLATFORM_PACKAGES = {
+  "win32-x64": "@asiaostrich/engramgraph-algo-win32-x64",
+  "linux-x64": "@asiaostrich/engramgraph-algo-linux-x64",
+  "linux-arm64": "@asiaostrich/engramgraph-algo-linux-arm64",
+  "darwin-arm64": "@asiaostrich/engramgraph-algo-darwin-arm64",
+  "darwin-x64": "@asiaostrich/engramgraph-algo-darwin-x64",
+};
+
 export function readAlgoConstants(root = ROOT) {
   const src = readFileSync(join(root, "src/structural-memory/algo-extension.ts"), "utf8");
   const version = /export const ALGO_EXTENSION_VERSION = "([^"]+)";/.exec(src)?.[1];
-  const block = /export const ALGO_PLATFORM_PACKAGES[^=]*=\s*\{([\s\S]*?)\};/.exec(src)?.[1];
-  if (!version || !block) throw new Error("could not read ALGO_EXTENSION_VERSION / ALGO_PLATFORM_PACKAGES from algo-extension.ts");
-  const packages = Object.fromEntries([...block.matchAll(/"([a-z0-9]+-[a-z0-9]+)":\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
-  if (Object.keys(packages).length === 0) throw new Error("ALGO_PLATFORM_PACKAGES parsed as empty");
-  return { version, packages };
+  if (!version) throw new Error("could not read ALGO_EXTENSION_VERSION from algo-extension.ts");
+  return { version, packages: { ...ALGO_PLATFORM_PACKAGES } };
 }
 
 export function packageJsonFor(platformKey, constants, sourceRun) {

@@ -31,10 +31,11 @@ import type { GraphConnection } from "../graph-db/connection.js";
 import {
   ALGO_BACKED_COMMAND_LIST,
   ALGO_EXTENSION_VERSION,
-  ALGO_PACKAGES_NOT_YET_PUBLISHED,
+  ALGO_MIN_RYUGRAPH_VERSION,
   algoDownloadBlocker,
   algoLoadStatement,
   currentBundledAlgo,
+  missingBundledText,
 } from "./algo-extension.js";
 import { NODE_TABLES, REL_TABLES } from "../graph-db/schema.js";
 
@@ -138,16 +139,16 @@ const ALGO_OFFLINE_HELP = [
 /**
  * Load the ryugraph ALGO extension for this connection.
  *
- * First choice (XSPEC-416): the prebuilt extension from this platform's
- * `@asiaostrich/engramgraph-algo-*` package, loaded by path. No INSTALL, no
- * network — the case a corporate intranet needs. If that package is present
- * but its file will not load, the error says so: falling back to a download
- * would hide a broken package behind the very failure it exists to prevent.
+ * First choice (XSPEC-416, dev-platform #501): the prebuilt extension that ships inside the
+ * ryugraph package (`extensions/<platform>-<arch>/libalgo.ryu_extension`), loaded by path.
+ * No INSTALL, no network — the case a corporate intranet needs. If that file is present
+ * but will not load, the error says so: falling back to a download
+ * would hide a broken file behind the very failure it exists to prevent.
  *
  * Otherwise `INSTALL ALGO` (once per process) + `LOAD EXTENSION ALGO` (every
- * call), which downloads on first use. When that fails, the message names the
- * package this platform should have had, first — an npm mirror that did not
- * sync optional dependencies looks exactly like "no network" otherwise.
+ * call), which downloads on first use. When that fails, the message says first that the
+ * installed ryugraph lacks the file — an npm mirror serving an older ryugraph looks
+ * exactly like "no network" otherwise.
  */
 async function ensureAlgoExtension(conn: GraphConnection): Promise<void> {
   const bundled = currentBundledAlgo();
@@ -157,9 +158,9 @@ async function ensureAlgoExtension(conn: GraphConnection): Promise<void> {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw new Error(
-        `${ALGO_BACKED_COMMANDS} need ryugraph's ALGO extension. ${bundled.pkg} is installed but its extension did not load:\n` +
+        `${ALGO_BACKED_COMMANDS} need ryugraph's ALGO extension. ryugraph carries one for this platform but it did not load:\n` +
           `  ${message}\n  file: ${bundled.path}\n\n` +
-          `Reinstall engramgraph so npm refetches ${bundled.pkg}; it must match ryugraph extension version ${ALGO_EXTENSION_VERSION}.`,
+          `Reinstall engramgraph so npm refetches ryugraph; the extension must match ryugraph extension version ${ALGO_EXTENSION_VERSION}.`,
         { cause: err },
       );
     }
@@ -176,15 +177,10 @@ async function ensureAlgoExtension(conn: GraphConnection): Promise<void> {
       await conn.execute(`INSTALL ALGO;`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const missing = bundled.pkg && ALGO_PACKAGES_NOT_YET_PUBLISHED.includes(bundled.pkg)
-        ? `${bundled.pkg} has not been published to npm yet, so there is no prebuilt ALGO extension for ${process.platform}-${process.arch}; ` +
-          `${ALGO_BACKED_COMMANDS} fell back to downloading ryugraph's ALGO extension, and that failed.\n` +
-          `  ${message}\n\n`
-        : bundled.pkg
-        ? `${bundled.pkg} is not installed, so ${ALGO_BACKED_COMMANDS} fell back to downloading ryugraph's ALGO extension, and that failed.\n` +
+      const missing = bundled.pkg
+        ? `${ALGO_BACKED_COMMANDS} need ryugraph's ALGO extension, and ${missingBundledText(bundled, process.platform, process.arch)}, so they fell back to downloading it, and that failed.\n` +
           `  ${message}\n\n` +
-          `engramgraph lists ${bundled.pkg} as an optional dependency, so a normal install includes it. If it is missing, ` +
-          `your npm mirror or proxy may not have synced it — check that the mirror serves ${bundled.pkg}@${ALGO_EXTENSION_VERSION}, then reinstall engramgraph.\n\n`
+          `Reinstall engramgraph so npm installs ryugraph ${ALGO_MIN_RYUGRAPH_VERSION} or newer; an npm mirror or proxy that does not serve that version is the usual cause.\n\n`
         : `No prebuilt ALGO extension exists for ${process.platform}-${process.arch}, so ${ALGO_BACKED_COMMANDS} need to download it, and that failed:\n` +
           `  ${message}\n\n`;
       throw new Error(`${missing}${ALGO_OFFLINE_HELP}`, { cause: err });

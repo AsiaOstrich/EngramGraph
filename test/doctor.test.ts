@@ -78,17 +78,17 @@ describe("cmdDoctor", () => {
   it("names the commands that need network only when the extension would be downloaded", () => {
     const download = cmdDoctor("/x/graph.db", {
       platform: "win32", arch: "x64", home: "/home/none",
-      bundled: { pkg: "@asiaostrich/engramgraph-algo-win32-x64", path: null }, exists: () => false,
+      bundled: { pkg: "ryugraph", path: null }, exists: () => false,
     });
     expect(download.networkCommands).toEqual(["god-nodes", "communities", "related"]);
     expect(download.networkStatus).toBe("needed");
     expect(download.algo.source).toBe("download");
   });
 
-  it("names no command when the platform package is installed", () => {
+  it("names no command when the installed ryugraph carries the extension", () => {
     const bundled = cmdDoctor("/x/graph.db", {
       platform: "win32", arch: "x64",
-      bundled: { pkg: "@asiaostrich/engramgraph-algo-win32-x64", path: "C:/n/libalgo.ryu_extension" },
+      bundled: { pkg: "ryugraph", path: "C:/n/libalgo.ryu_extension" },
     });
     expect(bundled.networkCommands).toEqual([]);
     expect(bundled.networkStatus).toBe("none");
@@ -98,7 +98,7 @@ describe("cmdDoctor", () => {
   it("names no command when ryugraph's own cache already holds the extension", () => {
     const cached = cmdDoctor("/x/graph.db", {
       platform: "linux", arch: "x64", home: "/home/u",
-      bundled: { pkg: "@asiaostrich/engramgraph-algo-linux-x64", path: null },
+      bundled: { pkg: "ryugraph", path: null },
       exists: (p) => p === "/home/u/.ryu/extension/25.9.0/linux_amd64/algo/libalgo.ryu_extension",
     });
     expect(cached.networkCommands).toEqual([]);

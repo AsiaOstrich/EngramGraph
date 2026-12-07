@@ -1,25 +1,25 @@
 /**
- * XSPEC-416 R1 — the package assembler reads the one platform list engramgraph uses.
- * If its parser drifts from algo-extension.ts, the packages it builds would not be the
- * ones engramgraph looks for, and nothing else would notice.
+ * XSPEC-416 R1 — the package assembler (kept until the per-platform packages are retired,
+ * dev-platform #501) reads the one extension version engramgraph uses, and builds a package
+ * for exactly the platforms engramgraph knows an extension for.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { ALGO_EXTENSION_VERSION, ALGO_PLATFORM_PACKAGES } from "../src/structural-memory/algo-extension.js";
+import { ALGO_EXTENSION_VERSION, ALGO_PLATFORMS } from "../src/structural-memory/algo-extension.js";
 
 const ROOT = join(__dirname, "..");
 
 describe("scripts/algo-package.mjs", () => {
-  it("parses exactly the constants algo-extension.ts exports", async () => {
+  it("reads the version algo-extension.ts exports and covers exactly its platforms", async () => {
     const mod = (await import(join(ROOT, "scripts/algo-package.mjs"))) as {
       readAlgoConstants: () => { version: string; packages: Record<string, string> };
     };
     const c = mod.readAlgoConstants();
     expect(c.version).toBe(ALGO_EXTENSION_VERSION);
-    expect(c.packages).toEqual({ ...ALGO_PLATFORM_PACKAGES });
+    expect(Object.keys(c.packages).sort()).toEqual([...ALGO_PLATFORMS].sort());
   });
 
   it("assembles a package npm will install only on its own platform", () => {
@@ -104,8 +104,8 @@ describe(".github/workflows/algo-packages.yml builds every platform engramgraph 
     engine: m[4] as string,
   }));
 
-  it("the matrix has exactly the keys of ALGO_PLATFORM_PACKAGES, each with its own engine file", () => {
-    expect(rows.map((r) => r.key).sort()).toEqual(Object.keys(ALGO_PLATFORM_PACKAGES).sort());
+  it("the matrix has exactly the keys of ALGO_PLATFORMS, each with its own engine file", () => {
+    expect(rows.map((r) => r.key).sort()).toEqual([...ALGO_PLATFORMS].sort());
     for (const r of rows) expect(r.engine, r.key).toBe(`ryujs-${r.key}.node`);
   });
 
