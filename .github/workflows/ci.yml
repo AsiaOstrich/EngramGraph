@@ -74,3 +74,7 @@ jobs:
       # 而那與一次乾淨的通過在輸出上一模一樣。
       - run: npm run check:error-exit:self-test
       - run: npm run check:error-exit
+      # 引擎接縫（XSPEC-549 R5）：只有 src/graph-db/ 與 algo-extension.ts 可以直接引用引擎套件。
+      # 同樣先跑 self-test：壞掉的判別式對每個檔都回綠。
+      - run: npm run check:engine-seam:self-test
+      - run: npm run check:engine-seam

@@ -1,8 +1,8 @@
-import type { Database, Connection, RyuValue, QueryResult } from "ryugraph";
+import type { Database, Connection, QueryResult } from "ryugraph";
 
 import { loadRyugraph } from "./native.js";
 
-import type { GraphRow } from "./types.js";
+import type { EngineValue, GraphRow } from "./types.js";
 
 /** Normalise the `QueryResult | QueryResult[]` shape to a plain array (a single multi-statement `query`/`execute` call can return either). */
 function asResultArray(result: QueryResult | QueryResult[]): QueryResult[] {
@@ -88,7 +88,7 @@ export class GraphConnection {
    */
   query(
     cypher: string,
-    params?: Record<string, RyuValue>,
+    params?: Record<string, EngineValue>,
   ): Promise<GraphRow[]> {
     const run = this.tail.then(() => this.runStatement(cypher, params));
     // A failure belongs to its own caller; it must not stop the statements queued behind it.
@@ -98,7 +98,7 @@ export class GraphConnection {
 
   private async runStatement(
     cypher: string,
-    params?: Record<string, RyuValue>,
+    params?: Record<string, EngineValue>,
   ): Promise<GraphRow[]> {
     if (this.closed) {
       throw new Error("GraphConnection is closed");
@@ -136,7 +136,7 @@ export class GraphConnection {
   /** Run a statement when the result set is irrelevant (DDL, writes). */
   async execute(
     cypher: string,
-    params?: Record<string, RyuValue>,
+    params?: Record<string, EngineValue>,
   ): Promise<void> {
     await this.query(cypher, params);
   }

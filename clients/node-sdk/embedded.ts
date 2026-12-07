@@ -5,8 +5,7 @@ import {
   type IsolationModel,
   type IsolationContext,
 } from "../../src/adapters/isolation.js";
-import type { GraphRow } from "../../src/graph-db/types.js";
-import type { RyuValue } from "ryugraph";
+import type { EngineValue, GraphRow } from "../../src/graph-db/types.js";
 
 import {
   indexProject,
@@ -77,7 +76,7 @@ export class EmbeddedClient {
   /** Run a Cypher query against the embedded graph. */
   async query(
     cypher: string,
-    params?: Record<string, RyuValue>,
+    params?: Record<string, EngineValue>,
   ): Promise<GraphRow[]> {
     return (await this.ready()).query(cypher, params);
   }
