@@ -52,7 +52,9 @@
     "dev": "node --experimental-strip-types --watch src/api/dev-server.ts",
     "test:coverage": "vitest run --coverage",
     "check:error-exit": "node scripts/check-error-exit.mjs",
-    "check:error-exit:self-test": "node scripts/check-error-exit.mjs --self-test"
+    "check:error-exit:self-test": "node scripts/check-error-exit.mjs --self-test",
+    "check:engine-seam": "node scripts/check-engine-seam.mjs",
+    "check:engine-seam:self-test": "node scripts/check-engine-seam.mjs --self-test"
   },
   "keywords": [
     "engram",

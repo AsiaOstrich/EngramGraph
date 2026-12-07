@@ -7,8 +7,17 @@
 
 import type { RyuValue } from "ryugraph";
 
+/**
+ * The value type the graph engine binds as a query parameter and returns in a row.
+ *
+ * This is the one place the engine's own name for it (`RyuValue` in ryugraph, `LbugValue` in LadybugDB) is written:
+ * everything else, including `clients/node-sdk`, says `EngineValue`, so changing engine renames it here only
+ * (XSPEC-549 R5; `docs/engine-dependencies.md`, `scripts/check-engine-seam.mjs`).
+ */
+export type EngineValue = RyuValue;
+
 /** A row returned by a graph query, after `getAll()`. */
-export type GraphRow = Record<string, RyuValue>;
+export type GraphRow = Record<string, EngineValue>;
 
 // --- CodeGraph nodes ---
 

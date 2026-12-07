@@ -74,9 +74,8 @@
  */
 
 import type { GraphConnection } from "./connection.js";
-import type { GraphEdge, GraphFragment, GraphNode, KnowledgeOrigin } from "./types.js";
+import type { EngineValue, GraphEdge, GraphFragment, GraphNode, KnowledgeOrigin } from "./types.js";
 import { KNOWLEDGE_ORIGIN_RANK } from "./types.js";
-import type { RyuValue } from "ryugraph";
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -193,7 +192,7 @@ interface Shadow {
 interface Step {
   what: string;
   cypher: string;
-  params: Record<string, RyuValue>;
+  params: Record<string, EngineValue>;
 }
 
 function chunk<T>(items: readonly T[], size: number): T[][] {
@@ -226,9 +225,9 @@ function signatureOf(props: Props): string {
  * reads the fields of the structs in an `UNWIND` list by position, not by name: measured on ryugraph 25.9.1,
  * `[{id, p_name: "A", p_dl: "x"}, {id, p_dl: "y", p_name: "B"}]` stores `y` in `name` and `B` in `dl`, silently.
  */
-function boundProps(props: Props, keys: readonly string[]): Record<string, RyuValue> {
-  const out: Record<string, RyuValue> = {};
-  for (const k of keys) out[`p_${k}`] = props[k] as RyuValue;
+function boundProps(props: Props, keys: readonly string[]): Record<string, EngineValue> {
+  const out: Record<string, EngineValue> = {};
+  for (const k of keys) out[`p_${k}`] = props[k] as EngineValue;
   return out;
 }
 
