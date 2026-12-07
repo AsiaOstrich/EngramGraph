@@ -2,22 +2,23 @@
 // implements XSPEC-416
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { buildEgr, REPO_ROOT, type BuiltEgr } from "./helpers/build-cli.js";
+import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
+import { makeBareNodeModules } from "./helpers/bare-node-modules.js";
 
 /**
- * dev-platform #501 — `god-nodes` on a machine with no ALGO package, an empty
+ * dev-platform #501 — `god-nodes` on a machine whose ryugraph has no ALGO extension file, an empty
  * ryugraph cache and a download host that does not answer must say so in
  * seconds. Before: `INSTALL ALGO` waited on its own connection timeout, measured
  * at 75.186 s on linux/arm64 (the platform whose package was not published yet),
  * and every ALGO-backed command made the user wait that long.
  *
  * Run through the built CLI as a child process, the way a user runs it: the same
- * build, from a directory whose node_modules has every dependency except
- * `@asiaostrich/*` (as in doctor-network.test.ts), HOME pointing at an empty
+ * build, from a directory whose node_modules has every dependency and a ryugraph
+ * without `extensions/` (test/helpers/bare-node-modules.ts), HOME pointing at an empty
  * directory so ryugraph's cache cannot be what answers. The only thing faked is
  * the network question: a `--require` script makes `fetch` reject, which is what
  * the host's silence looks like to the probe. What the test reads back is egr's
@@ -59,12 +60,7 @@ beforeAll(() => {
   if (idx.status !== 0) throw new Error(idx.stderr);
 
   const bareDir = join(work, "bare");
-  const nm = join(bareDir, "node_modules");
-  mkdirSync(nm, { recursive: true });
-  for (const name of readdirSync(join(REPO_ROOT, "node_modules"))) {
-    if (name === "@asiaostrich") continue;
-    symlinkSync(join(REPO_ROOT, "node_modules", name), join(nm, name), "junction");
-  }
+  makeBareNodeModules(join(bareDir, "node_modules"));
   mkdirSync(join(bareDir, "dist"), { recursive: true });
   cpSync(dirname(dirname(built.cli)), join(bareDir, "dist"), { recursive: true });
   writeFileSync(join(bareDir, "package.json"), JSON.stringify({ name: "bare", type: "module" }));
@@ -82,7 +78,7 @@ afterAll(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
-describe("egr god-nodes with no ALGO package, an empty ryugraph cache and a silent download host [algo-failfast]", () => {
+describe("egr god-nodes with no ALGO extension in ryugraph, an empty ryugraph cache and a silent download host [algo-failfast]", () => {
   it("fails in seconds, names the host, still offers the offline recipe, and exits 1 [algo-failfast-cli]", () => {
     const r = runGodNodes({}, 25_000);
 

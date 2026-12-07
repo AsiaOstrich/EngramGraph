@@ -144,28 +144,24 @@ function startMcp() {
   return { request, notify, stop, stderr: () => stderr, child };
 }
 
-const ALGO_PACKAGES = {
-  "win32-x64": "@asiaostrich/engramgraph-algo-win32-x64",
-  "linux-x64": "@asiaostrich/engramgraph-algo-linux-x64",
-  "darwin-arm64": "@asiaostrich/engramgraph-algo-darwin-arm64",
-  "darwin-x64": "@asiaostrich/engramgraph-algo-darwin-x64",
-};
+// The ALGO extension ships inside the ryugraph package (dev-platform #501), one file per platform.
+const ALGO_PLATFORMS = ["win32-x64", "linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"];
 
 async function main() {
   console.log(`target: ${target}\npackage: ${pkgDir}\nplatform: ${process.platform}-${process.arch}\n`);
 
-  // Step 0 — the version under test, and its platform algo package.
+  // Step 0 — the version under test, and the ALGO extension inside its ryugraph.
   const v = egr(["--version"]);
   const versionOk = v.status === 0 && (!expectVersion || v.stdout.includes(expectVersion));
   record("0a version", versionOk, expectVersion ? `expected ${expectVersion}` : "no expectation given", v.out);
   if (!versionOk) return;
-  const algoPkg = ALGO_PACKAGES[`${process.platform}-${process.arch}`];
-  if (algoPkg) {
-    const present = existsSync(join(pkgDir, "node_modules", algoPkg, "libalgo.ryu_extension")) ||
-      existsSync(join(globalRoot, algoPkg, "libalgo.ryu_extension"));
-    record("0b algo package installed", present, algoPkg);
+  const algoKey = `${process.platform}-${process.arch}`;
+  if (ALGO_PLATFORMS.includes(algoKey)) {
+    const file = join("ryugraph", "extensions", algoKey, "libalgo.ryu_extension");
+    const present = existsSync(join(pkgDir, "node_modules", file)) || existsSync(join(globalRoot, "engramgraph", "node_modules", file));
+    record("0b algo extension in ryugraph", present, file);
   } else {
-    record("0b algo package installed", true, `no package exists for ${process.platform}-${process.arch}; skipped`);
+    record("0b algo extension in ryugraph", true, `no extension is built for ${algoKey}; skipped`);
   }
 
   // Step 1 — .engram before.

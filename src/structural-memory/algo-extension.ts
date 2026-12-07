@@ -5,9 +5,13 @@
  * `god-nodes`, `communities` and `related` need ryugraph's ALGO extension, and
  * `INSTALL ALGO` downloads it from extension.ryugraph.io on first use. A
  * corporate intranet cannot reach that host (consumer report on 0.11.0,
- * Windows 11), so the extension now ships prebuilt in one npm package per
- * platform, listed as optional dependencies: npm installs only the one that
- * matches the machine, and this module finds it.
+ * Windows 11). Since the engine moved to `@asiaostrich/ryugraph`
+ * 25.9.1-asiaostrich.4 (dev-platform #501, decision 932), the extension ships
+ * inside that package, one file per platform at
+ * `extensions/<platform>-<arch>/libalgo.ryu_extension`, so it arrives with the
+ * engine and this module finds it next to the engine. (Until then it shipped in
+ * one `@asiaostrich/engramgraph-algo-<platform>` package per platform, listed
+ * as optional dependencies; those are no longer used.)
  *
  * Facts this rests on, all measured before it was written (XSPEC-416):
  *   - the extension loads from any path with `LOAD EXTENSION "<path>"` — no
@@ -16,10 +20,8 @@
  *   - a single-quoted path breaks on an apostrophe; the double-quoted,
  *     escaped form does not.
  *
- * The packages are rebuilt only when ryugraph's extension version changes,
- * not on every engramgraph release. `ALGO_EXTENSION_VERSION` is pinned to the
- * engine by a test (R4), so an engine upgrade without a rebuild fails CI
- * instead of shipping a mismatch.
+ * `ALGO_EXTENSION_VERSION` is pinned to the engine by a test (R4), so an engine
+ * upgrade whose extension version moved fails CI instead of shipping a mismatch.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -30,7 +32,8 @@ import { dirname, join } from "node:path";
 export const ALGO_EXTENSION_VERSION = "25.9.0";
 
 /**
- * One package per platform where ryugraph's engine actually runs.
+ * The platforms (`<process.platform>-<process.arch>`) where the ryugraph package
+ * ships an extension file, which are the platforms where its engine runs.
  *
  * linux-arm64 was absent while ryugraph 25.9.1 shipped the x86-64 engine under the
  * arm64 filename (byte-identical files; predictable-labs/ryugraph#48). The fork's
@@ -38,36 +41,23 @@ export const ALGO_EXTENSION_VERSION = "25.9.0";
  * runner, so the platform is back — test/algo-extension-bundled.test.ts reads the
  * ELF header of both files to keep it that way.
  */
-export const ALGO_PLATFORM_PACKAGES: Readonly<Record<string, string>> = {
-  "win32-x64": "@asiaostrich/engramgraph-algo-win32-x64",
-  "linux-x64": "@asiaostrich/engramgraph-algo-linux-x64",
-  "linux-arm64": "@asiaostrich/engramgraph-algo-linux-arm64",
-  "darwin-arm64": "@asiaostrich/engramgraph-algo-darwin-arm64",
-  "darwin-x64": "@asiaostrich/engramgraph-algo-darwin-x64",
-};
+export const ALGO_PLATFORMS: readonly string[] = ["win32-x64", "linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"];
 
-/**
- * Packages in {@link ALGO_PLATFORM_PACKAGES} that exist in this table before they
- * exist on npm. A first publish of a new package name must be done by hand (trusted
- * publishing can only be configured on a package that exists), so there is a window
- * where the platform is known here but nothing can be installed for it. While a
- * package is listed here it is NOT in package.json's optionalDependencies, and the
- * "package is missing" error does not tell the reader to check their npm mirror for
- * a package nobody has published. Publishing it means: add it to optionalDependencies,
- * update the lockfile, and remove it from this list — a test fails until all three agree.
- */
-export const ALGO_PACKAGES_NOT_YET_PUBLISHED: readonly string[] = ["@asiaostrich/engramgraph-algo-linux-arm64"];
+/** The ryugraph package the extension is looked up in, as it is named in this package's dependencies. */
+export const ALGO_HOST_PACKAGE = "ryugraph";
 
 export const ALGO_EXTENSION_FILE = "libalgo.ryu_extension";
 
-export function algoPackageFor(platform: string, arch: string): string | null {
-  return ALGO_PLATFORM_PACKAGES[`${platform}-${arch}`] ?? null;
+/** `<platform>-<arch>` when the ryugraph package ships an extension for it, else null. */
+export function algoPlatformKey(platform: string, arch: string): string | null {
+  const key = `${platform}-${arch}`;
+  return ALGO_PLATFORMS.includes(key) ? key : null;
 }
 
 export interface BundledAlgo {
-  /** The package this platform should have, or null when none is built for it. */
+  /** The package that should hold this platform's extension (ryugraph), or null when none is built for this platform. */
   pkg: string | null;
-  /** Forward-slash path to the extension file, or null when it is not installed. */
+  /** Forward-slash path to the extension file, or null when the installed ryugraph does not have it. */
   path: string | null;
 }
 
@@ -78,22 +68,24 @@ export interface ResolveDeps {
   exists?: (path: string) => boolean;
 }
 
-/** Find this platform's extension package, if npm installed it. */
+/** Find this platform's extension inside the installed ryugraph package, if that ryugraph has it. */
 export function resolveBundledAlgo(deps: ResolveDeps = {}): BundledAlgo {
-  const pkg = algoPackageFor(deps.platform ?? process.platform, deps.arch ?? process.arch);
-  if (!pkg) return { pkg: null, path: null };
+  const key = algoPlatformKey(deps.platform ?? process.platform, deps.arch ?? process.arch);
+  if (!key) return { pkg: null, path: null };
+  const pkg = ALGO_HOST_PACKAGE;
   const resolve = deps.resolve ?? createRequire(import.meta.url).resolve;
   const exists = deps.exists ?? existsSync;
-  let manifest: string;
+  let entry: string;
   try {
-    manifest = resolve(`${pkg}/package.json`);
+    // ryugraph's package.json `exports` allows only "."; its entry file sits in the package root.
+    entry = resolve(pkg);
   } catch {
     return { pkg, path: null };
   }
   // Built with forward slashes throughout: `join` would reintroduce backslashes
   // on Windows, and a backslash path is a parser error there.
   // Normalise before `dirname`: a posix `dirname` sees no separator in a backslash path.
-  const file = `${dirname(manifest.replace(/\\/g, "/"))}/${ALGO_EXTENSION_FILE}`;
+  const file = `${dirname(entry.replace(/\\/g, "/"))}/extensions/${key}/${ALGO_EXTENSION_FILE}`;
   return exists(join(file)) ? { pkg, path: file } : { pkg, path: null };
 }
 
@@ -126,7 +118,7 @@ export const ALGO_DOWNLOAD_URL = "http://extension.ryugraph.io/";
 export const ALGO_PROBE_TIMEOUT_MS = 5_000;
 
 /**
- * Why this exists: with no platform package and nothing in ryugraph's cache,
+ * Why this exists: with no extension file in ryugraph and nothing in ryugraph's cache,
  * `INSTALL ALGO` is the only way left, and when the host does not answer it
  * waits on its own connection timeout. Measured 2026-12-07, ryugraph
  * 25.9.1-asiaostrich.3 on linux/arm64 and the host unreachable from there:
@@ -170,7 +162,7 @@ export function ryuCacheHoldsAlgo(home: string = homedir()): boolean {
 /**
  * `null` when `INSTALL ALGO` should be tried; otherwise one sentence saying why
  * it must not be (the download host does not answer). Only asked when there is
- * no platform package: it never runs in front of a load by path.
+ * a bundled file: it never runs in front of a load by path.
  */
 export async function algoDownloadBlocker(home?: string): Promise<string | null> {
   if (ryuCacheHoldsAlgo(home)) return null;
@@ -212,9 +204,9 @@ const RYU_PLATFORM_DIR: Readonly<Record<string, string>> = {
 };
 
 export type AlgoSourceKind =
-  /** The platform's `@asiaostrich/engramgraph-algo-*` package is installed; loaded by path, no network. */
+  /** The installed ryugraph package carries this platform's extension file; loaded by path, no network. */
   | "bundled-package"
-  /** No package, but ryugraph's own cache already holds the extension; `INSTALL ALGO` finds it locally. */
+  /** Not in the package, but ryugraph's own cache already holds the extension; `INSTALL ALGO` finds it locally. */
   | "user-cache"
   /** Neither is present; the first `god-nodes`/`communities`/`related` will download it. */
   | "download"
@@ -223,12 +215,22 @@ export type AlgoSourceKind =
 
 export interface AlgoSource {
   source: AlgoSourceKind;
-  /** The platform package expected here, or null when none is built for this platform. */
+  /** The package that holds (or should hold) the extension here — ryugraph — or null when none is built for this platform. */
   package: string | null;
   /** The extension file that would be loaded, when one is present. */
   path: string | null;
   /** One sentence for a human. */
   detail: string;
+}
+
+/** The first ryugraph version that carries the extension files (dev-platform #501). */
+export const ALGO_MIN_RYUGRAPH_VERSION = "25.9.1-asiaostrich.4";
+
+/** One clause saying why no bundled file was found, for `doctor` and for the error the three commands print. */
+export function missingBundledText(bundled: BundledAlgo, platform: string, arch: string): string {
+  return bundled.pkg
+    ? `the installed ${bundled.pkg} has no ALGO extension at extensions/${platform}-${arch}/${ALGO_EXTENSION_FILE} (it is carried by @asiaostrich/ryugraph ${ALGO_MIN_RYUGRAPH_VERSION} or newer)`
+    : `no prebuilt ALGO extension exists for ${platform}-${arch}`;
 }
 
 export interface AlgoSourceDeps {
@@ -244,7 +246,7 @@ export interface AlgoSourceDeps {
  * without loading it and without touching the network.
  *
  * `doctor` used to print a fixed list of commands "that need network". 0.12.0
- * ships the extension inside the platform package, so on a normal install the
+ * shipped the extension in a per-platform package, so on a normal install the
  * list was wrong: a Windows 11 user with an empty `~/.ryu/extension/25.9.0/win_amd64`
  * ran all three commands and got results. This reads the same resolver the
  * commands use (`currentBundledAlgo`), so `doctor` and the commands cannot
@@ -260,7 +262,7 @@ export function describeAlgoSource(deps: AlgoSourceDeps = {}): AlgoSource {
       source: "bundled-package",
       package: bundled.pkg,
       path: bundled.path,
-      detail: `loaded from the installed package ${bundled.pkg}; no download`,
+      detail: `loaded from the installed package ${bundled.pkg} (extensions/${platform}-${arch}); no download`,
     };
   }
   const dirName = RYU_PLATFORM_DIR[`${platform}-${arch}`];
@@ -270,7 +272,7 @@ export function describeAlgoSource(deps: AlgoSourceDeps = {}): AlgoSource {
       package: bundled.pkg,
       path: null,
       detail:
-        `${bundled.pkg ? `${bundled.pkg} is not installed` : `no prebuilt package for ${platform}-${arch}`} and this platform's ryugraph cache directory is not known, ` +
+        `${missingBundledText(bundled, platform, arch)} and this platform's ryugraph cache directory is not known, ` +
         `so whether the first run downloads the extension cannot be determined`,
     };
   }
@@ -281,7 +283,7 @@ export function describeAlgoSource(deps: AlgoSourceDeps = {}): AlgoSource {
       source: "user-cache",
       package: bundled.pkg,
       path: cached,
-      detail: `${bundled.pkg ?? "the platform package"} is not installed, but ryugraph's cache already holds the extension; no download`,
+      detail: `${missingBundledText(bundled, platform, arch)}, but ryugraph's cache already holds the extension; no download`,
     };
   }
   return {
@@ -289,7 +291,7 @@ export function describeAlgoSource(deps: AlgoSourceDeps = {}): AlgoSource {
     package: bundled.pkg,
     path: null,
     detail:
-      `${bundled.pkg ?? "no platform package"} is not installed and ryugraph's cache has no extension, ` +
+      `${missingBundledText(bundled, platform, arch)} and ryugraph's cache has no extension, ` +
       `so the first god-nodes/communities/related downloads it from extension.ryugraph.io`,
   };
 }

@@ -1,5 +1,10 @@
 /**
- * XSPEC-416 — the ALGO extension ships as per-platform packages and loads offline.
+ * XSPEC-416 — the ALGO extension ships with the engine and loads offline.
+ *
+ * Until dev-platform #501 it shipped as per-platform packages; since @asiaostrich/ryugraph
+ * 25.9.1-asiaostrich.4 it is inside the ryugraph package (extensions/<platform>-<arch>/).
+ * test/algo-in-ryugraph.test.ts drives that through the built CLI; this file holds the
+ * resolver, the version pin and the error paths.
  *
  * Consumer feedback on 0.11.0 (Windows 11, corporate intranet): `god-nodes`,
  * `communities` and `related` failed because INSTALL ALGO downloads from
@@ -11,19 +16,20 @@
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GraphConnection } from "../src/graph-db/connection.js";
 import { initSchema } from "../src/graph-db/schema.js";
 import {
   ALGO_EXTENSION_VERSION,
-  ALGO_PACKAGES_NOT_YET_PUBLISHED,
-  ALGO_PLATFORM_PACKAGES,
+  ALGO_MIN_RYUGRAPH_VERSION,
+  ALGO_PLATFORMS,
   algoDownloadBlocker,
   algoLoadStatement,
-  algoPackageFor,
+  algoPlatformKey,
   resolveBundledAlgo,
   ryuCacheHoldsAlgo,
   setAlgoHostProbe,
@@ -32,19 +38,22 @@ import {
 import { godNodes, resetAlgoStateForTests } from "../src/structural-memory/query.js";
 
 const ROOT = join(__dirname, "..");
+const KEY = `${process.platform}-${process.arch}`;
+/** The extension file inside the installed ryugraph package, found without egr's resolver. */
+const BUNDLED_FILE = join(dirname(createRequire(import.meta.url).resolve("ryugraph")), "extensions", KEY, "libalgo.ryu_extension");
 
-describe("algoPackageFor", () => {
-  it("maps each ryugraph prebuilt platform to its package", () => {
-    expect(algoPackageFor("win32", "x64")).toBe("@asiaostrich/engramgraph-algo-win32-x64");
-    expect(algoPackageFor("linux", "x64")).toBe("@asiaostrich/engramgraph-algo-linux-x64");
-    expect(algoPackageFor("darwin", "arm64")).toBe("@asiaostrich/engramgraph-algo-darwin-arm64");
-    expect(algoPackageFor("darwin", "x64")).toBe("@asiaostrich/engramgraph-algo-darwin-x64");
-    expect(algoPackageFor("linux", "arm64")).toBe("@asiaostrich/engramgraph-algo-linux-arm64");
+describe("algoPlatformKey", () => {
+  it("returns the key of each platform ryugraph's engine runs on", () => {
+    expect(algoPlatformKey("win32", "x64")).toBe("win32-x64");
+    expect(algoPlatformKey("linux", "x64")).toBe("linux-x64");
+    expect(algoPlatformKey("darwin", "arm64")).toBe("darwin-arm64");
+    expect(algoPlatformKey("darwin", "x64")).toBe("darwin-x64");
+    expect(algoPlatformKey("linux", "arm64")).toBe("linux-arm64");
   });
 
   it("returns null for a platform nothing is built for", () => {
-    expect(algoPackageFor("win32", "arm64")).toBeNull();
-    expect(algoPackageFor("freebsd", "x64")).toBeNull();
+    expect(algoPlatformKey("win32", "arm64")).toBeNull();
+    expect(algoPlatformKey("freebsd", "x64")).toBeNull();
   });
 });
 
@@ -65,13 +74,13 @@ describe("linux-arm64 is supported because ryugraph's arm64 engine is really aar
     expect(
       elfMachine(arm),
       "ryugraph's linux-arm64 engine is not aarch64 again (the 25.9.1 / .2 x86-64-under-an-arm64-name defect, predictable-labs/ryugraph#48): " +
-        "take linux-arm64 back out of ALGO_PLATFORM_PACKAGES and the algo-packages.yml matrix, and restore the README 'broken upstream' row",
+        "take linux-arm64 back out of ALGO_PLATFORMS, and restore the README 'broken upstream' row",
     ).toBe(0xb7);
     expect(readFileSync(arm).equals(readFileSync(x64)), "the two engine files are byte-identical").toBe(false);
   });
 
-  it("the table, which is what the package script and the resolver read, lists it", () => {
-    expect(ALGO_PLATFORM_PACKAGES["linux-arm64"]).toBe("@asiaostrich/engramgraph-algo-linux-arm64");
+  it("the platform list, which the resolver reads, has it", () => {
+    expect(ALGO_PLATFORMS).toContain("linux-arm64");
   });
 });
 
@@ -86,48 +95,43 @@ describe("R4 — the extension version is pinned to the engine", () => {
     ).toBe(m?.[1]);
   });
 
-  it("optionalDependencies pin every platform package at that version, except those still waiting for their first publish", () => {
+  it("package.json depends on a ryugraph that carries the extension, and on no per-platform algo package any more", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
       optionalDependencies?: Record<string, string>;
     };
-    const pinned = Object.entries(pkg.optionalDependencies ?? {}).filter(([n]) =>
-      n.startsWith("@asiaostrich/engramgraph-algo-"),
-    );
-    for (const [name, version] of pinned) {
-      expect(version, name).toBe(ALGO_EXTENSION_VERSION);
-    }
-    const pinnedNames = pinned.map(([n]) => n);
-    const all = Object.values(ALGO_PLATFORM_PACKAGES);
-    // A package waiting for its first publish is in the table but must not be pinned: npm cannot install a name that does not exist.
-    for (const waiting of ALGO_PACKAGES_NOT_YET_PUBLISHED) {
-      expect(all, `${waiting} is listed as not yet published but is not a platform package`).toContain(waiting);
-      expect(
-        pinnedNames,
-        `${waiting} is pinned in optionalDependencies: it has been published, so remove it from ALGO_PACKAGES_NOT_YET_PUBLISHED`,
-      ).not.toContain(waiting);
-    }
+    expect(pkg.dependencies?.ryugraph).toBe(`npm:@asiaostrich/ryugraph@${ALGO_MIN_RYUGRAPH_VERSION}`);
     expect(
-      pinnedNames.sort(),
-      "every platform package not waiting for its first publish must be pinned in optionalDependencies (and so in package-lock.json)",
-    ).toEqual(all.filter((n) => !ALGO_PACKAGES_NOT_YET_PUBLISHED.includes(n)).sort());
+      Object.keys(pkg.optionalDependencies ?? {}).filter((n) => n.startsWith("@asiaostrich/engramgraph-algo-")),
+      "the ALGO extension comes from inside ryugraph now (dev-platform #501); a leftover per-platform package is dead weight",
+    ).toEqual([]);
+  });
+
+  it("the installed ryugraph carries an extension file for every platform in ALGO_PLATFORMS", () => {
+    const root = dirname(createRequire(import.meta.url).resolve("ryugraph"));
+    const missing = ALGO_PLATFORMS.filter((k) => !existsSync(join(root, "extensions", k, "libalgo.ryu_extension")));
+    expect(missing, `node_modules/ryugraph lacks extensions/ for ${missing.join(", ")}`).toEqual([]);
   });
 });
 
 describe("resolveBundledAlgo", () => {
-  it("returns a forward-slash path when the package resolves (Windows backslashes are a parser error)", () => {
+  it("returns a forward-slash path inside the ryugraph package (Windows backslashes are a parser error)", () => {
     const r = resolveBundledAlgo({
       platform: "win32",
       arch: "x64",
-      resolve: () => "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@asiaostrich\\engramgraph-algo-win32-x64\\package.json",
+      resolve: (specifier) => {
+        expect(specifier).toBe("ryugraph");
+        return "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\engramgraph\\node_modules\\ryugraph\\index.js";
+      },
       exists: () => true,
     });
-    expect(r.pkg).toBe("@asiaostrich/engramgraph-algo-win32-x64");
+    expect(r.pkg).toBe("ryugraph");
     expect(r.path).toBe(
-      "C:/Users/me/AppData/Roaming/npm/node_modules/@asiaostrich/engramgraph-algo-win32-x64/libalgo.ryu_extension",
+      "C:/Users/me/AppData/Roaming/npm/node_modules/engramgraph/node_modules/ryugraph/extensions/win32-x64/libalgo.ryu_extension",
     );
   });
 
-  it("names the package it looked for when it is not installed", () => {
+  it("names ryugraph as the package it looked in when ryugraph cannot be resolved", () => {
     const r = resolveBundledAlgo({
       platform: "linux",
       arch: "x64",
@@ -136,18 +140,23 @@ describe("resolveBundledAlgo", () => {
       },
       exists: () => true,
     });
-    expect(r.pkg).toBe("@asiaostrich/engramgraph-algo-linux-x64");
+    expect(r.pkg).toBe("ryugraph");
     expect(r.path).toBeNull();
   });
 
-  it("does not claim a package whose file is missing", () => {
+  it("does not claim a ryugraph whose extension file is missing (an older ryugraph)", () => {
     const r = resolveBundledAlgo({
       platform: "linux",
       arch: "x64",
-      resolve: () => "/n/@asiaostrich/engramgraph-algo-linux-x64/package.json",
+      resolve: () => "/n/node_modules/ryugraph/index.js",
       exists: () => false,
     });
+    expect(r.pkg).toBe("ryugraph");
     expect(r.path).toBeNull();
+  });
+
+  it("says nothing is built for a platform ryugraph's engine does not run on", () => {
+    expect(resolveBundledAlgo({ platform: "win32", arch: "arm64", resolve: () => "/n/ryugraph/index.js", exists: () => true })).toEqual({ pkg: null, path: null });
   });
 });
 
@@ -159,21 +168,13 @@ describe("algoLoadStatement", () => {
   });
 });
 
-describe("ensureAlgoExtension with a bundled package (real ryugraph)", () => {
+describe("ensureAlgoExtension with the extension bundled in ryugraph (real ryugraph)", () => {
   let dir: string;
   let conn: GraphConnection;
   const statements: string[] = [];
-  let cached: string | undefined;
+  const cached: string | undefined = existsSync(BUNDLED_FILE) ? BUNDLED_FILE : undefined;
 
   beforeAll(async () => {
-    // The file CI builds into ryugraph's cache (ci.yml), or a developer's own copy.
-    const base = join(homedir(), ".ryu", "extension", ALGO_EXTENSION_VERSION);
-    if (existsSync(base)) {
-      for (const platform of readdirSync(base)) {
-        const f = join(base, platform, "algo", "libalgo.ryu_extension");
-        if (existsSync(f)) cached = f;
-      }
-    }
     dir = mkdtempSync(join(tmpdir(), "engram-test-algo-bundled-"));
     conn = GraphConnection.open(join(dir, "graph.db"));
     await initSchema(conn);
@@ -197,16 +198,30 @@ describe("ensureAlgoExtension with a bundled package (real ryugraph)", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("loads from the package directory and never runs INSTALL", async () => {
+  it("with the real resolver, loads the file inside node_modules/ryugraph and never runs INSTALL", async () => {
     if (!cached) {
-      if (process.env.CI) throw new Error(`no ALGO extension in ~/.ryu/extension/${ALGO_EXTENSION_VERSION} — ci.yml should have built one`);
+      if (process.env.CI) throw new Error(`${BUNDLED_FILE} is missing — node_modules/ryugraph must be @asiaostrich/ryugraph >= ${ALGO_MIN_RYUGRAPH_VERSION}`);
+      return;
+    }
+    statements.length = 0;
+
+    const ranked = await godNodes(conn, 5);
+
+    expect(ranked[0]?.id).toBe("f.core");
+    expect(statements.some((s) => /INSTALL\s+ALGO/i.test(s)), `INSTALL ran: ${statements.join(" | ")}`).toBe(false);
+    expect(statements).toContain(`LOAD EXTENSION "${BUNDLED_FILE.replace(/\\/g, "/")}";`);
+  });
+
+  it("loads from a package directory whose path has an apostrophe and never runs INSTALL", async () => {
+    if (!cached) {
+      if (process.env.CI) throw new Error(`${BUNDLED_FILE} is missing — node_modules/ryugraph must be @asiaostrich/ryugraph >= ${ALGO_MIN_RYUGRAPH_VERSION}`);
       return; // local machine without a built extension: nothing real to load
     }
     // A package directory whose path has an apostrophe, like a real user's home might.
     const pkgDir = join(dir, "node_modules", "@asiaostrich", "o'brien-algo");
     mkdirSync(pkgDir, { recursive: true });
     copyFileSync(cached, join(pkgDir, "libalgo.ryu_extension"));
-    setBundledAlgoResolver(() => ({ pkg: "@asiaostrich/engramgraph-algo-test", path: join(pkgDir, "libalgo.ryu_extension").replace(/\\/g, "/") }));
+    setBundledAlgoResolver(() => ({ pkg: "ryugraph", path: join(pkgDir, "libalgo.ryu_extension").replace(/\\/g, "/") }));
     statements.length = 0;
 
     const ranked = await godNodes(conn, 5);
@@ -218,14 +233,14 @@ describe("ensureAlgoExtension with a bundled package (real ryugraph)", () => {
 
   it("a graph still opens after the package that loaded ALGO is gone", async () => {
     if (!cached) {
-      if (process.env.CI) throw new Error(`no ALGO extension in ~/.ryu/extension/${ALGO_EXTENSION_VERSION} — ci.yml should have built one`);
+      if (process.env.CI) throw new Error(`${BUNDLED_FILE} is missing — node_modules/ryugraph must be @asiaostrich/ryugraph >= ${ALGO_MIN_RYUGRAPH_VERSION}`);
       return;
     }
     const pkgDir = join(dir, "node_modules", "@asiaostrich", "moved-algo");
     mkdirSync(pkgDir, { recursive: true });
     const extFile = join(pkgDir, "libalgo.ryu_extension");
     copyFileSync(cached, extFile);
-    setBundledAlgoResolver(() => ({ pkg: "@asiaostrich/engramgraph-algo-test", path: extFile.replace(/\\/g, "/") }));
+    setBundledAlgoResolver(() => ({ pkg: "ryugraph", path: extFile.replace(/\\/g, "/") }));
 
     await godNodes(conn, 5);
 
@@ -253,7 +268,7 @@ describe("ensureAlgoExtension with a bundled package (real ryugraph)", () => {
   });
 });
 
-describe("ensureAlgoExtension without a bundled package", () => {
+describe("ensureAlgoExtension without a bundled extension", () => {
   beforeEach(() => {
     // The download host is reachable unless a test says otherwise: these tests are about
     // what happens after that question, and must not depend on this machine's network.
@@ -266,8 +281,8 @@ describe("ensureAlgoExtension without a bundled package", () => {
     resetAlgoStateForTests();
   });
 
-  it("an INSTALL failure names the platform package that was missing, first", async () => {
-    setBundledAlgoResolver(() => ({ pkg: "@asiaostrich/engramgraph-algo-win32-x64", path: null }));
+  it("an INSTALL failure says first that the installed ryugraph has no extension file, and which ryugraph has it", async () => {
+    setBundledAlgoResolver(() => ({ pkg: "ryugraph", path: null }));
     const fake = {
       execute: async (cypher: string) => {
         if (/INSTALL\s+ALGO/i.test(cypher)) {
@@ -284,7 +299,8 @@ describe("ensureAlgoExtension without a bundled package", () => {
 
     expect(err).toBeInstanceOf(Error);
     const firstLine = (err?.message ?? "").split("\n")[0] ?? "";
-    expect(firstLine).toContain("@asiaostrich/engramgraph-algo-win32-x64");
+    expect(firstLine).toContain(`the installed ryugraph has no ALGO extension at extensions/${process.platform}-${process.arch}/libalgo.ryu_extension`);
+    expect(err?.message).toContain(ALGO_MIN_RYUGRAPH_VERSION);
     expect(err?.message).toMatch(/mirror/i);
   });
 
@@ -302,7 +318,7 @@ describe("ensureAlgoExtension without a bundled package", () => {
       (e: unknown) => e as Error,
     );
 
-    expect(err?.message).not.toContain("@asiaostrich/engramgraph-algo-");
+    expect(err?.message).not.toContain("extensions/");
     expect(err?.message).toMatch(/no prebuilt/i);
   });
 
@@ -321,48 +337,6 @@ describe("ensureAlgoExtension without a bundled package", () => {
     const load = statements.findIndex((s) => /^LOAD EXTENSION ALGO/i.test(s));
     expect(load, statements.join(" | ")).toBeGreaterThanOrEqual(0);
     expect(statements[load + 1]).toBe("CHECKPOINT;");
-  });
-});
-
-describe("a missing platform package that was never published (linux-arm64 before its first publish)", () => {
-  beforeEach(() => setAlgoHostProbe(async () => {}));
-  afterEach(() => {
-    setBundledAlgoResolver(null);
-    setAlgoHostProbe(null);
-    resetAlgoStateForTests();
-  });
-
-  it("says the package has not been published, and does not send the reader to check an npm mirror for it", async () => {
-    setBundledAlgoResolver(() => ({ pkg: "@asiaostrich/engramgraph-algo-linux-arm64", path: null }));
-    const fake = {
-      execute: async (cypher: string) => {
-        if (/INSTALL\s+ALGO/i.test(cypher)) throw new Error("IO exception: Failed to download extension: algo");
-      },
-      query: async () => [],
-    } as unknown as GraphConnection;
-
-    const err = await godNodes(fake, 5).then(
-      () => null,
-      (e: unknown) => e as Error,
-    );
-
-    const firstLine = (err?.message ?? "").split("\n")[0] ?? "";
-    expect(firstLine).toContain("@asiaostrich/engramgraph-algo-linux-arm64 has not been published to npm yet");
-    expect(err?.message).not.toMatch(/mirror/i);
-    expect(err?.message, "the offline recipe is still there").toMatch(/make extension-release/);
-  });
-
-  it("a published package that is missing still gets the mirror advice", async () => {
-    setBundledAlgoResolver(() => ({ pkg: "@asiaostrich/engramgraph-algo-linux-x64", path: null }));
-    const fake = {
-      execute: async (cypher: string) => {
-        if (/INSTALL\s+ALGO/i.test(cypher)) throw new Error("IO exception: Failed to download extension: algo");
-      },
-      query: async () => [],
-    } as unknown as GraphConnection;
-    const err = await godNodes(fake, 5).then(() => null, (e: unknown) => e as Error);
-    expect(err?.message).toMatch(/mirror/i);
-    expect(err?.message).not.toContain("has not been published");
   });
 });
 
