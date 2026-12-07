@@ -35,6 +35,7 @@ const RYU_PLATFORM_DIR: Record<string, string> = { "win32-x64": "win_amd64", "li
 const PLATFORM_PKG: Record<string, string> = {
   "win32-x64": "@asiaostrich/engramgraph-algo-win32-x64",
   "linux-x64": "@asiaostrich/engramgraph-algo-linux-x64",
+  "linux-arm64": "@asiaostrich/engramgraph-algo-linux-arm64",
   "darwin-arm64": "@asiaostrich/engramgraph-algo-darwin-arm64",
   "darwin-x64": "@asiaostrich/engramgraph-algo-darwin-x64",
 };

@@ -63,6 +63,25 @@ describe("scripts/algo-package.mjs", () => {
     }
   });
 
+  it("assembles the linux-arm64 package: it installs only where os is linux and cpu is arm64 (dev-platform #501)", () => {
+    const work = mkdtempSync(join(tmpdir(), "engram-algo-pkg-arm-"));
+    try {
+      const fakeExt = join(work, "libalgo.ryu_extension");
+      writeFileSync(fakeExt, "not a real extension");
+      const out = join(work, "out");
+      const r = spawnSync(process.execPath, [join(ROOT, "scripts/algo-package.mjs"), "linux-arm64", fakeExt, out], { encoding: "utf8" });
+      expect(r.status, r.stderr).toBe(0);
+      const pkg = JSON.parse(readFileSync(join(out, "package.json"), "utf8")) as Record<string, unknown>;
+      expect(pkg.name).toBe("@asiaostrich/engramgraph-algo-linux-arm64");
+      expect(pkg.version).toBe(ALGO_EXTENSION_VERSION);
+      expect(pkg.os).toEqual(["linux"]);
+      expect(pkg.cpu).toEqual(["arm64"]);
+      expect(JSON.parse(readFileSync(join(out, "algo-extension.json"), "utf8"))).toMatchObject({ platform: "linux-arm64" });
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a platform that is not in the list", () => {
     const work = mkdtempSync(join(tmpdir(), "engram-algo-pkg-"));
     try {
@@ -73,5 +92,27 @@ describe("scripts/algo-package.mjs", () => {
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
+  });
+});
+
+describe(".github/workflows/algo-packages.yml builds every platform engramgraph looks a package up for", () => {
+  const yml = readFileSync(join(ROOT, ".github/workflows/algo-packages.yml"), "utf8");
+  const rows = [...yml.matchAll(/^\s*- \{ key: ([a-z0-9-]+), os: ([\w.-]+), platform: (\w+), engine: ([\w.-]+) \}$/gm)].map((m) => ({
+    key: m[1] as string,
+    os: m[2] as string,
+    platform: m[3] as string,
+    engine: m[4] as string,
+  }));
+
+  it("the matrix has exactly the keys of ALGO_PLATFORM_PACKAGES, each with its own engine file", () => {
+    expect(rows.map((r) => r.key).sort()).toEqual(Object.keys(ALGO_PLATFORM_PACKAGES).sort());
+    for (const r of rows) expect(r.engine, r.key).toBe(`ryujs-${r.key}.node`);
+  });
+
+  it("linux-arm64 is built on a native arm64 runner, never emulated or cross-built", () => {
+    const arm = rows.find((r) => r.key === "linux-arm64");
+    expect(arm, "linux-arm64 is missing from the matrix").toBeDefined();
+    expect(arm?.os).toBe("ubuntu-24.04-arm");
+    expect(arm?.platform).toBe("linux");
   });
 });

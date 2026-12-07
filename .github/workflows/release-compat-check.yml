@@ -164,8 +164,10 @@ jobs:
   # side. See the best-effort `macos-x64-intel-manual` job below instead.
   # KNOWN-BROKEN PLATFORMS ARE EXPECTATIONS, NOT FAILURES (XSPEC-365 R6).
   #
-  # `linux-arm64` cannot work: upstream ryugraph ships the x86-64 binary under
-  # the arm64 filename (predictable-labs/ryugraph#48). Before this change it
+  # `linux-arm64` used to be the one: upstream ryugraph shipped the x86-64 binary
+  # under the arm64 filename (predictable-labs/ryugraph#48), until the fork's
+  # 25.9.1-asiaostrich.3 (dev-platform #501), so it no longer declares expect-fail.
+  # Before that it
   # failed every run, and so did the workflow — which meant the top-level
   # red/green carried no information at all. "It went red again" and "something
   # new just broke" were indistinguishable, which is the exact failure this
@@ -187,10 +189,11 @@ jobs:
         include:
           - os: ubuntu-latest
             label: linux-x64
+          # linux-arm64 stopped being an expected failure with ryugraph 25.9.1-asiaostrich.3
+          # (dev-platform #501), whose arm64 engine is a real aarch64 build. The mechanism
+          # below stays for the next known-broken platform.
           - os: ubuntu-24.04-arm
             label: linux-arm64
-            expect-fail: true
-            reason: 'upstream ryugraph ships the x86-64 binary under the arm64 filename (predictable-labs/ryugraph#48)'
           - os: windows-latest
             label: windows-x64
           - os: macos-latest

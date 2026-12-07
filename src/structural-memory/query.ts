@@ -28,7 +28,14 @@
  */
 
 import type { GraphConnection } from "../graph-db/connection.js";
-import { ALGO_BACKED_COMMAND_LIST, ALGO_EXTENSION_VERSION, algoLoadStatement, currentBundledAlgo } from "./algo-extension.js";
+import {
+  ALGO_BACKED_COMMAND_LIST,
+  ALGO_EXTENSION_VERSION,
+  ALGO_PACKAGES_NOT_YET_PUBLISHED,
+  algoDownloadBlocker,
+  algoLoadStatement,
+  currentBundledAlgo,
+} from "./algo-extension.js";
 import { NODE_TABLES, REL_TABLES } from "../graph-db/schema.js";
 
 const PROJECTED_GRAPH = "egr_structural";
@@ -116,7 +123,7 @@ const ALGO_OFFLINE_HELP = [
   `  mkdir -p ~/.ryu/extension/<ryugraph-version>/<platform>/algo`,
   `  cp extension/algo/build/libalgo.ryu_extension ~/.ryu/extension/<ryugraph-version>/<platform>/algo/`,
   ``,
-  `<platform> is e.g. linux_amd64, win_amd64, osx_arm64 — the error above names`,
+  `<platform> is e.g. linux_amd64, linux_arm64, win_amd64, osx_arm64 — the error above names`,
   `the exact path this install expected. Building needs cmake and a C++ compiler.`,
   ``,
   `On Windows the directory is under %USERPROFILE%, not ~ — in PowerShell:`,
@@ -162,10 +169,18 @@ async function ensureAlgoExtension(conn: GraphConnection): Promise<void> {
 
   if (!algoInstalled) {
     try {
+      // Before the download, not instead of it: a host that does not answer is told
+      // in seconds, not after INSTALL's own 75 s connection timeout.
+      const blocked = await algoDownloadBlocker();
+      if (blocked) throw new Error(blocked);
       await conn.execute(`INSTALL ALGO;`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const missing = bundled.pkg
+      const missing = bundled.pkg && ALGO_PACKAGES_NOT_YET_PUBLISHED.includes(bundled.pkg)
+        ? `${bundled.pkg} has not been published to npm yet, so there is no prebuilt ALGO extension for ${process.platform}-${process.arch}; ` +
+          `${ALGO_BACKED_COMMANDS} fell back to downloading ryugraph's ALGO extension, and that failed.\n` +
+          `  ${message}\n\n`
+        : bundled.pkg
         ? `${bundled.pkg} is not installed, so ${ALGO_BACKED_COMMANDS} fell back to downloading ryugraph's ALGO extension, and that failed.\n` +
           `  ${message}\n\n` +
           `engramgraph lists ${bundled.pkg} as an optional dependency, so a normal install includes it. If it is missing, ` +

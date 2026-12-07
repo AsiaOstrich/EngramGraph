@@ -100,8 +100,8 @@ Prebuilt coverage as of `engramgraph@0.9.1`:
 | macOS x64 (Intel) | ✅ prebuilt | ⚠️ Dart compiles | Same as above |
 | Windows x64 | ✅ prebuilt | ⚠️ Dart compiles | Same as above — see [Windows](#windows-enabling-the-dart-grammar) for the two traps that make this harder than it sounds |
 | Windows ARM64 | ❌ **no prebuilt** | ⚠️ Dart compiles | Needs a toolchain even for the graph database; untested |
-| Linux ARM64 (any glibc) | ❌ **broken upstream** | ⚠️ Dart compiles | Upstream ships the x86-64 binary under the arm64 filename — [predictable-labs/ryugraph#48](https://github.com/predictable-labs/ryugraph/issues/48) |
-| Linux x64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 binary is `GLIBC_2.38`) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
+| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (planned for 0.17) | ⚠️ Dart compiles | Everything if you have a C/C++ toolchain; otherwise all languages **except Dart**. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers` and `doctor` work. `god-nodes`, `communities` and `related` have **no prebuilt ALGO package yet** (`@asiaostrich/engramgraph-algo-linux-arm64` is not published); they try to download the extension and, when `extension.ryugraph.io` does not answer, fail within about 5 seconds and say so |
+| Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
 **Linux x64 is the only platform that installs with no compiler at all.** Everywhere
 else, `npm install` compiles at least the Dart grammar
@@ -120,13 +120,16 @@ front, before the compiler output scrolls past.
 > worth revisiting if a better-maintained package appears.
 
 The Linux ARM64 row affects **Docker Desktop on Apple Silicon Macs** (defaults to
-`linux/arm64`) and **AWS Graviton / other ARM64 Linux hosts** — if `egr` fails there
-it is very likely [#48](https://github.com/predictable-labs/ryugraph/issues/48), not
-your setup. Forcing `--platform linux/amd64` works around it (at the cost of emulation)
-until upstream is fixed. The image must also have glibc 2.38 or newer: the default `node:22`
-image is Debian 12 (glibc 2.36) and fails there with the glibc error below, so use
-`node:22-trixie` (measured: `docker run --platform linux/amd64 node:22-trixie` loads the engine
-and answers a query).
+`linux/arm64`) and **AWS Graviton / other ARM64 Linux hosts**. Until ryugraph
+`25.9.1-asiaostrich.3` (what engramgraph depends on from 0.17) the arm64 engine was the x86-64
+binary under the arm64 filename ([predictable-labs/ryugraph#48](https://github.com/predictable-labs/ryugraph/issues/48)),
+and `egr` failed there; `.3` ships a real aarch64 build, made on a native arm64 runner. If you
+still see `built for x86-64, but this machine runs arm64`, your install carries an older ryugraph:
+upgrade `engramgraph`. Forcing `--platform linux/amd64` also works around the old defect (at the
+cost of emulation). The image must have glibc 2.38 or newer on either architecture: the default
+`node:22` image is Debian 12 (glibc 2.36) and fails there with the glibc error below, so use
+`node:22-trixie` (measured: `docker run --platform linux/arm64 node:22-trixie` installs the package,
+loads the engine and answers `index`, `callers` and `doctor`).
 
 Also note: npm ≥ 11 gates native install scripts (including `ryugraph`'s) behind an
 approval prompt by default. If `npm install` prints `npm warn allow-scripts`, run
@@ -239,14 +242,14 @@ text doesn't always describe the real cause:
 
 | Error you see | What it usually means |
 |---|---|
-| `ryujs.node: cannot open shared object file: No such file or directory` (file *does* exist per `ls`) | Wrong CPU architecture — the binary at that path is for a different platform/arch than the one you're running on. Since 0.17 egr reads the binary's ELF header and, when it is built for another architecture, prints `egr: could not load the graph database engine …` followed by `the engine's binary (ryujs.node) is built for x86-64, but this machine runs arm64`. On Linux ARM64 that is the upstream packaging error in the matrix above: egr does not run there yet; use an x86-64 environment (see the workaround above) |
+| `ryujs.node: cannot open shared object file: No such file or directory` (file *does* exist per `ls`) | Wrong CPU architecture — the binary at that path is for a different platform/arch than the one you're running on. Since 0.17 egr reads the binary's ELF header and, when it is built for another architecture, prints `egr: could not load the graph database engine …` followed by `the engine's binary (ryujs.node) is built for x86-64, but this machine runs arm64`. On Linux ARM64 that is the old upstream packaging error (ryugraph before `25.9.1-asiaostrich.3`, see the paragraph under the matrix above): upgrade `engramgraph`, or run it as x86-64 (see the workaround above) |
 | `.../libc.so.6: version 'GLIBC_2.38' not found` | Your distro's glibc is older than what the prebuilt binary requires: **2.38 or newer** (see matrix above; `ldd --version` shows yours). Since 0.17 egr prints this as `egr: could not load the graph database engine …` followed by `This usually means the system's glibc is too old …`, and `egr --help` / `--version` still answer |
 | `npm warn allow-scripts ... not yet covered by allowScripts` | npm ≥ 11 blocked the install script that copies the native binary — run `npm approve-scripts --all` then reinstall/rebuild |
 | `gyp ERR! find VS - missing any VC++ toolset` (Windows) | No usable MSVC compiler. Two different causes produce this identical line — see [Windows: enabling the Dart grammar](#windows-enabling-the-dart-grammar). Note this is **not fatal**: it only costs you Dart |
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** doesn't recognise Visual Studio 2026. Install the C++ workload into **Build Tools 2022**, or upgrade node-gyp to 12.x |
 | A wall of `node-gyp` output ending in `npm error code 1`, on Windows/macOS | The Dart grammar failed to compile. Expected without a C/C++ toolchain, and survivable — every other language still works |
 | `Dart support is not enabled in this installation` (at index time) | The above, seen from the other end. `egr` is working; the Dart grammar isn't built here |
-| `... is not installed, so god-nodes, communities, related fell back to downloading` | `god-nodes`, `communities` and `related` need ryugraph's ALGO extension. It ships prebuilt as an optional dependency, `@asiaostrich/engramgraph-algo-<platform>`, so a normal install needs no network. This message means that package is missing — most often an internal npm mirror that did not sync optional dependencies. Make the mirror serve the package the message names, then reinstall `engramgraph`. Only when no package exists for your platform does egr download the extension from `extension.ryugraph.io`; the error then prints the offline build steps |
+| `... is not installed, so god-nodes, communities, related fell back to downloading` | `god-nodes`, `communities` and `related` need ryugraph's ALGO extension. It ships prebuilt as an optional dependency, `@asiaostrich/engramgraph-algo-<platform>`, so a normal install needs no network. This message means that package is missing — most often an internal npm mirror that did not sync optional dependencies. Make the mirror serve the package the message names, then reinstall `engramgraph`. Only when no package exists for your platform does egr download the extension from `extension.ryugraph.io`; the error then prints the offline build steps. If the message says `has not been published to npm yet` (Linux ARM64 until `@asiaostrich/engramgraph-algo-linux-arm64` is published), there is nothing for a mirror to sync. If it says `Could not reach extension.ryugraph.io`, the host did not answer within 5 seconds and egr did not try the download, which would have waited about 75 seconds; the offline build steps are in the same message, and an extension already in `~/.ryu` is used without asking the host |
 
 If you hit something not covered here, please check
 [predictable-labs/ryugraph's issues](https://github.com/predictable-labs/ryugraph/issues)
@@ -264,9 +267,11 @@ and an `overrides` entry in this package does not reach your install
 
 engramgraph now depends on [`@asiaostrich/ryugraph`](https://github.com/AsiaOstrich/ryugraph/tree/asiaostrich/v25.9.1),
 a security repack of `ryugraph@25.9.1`: upstream's own tarball and engine binaries, byte for
-byte, with `cmake-js` raised to `^8.0.0`. It is declared as an npm alias
-(`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.2"`), so it still installs at
-`node_modules/ryugraph`. A consumer install no longer carries the tar/cmake-js advisories; the
+byte (except the Linux arm64 one, below), with `cmake-js` raised to `^8.0.0`. It is declared as an npm alias
+(`"ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.3"`), so it still installs at
+`node_modules/ryugraph`. One engine file differs from upstream: since `.3` the Linux arm64 binary is
+a native aarch64 build instead of upstream's x86-64 file under that name
+([predictable-labs/ryugraph#48](https://github.com/predictable-labs/ryugraph/issues/48)). A consumer install no longer carries the tar/cmake-js advisories; the
 release gate (`npm run audit:ship`) checks that against a packed tarball installed into an
 empty directory, and `security/accepted-advisories.json` no longer accepts them. engramgraph
 returns to upstream `ryugraph` once upstream publishes a release with a fixed range.
