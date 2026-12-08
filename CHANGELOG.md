@@ -6,7 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*These entries are planned for 0.17 (the version in `package.json` is still 0.16.0). Documentation that says "since 0.17" refers to them.*
+## [0.17.0-beta.1] - 2026-12-08
+
+*Preview on the `next` dist-tag. New since 0.16.0: `explore` says who is affected if you change a symbol (tests included), `egr diff-impact` and `egr affected-tests`, `egr setup claude-code`, and `egr index` records how each run ended. Behavior changes: a full index now removes what a file no longer holds, `explore` asks Claude Code to load it from the first turn (`ENGRAM_MCP_ALWAYS_LOAD=none` turns that off), `affected-tests --depth` defaults to 10, and the ALGO extension ships inside `ryugraph`. egr now runs on Linux ARM64. Documentation that says "since 0.17" refers to these entries.*
 
 ### Added
 
