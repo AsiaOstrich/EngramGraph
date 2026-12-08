@@ -212,7 +212,12 @@ jobs:
         uses: ./.github/actions/fresh-install-smoke-test
         with:
           package-spec: ${{ needs.resolve-version.outputs.package-spec }}
-          smoke-command: 'npx egr --version'
+          # Index a directory the package itself ships: `egr --version` no longer
+          # loads the graph engine (0.17 loads it on first use), so it passes
+          # even where the engine cannot load. Measured 2026-12-08 on
+          # engramgraph@0.17.0-beta.1: --version passed on Debian 12 (glibc 2.36)
+          # while `egr index` failed there with GLIBC_2.38 not found.
+          smoke-command: 'npx egr index node_modules/engramgraph/dist/cli'
 
       - name: Compare the outcome against what this platform is expected to do
         shell: bash
@@ -415,7 +420,12 @@ jobs:
         uses: ./.github/actions/glibc-compat-check
         with:
           package-spec: ${{ needs.resolve-version.outputs.package-spec }}
-          smoke-command: 'npx egr --version'
+          # Index a directory the package itself ships: `egr --version` no longer
+          # loads the graph engine (0.17 loads it on first use), so it passes
+          # even where the engine cannot load. Measured 2026-12-08 on
+          # engramgraph@0.17.0-beta.1: --version passed on Debian 12 (glibc 2.36)
+          # while `egr index` failed there with GLIBC_2.38 not found.
+          smoke-command: 'npx egr index node_modules/engramgraph/dist/cli'
 
       - name: Compare the outcome against the documented glibc state
         shell: bash
@@ -459,4 +469,9 @@ jobs:
       - uses: ./.github/actions/fresh-install-smoke-test
         with:
           package-spec: ${{ needs.resolve-version.outputs.package-spec }}
-          smoke-command: 'npx egr --version'
+          # Index a directory the package itself ships: `egr --version` no longer
+          # loads the graph engine (0.17 loads it on first use), so it passes
+          # even where the engine cannot load. Measured 2026-12-08 on
+          # engramgraph@0.17.0-beta.1: --version passed on Debian 12 (glibc 2.36)
+          # while `egr index` failed there with GLIBC_2.38 not found.
+          smoke-command: 'npx egr index node_modules/engramgraph/dist/cli'
