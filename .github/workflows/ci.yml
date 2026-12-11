@@ -78,3 +78,8 @@ jobs:
       # 同樣先跑 self-test：壞掉的判別式對每個檔都回綠。
       - run: npm run check:engine-seam:self-test
       - run: npm run check:engine-seam
+      # 引擎預編譯檔的架構（issue #63）：讀每個 ryujs-<os>-<cpu>.node 的檔頭，跟檔名宣告的平台對照。
+      # ryugraph 25.9.1 與 .1／.2 把 x86-64 檔放在 linux-arm64 的名字底下，檔名在就算過、沒人讀過內容。
+      # self-test 先跑：壞掉的判別式對每個檔都回綠。
+      - run: npm run check:prebuilt-arch:self-test
+      - run: npm run check:prebuilt-arch

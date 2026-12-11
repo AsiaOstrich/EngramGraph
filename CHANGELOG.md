@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`npm run check:prebuilt-arch`: a release gate that reads the architecture of every engine binary** (issue #63). `ryugraph` 25.9.1 and `@asiaostrich/ryugraph` 25.9.1-asiaostrich.1 / .2 shipped an x86-64 file under the name `prebuilt/ryujs-linux-arm64.node` (byte-identical to the x64 one), so egr could not load on ARM Linux, and nothing in the build looked inside the files. The gate reads the header of each `ryujs-<os>-<cpu>.node` in the installed engine (ELF `e_machine`, Mach-O `cputype`, PE `Machine`) and fails when the format does not match the OS in the name, the CPU does not match the CPU in the name, a platform file is missing, or two names hold the same bytes; no installed engine at all exits 2, which is not a pass. CI runs it (after its own `--self-test`) and the release job runs it before `npm publish`. The dependency is already on a correct engine (`25.9.1-asiaostrich.3` and later carry a real aarch64 binary), so this changes no behaviour today; it stops the same defect from shipping again.
+
 ## [0.17.0-beta.1] - 2026-12-08
 
 *Preview on the `next` dist-tag. New since 0.16.0: `explore` says who is affected if you change a symbol (tests included), `egr diff-impact` and `egr affected-tests`, `egr setup claude-code`, and `egr index` records how each run ended. Behavior changes: a full index now removes what a file no longer holds, `explore` asks Claude Code to load it from the first turn (`ENGRAM_MCP_ALWAYS_LOAD=none` turns that off), `affected-tests --depth` defaults to 10, and the ALGO extension ships inside `ryugraph`. egr now runs on Linux ARM64. Documentation that says "since 0.17" refers to these entries.*
