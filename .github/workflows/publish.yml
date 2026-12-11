@@ -248,6 +248,14 @@ jobs:
       # on `release` only, so there is no push/PR CI to attach a gate to).
       - run: npm run test:coverage
 
+      # issue #63: the engine's prebuilt binaries must be built for the CPU their file name
+      # says. ryugraph 25.9.1 shipped an x86-64 file named ryujs-linux-arm64.node, and egr could
+      # not load on ARM Linux. Reads each file's ELF / Mach-O / PE header; fails the release
+      # before `npm publish` if any name and header disagree. Self-test first: a broken
+      # discriminator passes every file.
+      - run: npm run check:prebuilt-arch:self-test
+      - run: npm run check:prebuilt-arch
+
       # WHAT DOES A CONSUMER'S TREE LOOK LIKE, NOT WHAT DOES THIS REPO'S?
       #
       # The script packs the tarball, installs it into an empty directory and

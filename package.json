@@ -54,7 +54,9 @@
     "check:error-exit": "node scripts/check-error-exit.mjs",
     "check:error-exit:self-test": "node scripts/check-error-exit.mjs --self-test",
     "check:engine-seam": "node scripts/check-engine-seam.mjs",
-    "check:engine-seam:self-test": "node scripts/check-engine-seam.mjs --self-test"
+    "check:engine-seam:self-test": "node scripts/check-engine-seam.mjs --self-test",
+    "check:prebuilt-arch": "node scripts/check-prebuilt-arch.mjs",
+    "check:prebuilt-arch:self-test": "node scripts/check-prebuilt-arch.mjs --self-test"
   },
   "keywords": [
     "engram",
