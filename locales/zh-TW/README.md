@@ -14,6 +14,8 @@ status: complete
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../../LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A522-brightgreen.svg)](https://nodejs.org)
 
+**30 秒看懂：**EngramGraph 會替您的程式碼，以及背後的規格與決策，建一張放在本機的地圖。您或您的 AI 寫程式助理可以用這張地圖查看哪些程式碼呼叫了某個函式、哪些決策與某份規格有關，以及哪些檔案常一起改。您可以在自己的機器上建這張地圖，不需要 AI 模型。開源，MIT 授權。
+
 > 開源的**程式碼 + 知識圖譜記憶引擎**，結合 CodeGraph 結構化程式碼理解，
 > 以及參照 [SAGE](https://arxiv.org/abs/2605.12061) 自演化圖譜記憶設計的
 > 信心度回饋層（在人工建構的測試圖上，有回饋時排序更準；目前沒有自動回饋來源）。
