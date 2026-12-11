@@ -6,6 +6,8 @@
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A522-brightgreen.svg)](https://nodejs.org)
 
+**In 30 seconds:** EngramGraph builds a local map of your code, plus the specs and decisions behind it. You or your AI coding assistant can use the map to see which code calls a function, which decisions relate to a spec, and which files changed together. You can build the map on your own machine without an AI model. Open source, MIT license.
+
 > Open-source **code + knowledge graph memory engine**, combining CodeGraph
 > structural code understanding with a confidence-feedback layer modelled on
 > [SAGE](https://arxiv.org/abs/2605.12061) self-evolving graph memory (on a
