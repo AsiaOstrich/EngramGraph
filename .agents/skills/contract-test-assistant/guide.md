@@ -8,7 +8,7 @@ description: |
 
 # Contract Test Assistant Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/contract-test-assistant/guide.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/contract-test-assistant/guide.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-03-26
@@ -86,5 +86,5 @@ paths:
 
 ## Reference
 
-- Detailed standard: [contract-testing.md](../../options/testing/contract-testing.md)
+- Detailed standard: [contract-testing.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/options/testing/contract-testing.md)
 - SKILL: [SKILL.md](./SKILL.md)

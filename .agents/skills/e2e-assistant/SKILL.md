@@ -97,12 +97,12 @@ After `/e2e` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Spec: [SPEC-E2E-001](../../docs/specs/skills/SPEC-E2E-001-e2e-skill.md)
-- Core standard: [testing-standards.md](../../core/testing-standards.md)
+- Spec: [SPEC-E2E-001](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/docs/specs/skills/SPEC-E2E-001-e2e-skill.md)
+- Core standard: [testing-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
 - Utilities: `cli/src/utils/e2e-analyzer.js`, `cli/src/utils/e2e-detector.js`
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/e2e`](../commands/e2e.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/e2e`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/e2e.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/e2e`](../commands/e2e.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/e2e`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/e2e.md#ai-agent-behavior--ai-代理行為)

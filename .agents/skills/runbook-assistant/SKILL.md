@@ -12,7 +12,7 @@ argument-hint: "[create|drill|coverage] [alert name or type | 告警名稱或類
 
 # Runbook Assistant | Runbook 助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/runbook-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/runbook-assistant/SKILL.md)
 
 Guide runbook writing, maintenance, drill exercises, and coverage reporting.
 
@@ -46,15 +46,15 @@ Guide runbook writing, maintenance, drill exercises, and coverage reporting.
 
 ## Deploy Runbook — Mandatory Rule
 
-Any deploy runbook that includes a destructive-update pattern (stop → swap → start) **MUST** follow the [Defensive Deployment Ordering](../../core/deployment-standards.md#defensive-deployment-ordering) sequence: extract to staging → verify → only then touch the live install. Skipping the verify step has caused real production outages.
+Any deploy runbook that includes a destructive-update pattern (stop → swap → start) **MUST** follow the [Defensive Deployment Ordering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deployment-standards.md#defensive-deployment-ordering) sequence: extract to staging → verify → only then touch the live install. Skipping the verify step has caused real production outages.
 
-任何包含 destructive-update（stop → swap → start）的部署 runbook **必須**遵循 [Defensive Deployment Ordering](../../core/deployment-standards.md#defensive-deployment-ordering) 順序：解壓到 staging → verify → 通過後才動 live install。跳過 verify 步驟已造成真實生產事故。
+任何包含 destructive-update（stop → swap → start）的部署 runbook **必須**遵循 [Defensive Deployment Ordering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deployment-standards.md#defensive-deployment-ordering) 順序：解壓到 staging → verify → 通過後才動 live install。跳過 verify 步驟已造成真實生產事故。
 
 ## Reference | 參考
 
 - Detailed guide: [guide.md](./guide.md) — runbook creation, organization and validation. Read it when writing runbooks, reviewing operational procedures, planning drills, or assessing coverage.
-- Core standard: [runbook-standards.md](../../core/runbook-standards.md)
-- Related: [alerting-standards.md](../../core/alerting-standards.md)
-- Related: [postmortem-standards.md](../../core/postmortem-standards.md)
-- Related: [deployment-standards.md § Defensive Deployment Ordering](../../core/deployment-standards.md#defensive-deployment-ordering) — mandatory ordering for destructive deploys
-- Related: [packaging-standards.md § Archive Format Integrity](../../core/packaging-standards.md#archive-format-integrity) — upstream pair to defensive ordering
+- Core standard: [runbook-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/runbook-standards.md)
+- Related: [alerting-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/alerting-standards.md)
+- Related: [postmortem-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/postmortem-standards.md)
+- Related: [deployment-standards.md § Defensive Deployment Ordering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deployment-standards.md#defensive-deployment-ordering) — mandatory ordering for destructive deploys
+- Related: [packaging-standards.md § Archive Format Integrity](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/packaging-standards.md#archive-format-integrity) — upstream pair to defensive ordering

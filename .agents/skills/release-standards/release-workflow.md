@@ -1,6 +1,6 @@
 # Release Workflow Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/release-standards/release-workflow.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/release-standards/release-workflow.md)
 
 **Version**: 2.2.0
 **Last Updated**: 2026-01-26

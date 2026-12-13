@@ -10,7 +10,7 @@ description: |
 
 # AI-Friendly Architecture Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/ai-friendly-architecture/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/ai-friendly-architecture/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-25
@@ -18,7 +18,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [AI-Friendly Architecture](../../core/ai-friendly-architecture.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## AI Skills Hierarchy | AI 技能層級
 
@@ -97,7 +97,7 @@ project/
 ## Detailed Guidelines
 
 For complete standards, see:
-- [AI-Friendly Architecture Standards](../../core/ai-friendly-architecture.md)
+- [AI-Friendly Architecture Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md)
 
 ### AI-Optimized Format (Token-Efficient)
 
@@ -217,10 +217,10 @@ After `/ai-friendly-architecture` completes, the AI assistant should suggest:
 
 ## Related Standards
 
-- [AI-Friendly Architecture](../../core/ai-friendly-architecture.md) - Core architecture standard
-- [Project Structure](../../core/project-structure.md) - Directory organization
-- [Documentation Structure](../../core/documentation-structure.md) - Documentation layering
-- [Anti-Hallucination](../../core/anti-hallucination.md) - AI accuracy standards
+- [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md) - Core architecture standard
+- [Project Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/project-structure.md) - Directory organization
+- [Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md) - Documentation layering
+- [Anti-Hallucination](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md) - AI accuracy standards
 
 ---
 

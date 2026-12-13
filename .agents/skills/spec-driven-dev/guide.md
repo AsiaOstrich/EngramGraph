@@ -8,7 +8,7 @@ description: |
 
 # Spec-Driven Development Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/spec-driven-dev/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/spec-driven-dev/SKILL.md)
 
 **Version**: 1.2.0
 **Last Updated**: 2026-03-23
@@ -224,7 +224,7 @@ Potential risks and mitigation strategies.
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Spec-Driven Development Standards](../../core/spec-driven-development.md)
+- [Spec-Driven Development Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md)
 
 ### AI-Optimized Format (Token-Efficient)
 
@@ -392,9 +392,9 @@ See `specs/TEMPLATE.md`
 
 ## Related Standards
 
-- [Spec-Driven Development Standards](../../core/spec-driven-development.md)
-- [Commit Message Guide](../../core/commit-message-guide.md)
-- [Code Review Checklist](../../core/code-review-checklist.md)
+- [Spec-Driven Development Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md)
+- [Commit Message Guide](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/commit-message-guide.md)
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
 
 ---
 

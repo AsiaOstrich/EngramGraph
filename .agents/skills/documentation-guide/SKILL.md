@@ -10,7 +10,7 @@ description: |
 
 # Documentation Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/documentation-guide/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/documentation-guide/SKILL.md)
 
 **Version**: 2.1.0
 **Last Updated**: 2026-03-17
@@ -436,8 +436,8 @@ Based on project type, we maintain:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Documentation Writing Standards](../../core/documentation-writing-standards.md)
-- [Documentation Structure](../../core/documentation-structure.md)
+- [Documentation Writing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-writing-standards.md)
+- [Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md)
 - [README Template](./readme-template.md)
 
 ---
@@ -455,9 +455,9 @@ After `/docs-guide` completes, the AI assistant should suggest:
 
 ## Related Standards
 
-- [Documentation Writing Standards](../../core/documentation-writing-standards.md) - Content requirements
-- [Documentation Structure](../../core/documentation-structure.md) - File organization
-- [Changelog Standards](../../core/changelog-standards.md) - CHANGELOG format
+- [Documentation Writing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-writing-standards.md) - Content requirements
+- [Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md) - File organization
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md) - CHANGELOG format
 - [Changelog Guide Skill](../changelog-guide/SKILL.md) - CHANGELOG skill
 
 ---

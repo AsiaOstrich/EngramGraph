@@ -8,7 +8,7 @@ description: |
 
 # ADR Assistant Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/adr-assistant/guide.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/adr-assistant/guide.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-03-26
@@ -265,5 +265,5 @@ A: Anyone involved in the decision. In practice, the tech lead or architect usua
 
 ## Reference
 
-- Core Standard: [adr-standards.md](../../core/adr-standards.md)
+- Core Standard: [adr-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/adr-standards.md)
 - SKILL: [SKILL.md](./SKILL.md)

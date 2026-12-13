@@ -8,7 +8,7 @@ description: |
 
 # Changelog Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/changelog-guide/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/changelog-guide/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2025-12-30
@@ -16,7 +16,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [Changelog Standards](../../core/changelog-standards.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## Purpose
 
@@ -103,7 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Changelog Standards](../../core/changelog-standards.md)
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md)
 
 ### AI-Optimized Format (Token-Efficient)
 
@@ -212,9 +212,9 @@ If no CHANGELOG.md exists:
 
 ## Related Standards
 
-- [Changelog Standards](../../core/changelog-standards.md)
-- [Versioning Standard](../../core/versioning.md)
-- [Commit Message Guide](../../core/commit-message-guide.md)
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md)
+- [Versioning Standard](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/versioning.md)
+- [Commit Message Guide](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/commit-message-guide.md)
 - [Release Standards Skill](../release-standards/SKILL.md)
 
 ---

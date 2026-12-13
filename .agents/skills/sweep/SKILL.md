@@ -127,7 +127,7 @@ After `/sweep` completes, suggest:
 
 ## Related Standards | 相關標準
 
-- [Checkin Standards](../../.standards/checkin-standards.ai.yaml) — Pre-commit quality gates
+- [Checkin Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/.standards/checkin-standards.ai.yaml) — Pre-commit quality gates
 - [Code Review](../code-review-assistant/SKILL.md) — Code review assistant
 - [Testing Guide](../testing-guide/SKILL.md) — Testing standards
 

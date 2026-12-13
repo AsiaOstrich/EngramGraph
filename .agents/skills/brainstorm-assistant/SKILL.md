@@ -12,7 +12,7 @@ argument-hint: "[problem or feature idea | 問題或功能構想]"
 
 # Brainstorm Assistant | 腦力激盪助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/brainstorm-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/brainstorm-assistant/SKILL.md)
 
 Structured ideation before specification writing. Transform vague ideas into actionable feature proposals through guided brainstorming — grounded in 2024–2026 research on AI-assisted ideation.
 
@@ -29,13 +29,13 @@ v3 把發散從「單一 AI 衝數量」改為**persona 集成**（每個角色�
 
 **v4 的核心改動：** v3 提供了強健的*機制*，卻沒有可判定 pass/fail 的品質閘。v4 在其上疊加一道**時序化品質契約**——**腦力激盪品質標準（BQS v1）**——且不移除任何 v3 行為。BQS 是**四層 × 時間軸**結構：第 0 層宣告 explore/exploit 意圖；第 1 層（過程、leading、發散期全程可見）跑維度 **D1–D4**；第 2 層（產物、leading、收斂後僅施於推薦集，即 Agg. Score ≥ 3.5、不限筆數的想法）跑 **D5–D8** 加 Seeds 欄與爭議區；第 3 層是不受治理的 **Judgment Override**。第一原理：**決策用 leading 訊號、校準用 lagging 訊號——兩者是時間前後，而非對錯取捨。** 硬序列閘禁止 D5–D8 在發散期被揭示或評分。詳見下方「BQS v1 — 品質契約」。
 
-**What changed in v4.2 (XSPEC-388) | v4.2 的核心改動:** D4 pinned where the judge sits and said nothing about whether it can think. An independent context running a literal-following model satisfies the old wording verbatim and rubber-stamps its way through D5–D8 — indistinguishable on paper from a review where someone actually objected. v4.2 gives D4 a **second axis**: the review must also declare its required **model level** (see the terminology note below). The CONVERGE briefs are re-shaped as **goal + constraints** — D5–D8 are criteria the judgment must satisfy, not steps to execute in order; the fixed sentence patterns and per-criterion scoring guides are kept as reference formats. The divergence side cites [core/model-selection.md](../../core/model-selection.md) (Standard or higher) instead of adding a rule of its own. No v3 mechanism is removed.
+**What changed in v4.2 (XSPEC-388) | v4.2 的核心改動:** D4 pinned where the judge sits and said nothing about whether it can think. An independent context running a literal-following model satisfies the old wording verbatim and rubber-stamps its way through D5–D8 — indistinguishable on paper from a review where someone actually objected. v4.2 gives D4 a **second axis**: the review must also declare its required **model level** (see the terminology note below). The CONVERGE briefs are re-shaped as **goal + constraints** — D5–D8 are criteria the judgment must satisfy, not steps to execute in order; the fixed sentence patterns and per-criterion scoring guides are kept as reference formats. The divergence side cites [core/model-selection.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) (Standard or higher) instead of adding a rule of its own. No v3 mechanism is removed.
 
-**v4.2 的核心改動（XSPEC-388）：** D4 原本只釘住判官坐在哪裡，一個字都沒說它得想得動。一個獨立 context 跑字面遵循型模型會逐字滿足舊條文，然後照 D5–D8 逐條打勾放行——與一場真的有人反對過的評審在報告上無從分辨。v4.2 給 D4 加上**第二個軸**：評審還必須宣告其**模型層級**要求（見下方術語說明）。CONVERGE 的提示改為**目標＋約束**形狀——D5–D8 是判斷必須滿足的判準，不是按順序執行的步驟；既有固定句型與逐準則分數指南保留為參考格式。發散側引用 [core/model-selection.md](../../core/model-selection.md)（Standard 或更高）而不另立規則。不移除任何 v3 機制。
+**v4.2 的核心改動（XSPEC-388）：** D4 原本只釘住判官坐在哪裡，一個字都沒說它得想得動。一個獨立 context 跑字面遵循型模型會逐字滿足舊條文，然後照 D5–D8 逐條打勾放行——與一場真的有人反對過的評審在報告上無從分辨。v4.2 給 D4 加上**第二個軸**：評審還必須宣告其**模型層級**要求（見下方術語說明）。CONVERGE 的提示改為**目標＋約束**形狀——D5–D8 是判斷必須滿足的判準，不是按順序執行的步驟；既有固定句型與逐準則分數指南保留為參考格式。發散側引用 [core/model-selection.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md)（Standard 或更高）而不另立規則。不移除任何 v3 機制。
 
-> **Terminology — "model level", never "tier" | 術語——「模型層級」，不用「tier」:** inside this skill, `tier` is already taken twice — the BQS tiering table (which dimensions apply) and the Enhanced Tier. The model-capability axis defined in [core/model-selection.md](../../core/model-selection.md) (called *model tier* there) is therefore always written **model level（模型層級）** in this skill. Model levels are that standard's **vendor-neutral labels**; this skill never names a concrete vendor model (see D4).
+> **Terminology — "model level", never "tier" | 術語——「模型層級」，不用「tier」:** inside this skill, `tier` is already taken twice — the BQS tiering table (which dimensions apply) and the Enhanced Tier. The model-capability axis defined in [core/model-selection.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) (called *model tier* there) is therefore always written **model level（模型層級）** in this skill. Model levels are that standard's **vendor-neutral labels**; this skill never names a concrete vendor model (see D4).
 >
-> 在本 skill 內，`tier` 已被佔用兩次——BQS 分級表（套用哪些維度）與 Enhanced Tier。[core/model-selection.md](../../core/model-selection.md) 定義的模型能力軸（該標準稱 *model tier*）在本 skill 一律寫作**模型層級（model level）**。模型層級是該標準的**廠商中立標籤**；本 skill 絕不指名具體廠商模型（見 D4）。
+> 在本 skill 內，`tier` 已被佔用兩次——BQS 分級表（套用哪些維度）與 Enhanced Tier。[core/model-selection.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) 定義的模型能力軸（該標準稱 *model tier*）在本 skill 一律寫作**模型層級（model level）**。模型層級是該標準的**廠商中立標籤**；本 skill 絕不指名具體廠商模型（見 D4）。
 
 ## Mode Selection | 使用前先選模式
 
@@ -89,7 +89,7 @@ At the start, declare the **explore/exploit ratio** and the bet type (incrementa
 | **D1 Frame purity** | Problem embeds a specific solution or a "like X but for Y" framing → fail; must run 5-Whys to the root cause | 問題內嵌特定方案或「像 X 給 Y」→fail；須 5-Whys 到根因 |
 | **D2 Divergence coverage** | Surviving ideas span < 3 independent personas/lenses → fail (modulated by Layer 0 weight); only a round with zero new ideas counts as saturation | 存活想法跨 <3 獨立 persona/透鏡→fail（受第 0 層權重調節）；連一輪零新增才算飽和 |
 | **D3 Cross-session diversity** | Seed is a competitor analogy → fail; Top all from a single lens → fail | 種子是競品類比→fail；Top 全來自單一 lens→fail |
-| **D4 Evaluation de-bias** | Requires ≥3 critics + hard-role Devil's Advocate + Steelman; **pass requires both axes**: (1) an independent context, **and** (2) a declared **model level** requirement using the vendor-neutral labels of [model-selection](../../core/model-selection.md) — naming a concrete vendor model is a violation. Missing either axis → mark `[degraded]` — must NOT be marked pass | 須 ≥3 評審 + 硬角色 Devil's Advocate + Steelman；**pass 須同時滿足兩軸**：(1) 獨立 context，**且** (2) 以 [model-selection](../../core/model-selection.md) 的廠商中立標籤宣告**模型層級**要求——指名具體廠商模型即違規。缺任一軸→標 `[degraded]` 不得標 pass |
+| **D4 Evaluation de-bias** | Requires ≥3 critics + hard-role Devil's Advocate + Steelman; **pass requires both axes**: (1) an independent context, **and** (2) a declared **model level** requirement using the vendor-neutral labels of [model-selection](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) — naming a concrete vendor model is a violation. Missing either axis → mark `[degraded]` — must NOT be marked pass | 須 ≥3 評審 + 硬角色 Devil's Advocate + Steelman；**pass 須同時滿足兩軸**：(1) 獨立 context，**且** (2) 以 [model-selection](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) 的廠商中立標籤宣告**模型層級**要求——指名具體廠商模型即違規。缺任一軸→標 `[degraded]` 不得標 pass |
 
 > **Hard sequence gate | 硬序列閘:** D5–D8 are **forbidden** from being revealed or scored during the divergence period. The CONVERGE critics MUST NOT be invoked before the **last persona** has produced its set.
 >
@@ -188,9 +188,9 @@ Define the problem space clearly before generating ideas.
 >
 > **v3 核心機制：** **persona 集成**——每個 persona 以**思維鏈**在**隔離**狀態下推理——再乘上**多樣性透鏡**。Meincke、Mollick、Terwiesch（2024）發現「思維鏈 + persona」的想法多樣性高於所有受測提示策略，接近人類團體。光衝數量是弱代理；結構性逼出不同視角才是真正槓桿。
 
-> **Model level (divergence side) | 模型層級（發散側）:** a divergence brief gives only a goal and constraints — exactly the trigger of [MS-004](../../core/model-selection.md#rules) / [Criterion 2](../../core/model-selection.md#criterion-2--specification-definiteness規格明確度) in core/model-selection.md: run divergence at **Standard or higher**. Not "the highest level" — that would overstate both what MS-004 says and our evidence. Lagging registry: this choice is validated through the calibration loop's existing **Diversity (D2/D3 lagging observation)** column — no second registry.
+> **Model level (divergence side) | 模型層級（發散側）:** a divergence brief gives only a goal and constraints — exactly the trigger of [MS-004](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md#rules) / [Criterion 2](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md#criterion-2--specification-definiteness規格明確度) in core/model-selection.md: run divergence at **Standard or higher**. Not "the highest level" — that would overstate both what MS-004 says and our evidence. Lagging registry: this choice is validated through the calibration loop's existing **Diversity (D2/D3 lagging observation)** column — no second registry.
 >
-> 發散提示只給目標與約束——正是 core/model-selection.md 的 [MS-004](../../core/model-selection.md#rules)／[Criterion 2](../../core/model-selection.md#criterion-2--specification-definiteness規格明確度) 的觸發條件：發散以 **Standard 或更高**層級執行。不是「最高層級」——那會同時超出 MS-004 所說的與我們的證據。lagging 登記：此選擇由校準回路既有的 **Diversity（D2/D3 滯後觀測）** 欄驗證，不另開第二套登記。
+> 發散提示只給目標與約束——正是 core/model-selection.md 的 [MS-004](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md#rules)／[Criterion 2](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md#criterion-2--specification-definiteness規格明確度) 的觸發條件：發散以 **Standard 或更高**層級執行。不是「最高層級」——那會同時超出 MS-004 所說的與我們的證據。lagging 登記：此選擇由校準回路既有的 **Diversity（D2/D3 滯後觀測）** 欄驗證，不另開第二套登記。
 
 #### Step 2a — Persona ensemble | persona 集成
 
@@ -250,9 +250,9 @@ The "best ideas appear in the second half" pattern (Nijstad) is a **human-group*
 >
 > **v3 核心機制：** **多評審面板**取代單一加權評分者。單一 LLM 是弱且有偏的評估者（Li 等，2025：LLM 強於生成/精煉、弱於評估——人類保留最終裁決權）。三個獨立評審透鏡各自評分後聚合。
 
-> **Critic brief shape — goal + constraints (v4.2) | 評審提示形狀——目標＋約束（v4.2）:** when dispatching the panel, the Devil's Advocate, or the Steelman — above all into independent contexts (`--enhanced`) — the brief MUST be phrased as a **goal plus the constraints the judgment must satisfy**, never as an ordered procedure. D5–D8 and the specificity requirement below are **criteria** ("your judgment must satisfy these"), not **steps** ("do these in this order"). The fixed sentence patterns, the per-criterion 1–5 guides, and the critic weight formulas below stay available as **reference formats** — none of them is a mandatory step. Rationale: [MS-009](../../core/model-selection.md#rules) in core/model-selection.md.
+> **Critic brief shape — goal + constraints (v4.2) | 評審提示形狀——目標＋約束（v4.2）:** when dispatching the panel, the Devil's Advocate, or the Steelman — above all into independent contexts (`--enhanced`) — the brief MUST be phrased as a **goal plus the constraints the judgment must satisfy**, never as an ordered procedure. D5–D8 and the specificity requirement below are **criteria** ("your judgment must satisfy these"), not **steps** ("do these in this order"). The fixed sentence patterns, the per-criterion 1–5 guides, and the critic weight formulas below stay available as **reference formats** — none of them is a mandatory step. Rationale: [MS-009](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md#rules) in core/model-selection.md.
 >
-> 對面板、Devil's Advocate、Steelman 派工時——尤其派入獨立 context（`--enhanced`）——提示**必須**以**目標＋其判斷必須滿足的約束**表達，不得寫成按順序執行的步驟清單。D5–D8 與下方的具體性要求是**判準**（「你的判斷必須滿足這些」），不是**步驟**（「照這個順序做這些事」）。既有固定句型、逐準則 1–5 指南與評審權重公式**保留為參考格式**，皆非必經步驟。理由：core/model-selection.md 的 [MS-009](../../core/model-selection.md#rules)。
+> 對面板、Devil's Advocate、Steelman 派工時——尤其派入獨立 context（`--enhanced`）——提示**必須**以**目標＋其判斷必須滿足的約束**表達，不得寫成按順序執行的步驟清單。D5–D8 與下方的具體性要求是**判準**（「你的判斷必須滿足這些」），不是**步驟**（「照這個順序做這些事」）。既有固定句型、逐準則 1–5 指南與評審權重公式**保留為參考格式**，皆非必經步驟。理由：core/model-selection.md 的 [MS-009](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md#rules)。
 
 #### Step 3a: Multi-critic panel | 多評審面板
 
@@ -294,9 +294,9 @@ The user **must** respond to each before advancing:
 
 **Flag:** `--no-rebuttal` skips this step; report section marked "Rebuttal: skipped".
 
-> **BQS D4 — judge ≠ generator, two axes | BQS D4 — 判官≠產生者，兩軸:** D4 passes **only when both axes hold**. **(1) Seat — independence**: the critics/Devil's Advocate run in an independent context (the `--enhanced` isolated-agent host). **(2) Mind — declared model level**: the review declares its required **model level**, expressed with the vendor-neutral labels of [core/model-selection.md](../../core/model-selection.md); selection basis is that standard's criteria (link, don't restate). Naming a concrete vendor model is a violation — the level labels are the only legal form. Missing either axis → the panel is marked `[degraded]` and **must NOT be marked pass**: an independent context running a literal-following model satisfies the seat axis verbatim and is a fully compliant rubber stamp — recognizing "the same thing under a different name" is judgment work that box-ticking cannot do. On a baseline single context, the panel is same-context self-evaluation — `[degraded]`, never pass, honest but not independent. Do not silently treat a baseline run as a D4 pass.
+> **BQS D4 — judge ≠ generator, two axes | BQS D4 — 判官≠產生者，兩軸:** D4 passes **only when both axes hold**. **(1) Seat — independence**: the critics/Devil's Advocate run in an independent context (the `--enhanced` isolated-agent host). **(2) Mind — declared model level**: the review declares its required **model level**, expressed with the vendor-neutral labels of [core/model-selection.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md); selection basis is that standard's criteria (link, don't restate). Naming a concrete vendor model is a violation — the level labels are the only legal form. Missing either axis → the panel is marked `[degraded]` and **must NOT be marked pass**: an independent context running a literal-following model satisfies the seat axis verbatim and is a fully compliant rubber stamp — recognizing "the same thing under a different name" is judgment work that box-ticking cannot do. On a baseline single context, the panel is same-context self-evaluation — `[degraded]`, never pass, honest but not independent. Do not silently treat a baseline run as a D4 pass.
 >
-> D4 唯有**兩軸同時成立**才可 pass。**(1) 座位——獨立性**：評審/Devil's Advocate 在獨立 context 執行（`--enhanced` 隔離 agent 宿主）。**(2) 心智——宣告模型層級**：評審宣告其**模型層級**要求，以 [core/model-selection.md](../../core/model-selection.md) 的廠商中立標籤表達；選層依據為該標準的判準（引用，不複述）。指名具體廠商模型即違規——層級標籤是唯一合法的表達方式。缺任一軸→面板標 `[degraded]`、**不得標 pass**：獨立 context 跑字面遵循型模型會逐字滿足座位軸，成為一枚完全合規的橡皮圖章——認出「不同名字下的同一件事」是打勾做不到的判斷工作。baseline 單 context 下，面板是同 context 自評，標 `[degraded]`、不得 pass——誠實但非獨立。不得把 baseline 跑當成 D4 pass 靜默通過。
+> D4 唯有**兩軸同時成立**才可 pass。**(1) 座位——獨立性**：評審/Devil's Advocate 在獨立 context 執行（`--enhanced` 隔離 agent 宿主）。**(2) 心智——宣告模型層級**：評審宣告其**模型層級**要求，以 [core/model-selection.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) 的廠商中立標籤表達；選層依據為該標準的判準（引用，不複述）。指名具體廠商模型即違規——層級標籤是唯一合法的表達方式。缺任一軸→面板標 `[degraded]`、**不得標 pass**：獨立 context 跑字面遵循型模型會逐字滿足座位軸，成為一枚完全合規的橡皮圖章——認出「不同名字下的同一件事」是打勾做不到的判斷工作。baseline 單 context 下，面板是同 context 自評，標 `[degraded]`、不得 pass——誠實但非獨立。不得把 baseline 跑當成 D4 pass 靜默通過。
 
 #### Step 3c: BQS Layer 2 — product gate on the Recommended Set | BQS 第 2 層——對推薦集的產物閘
 
@@ -308,7 +308,7 @@ After convergence, apply **D5–D8 to the Recommended Set only** (ideas with Agg
 - **D6 Net benefit:** each idea in the Recommended Set must answer "whose problem / do we actually have it / cost of not doing it"; at least one idea must be eliminated as "not worth doing"; attach a **lagging registry field** (which later signal validates this). | 推薦集中每個想法須答「解誰問題／我們真有嗎／不做的代價」；至少一個淘汰為「不值得做」；掛 **lagging 登記欄**（事後哪個訊號驗證）。
 - **D7 Falsifiability (two-state):** mark `[falsifiable now]` **or** `[need to do X first to define falsification]`. The latter is **routed to a next-step that feeds D8 — it does NOT count as fail**. | 標 `[現可陳述證偽]` **或** `[需先做 X 才能定義證偽]`。後者**轉 next-step 餵 D8——不算 fail**。
 - **D8 Actionability:** every surviving idea needs a next-step decision (including an explicit "defer / not now"); none → fail. | 每個存活想法需 next-step 裁決（含明確「暫不做」）；無 → fail。
-  - A `defer` next-step, and every idea parked in **Seeds (from killed ideas)**, are deferred items under [deferred-item-exit](../../core/deferred-item-exit.md). | `defer` 的 next-step，以及**Seeds（來自被淘汰的想法）**中每個被擱置的想法，皆為 [deferred-item-exit](../../core/deferred-item-exit.md) 所指的延後項目。
+  - A `defer` next-step, and every idea parked in **Seeds (from killed ideas)**, are deferred items under [deferred-item-exit](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deferred-item-exit.md). | `defer` 的 next-step，以及**Seeds（來自被淘汰的想法）**中每個被擱置的想法，皆為 [deferred-item-exit](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deferred-item-exit.md) 所指的延後項目。
 
 > **Meta stop rule (BQS structural rule 1) | Meta 停止規則:** stop iterating when the applied dimensions are all green **and** one more round leaves the **Recommended Set membership unchanged** (set membership, not internal ordering). **Hard cap: 2 rounds.**
 >
@@ -458,10 +458,10 @@ After `/brainstorm` completes, the AI assistant should suggest:
 ## Reference | 參考
 
 - Detailed guide: [guide.md](./guide.md)
-- Model level basis: [core/model-selection.md](../../core/model-selection.md) — the D4 mind axis and the divergence-side level defer to that standard's criteria. **Cite it, don't restate it** — a summary rots when its source is corrected; a pointer does not. | 模型層級依據：D4 心智軸與發散側層級皆以該標準的判準為準。**引用、不複述**——摘要會隨來源被更正而腐壞，指標不會。
+- Model level basis: [core/model-selection.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) — the D4 mind axis and the divergence-side level defer to that standard's criteria. **Cite it, don't restate it** — a summary rots when its source is corrected; a pointer does not. | 模型層級依據：D4 心智軸與發散側層級皆以該標準的判準為準。**引用、不複述**——摘要會隨來源被更正而腐壞，指標不會。
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/brainstorm`](../commands/brainstorm.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/brainstorm`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/brainstorm.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/brainstorm`](../commands/brainstorm.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/brainstorm`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/brainstorm.md#ai-agent-behavior--ai-代理行為)

@@ -100,11 +100,11 @@ After `/atdd` completes, the AI assistant should suggest:
 - [Acceptance Criteria Writing Guide](./acceptance-criteria-guide.md) — Read it when writing or reviewing acceptance criteria.
 - [ATDD Workflow Guide](./atdd-workflow.md) — Read it when running the ATDD cycle end to end.
 - Detailed guide: [guide.md](./guide.md)
-- Core standard: [acceptance-test-driven-development.md](../../core/acceptance-test-driven-development.md)
+- Core standard: [acceptance-test-driven-development.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/acceptance-test-driven-development.md)
 
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/atdd`](../commands/atdd.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/atdd`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/atdd.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/atdd`](../commands/atdd.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/atdd`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/atdd.md#ai-agent-behavior--ai-代理行為)

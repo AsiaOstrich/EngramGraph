@@ -8,7 +8,7 @@ description: |
 
 # TDD Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/tdd-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/tdd-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-07
@@ -288,13 +288,13 @@ If no configuration found and context is unclear:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [TDD Core Standard](../../core/test-driven-development.md)
+- [TDD Core Standard](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md)
 - [TDD Workflow Guide](./tdd-workflow.md)
 - [Language Examples](./language-examples.md)
 
 For related testing standards:
-- [Testing Standards](../../core/testing-standards.md)
-- [Test Completeness Dimensions](../../core/test-completeness-dimensions.md)
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
+- [Test Completeness Dimensions](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-completeness-dimensions.md)
 
 ---
 
@@ -358,11 +358,11 @@ antipatterns:
 
 ## Related Standards
 
-- [Test-Driven Development](../../core/test-driven-development.md) - Core TDD standard
-- [Refactoring Standards](../../core/refactoring-standards.md) - Large-scale refactoring
-- [Testing Standards](../../core/testing-standards.md) - Testing framework
-- [Test Completeness Dimensions](../../core/test-completeness-dimensions.md) - 7 dimensions
-- [Spec-Driven Development](../../core/spec-driven-development.md) - SDD integration
+- [Test-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md) - Core TDD standard
+- [Refactoring Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/refactoring-standards.md) - Large-scale refactoring
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) - Testing framework
+- [Test Completeness Dimensions](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-completeness-dimensions.md) - 7 dimensions
+- [Spec-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md) - SDD integration
 - [Testing Guide Skill](../testing-guide/SKILL.md) - Testing guide
 - [Test Coverage Assistant](../test-coverage-assistant/SKILL.md) - Coverage assistance
 - [Refactoring Assistant](../refactoring-assistant/SKILL.md) - Large-scale refactoring

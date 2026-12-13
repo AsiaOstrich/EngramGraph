@@ -12,7 +12,7 @@ argument-hint: "[pipeline config or stage | Pipeline 配置或階段]"
 
 # CI/CD Pipeline Assistant | CI/CD 管線助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/ci-cd-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/ci-cd-assistant/SKILL.md)
 
 Guide CI/CD pipeline design following industry best practices and DORA metrics.
 
@@ -104,8 +104,8 @@ When `HEAD` is unchanged for a scope (or a change touches only out-of-scope path
 
 ### Advisory vs. gating jobs | 諮詢 vs 閘控作業
 
-Declare each job as **advisory** (failure reported, does not block merge) or **gating** (failure blocks merge). Conflating them blocks on noise or fails to gate on what matters. (Security gates are the Block/Warn/Log specialization — see [`pipeline-security-gates`](../../core/pipeline-security-gates.md).)
-明確宣告每個作業是 **advisory**（回報但不擋合併）或 **gating**（擋合併）。混淆會在雜訊上卡關、或漏掉該擋的。（安全閘門是 Block/Warn/Log 特例——見 [`pipeline-security-gates`](../../core/pipeline-security-gates.md)。）
+Declare each job as **advisory** (failure reported, does not block merge) or **gating** (failure blocks merge). Conflating them blocks on noise or fails to gate on what matters. (Security gates are the Block/Warn/Log specialization — see [`pipeline-security-gates`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/pipeline-security-gates.md).)
+明確宣告每個作業是 **advisory**（回報但不擋合併）或 **gating**（擋合併）。混淆會在雜訊上卡關、或漏掉該擋的。（安全閘門是 Block/Warn/Log 特例——見 [`pipeline-security-gates`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/pipeline-security-gates.md)。）
 
 | Need | GitHub Actions | GitLab CI | Jenkins |
 |------|----------------|-----------|---------|
@@ -140,8 +140,8 @@ After `/ci-cd` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [pipeline-integration-standards.md](../../core/pipeline-integration-standards.md)
-- Core standard: [deployment-standards.md](../../core/deployment-standards.md)
+- Core standard: [pipeline-integration-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/pipeline-integration-standards.md)
+- Core standard: [deployment-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deployment-standards.md)
 
 ## Version History | 版本歷史
 

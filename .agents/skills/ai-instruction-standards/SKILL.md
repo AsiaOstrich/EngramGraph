@@ -10,7 +10,7 @@ description: |
 
 # AI Instruction File Standards Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/ai-instruction-standards/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/ai-instruction-standards/SKILL.md)
 
 **Version**: 2.0.0
 **Last Updated**: 2026-04-28
@@ -18,7 +18,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [AI Instruction File Standards](../../core/ai-instruction-standards.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [AI Instruction File Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-instruction-standards.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## AI Skills Hierarchy | AI 技能層級
 
@@ -302,10 +302,10 @@ After `/ai-instruction-standards` completes, suggest:
 
 ## Related Standards
 
-- [AI Instruction File Standards](../../core/ai-instruction-standards.md) - Core standard
-- [Documentation Writing Standards](../../core/documentation-writing-standards.md) - Writing guidelines
-- [Anti-Hallucination Guidelines](../../core/anti-hallucination.md) - AI accuracy rules
-- [AI-Friendly Architecture](../../core/ai-friendly-architecture.md) - Context optimization
+- [AI Instruction File Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-instruction-standards.md) - Core standard
+- [Documentation Writing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-writing-standards.md) - Writing guidelines
+- [Anti-Hallucination Guidelines](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md) - AI accuracy rules
+- [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md) - Context optimization
 
 ---
 

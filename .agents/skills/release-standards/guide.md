@@ -8,7 +8,7 @@ description: |
 
 # Release Standards
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/release-standards/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/release-standards/SKILL.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2026-01-02
@@ -16,7 +16,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [Versioning](../../core/versioning.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [Versioning](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/versioning.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## Purpose
 
@@ -171,9 +171,9 @@ This project follows **Keep a Changelog** format.
 
 ## Related Standards
 
-- [Versioning](../../core/versioning.md) - Core semantic versioning standard
-- [Changelog Standards](../../core/changelog-standards.md) - Keep a Changelog format
-- [Git Workflow](../../core/git-workflow.md) - Git tagging and release branches
+- [Versioning](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/versioning.md) - Core semantic versioning standard
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md) - Keep a Changelog format
+- [Git Workflow](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/git-workflow.md) - Git tagging and release branches
 
 ---
 

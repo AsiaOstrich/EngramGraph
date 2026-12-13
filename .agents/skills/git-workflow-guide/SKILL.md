@@ -10,7 +10,7 @@ description: |
 
 # Git Workflow Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/git-workflow-guide/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/git-workflow-guide/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2025-12-24
@@ -18,7 +18,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [Git Workflow](../../core/git-workflow.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [Git Workflow](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/git-workflow.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## Purpose
 
@@ -220,9 +220,9 @@ After `/git-flow` completes, the AI assistant should suggest:
 
 ## Related Standards
 
-- [Git Workflow](../../core/git-workflow.md) - Core Git workflow standard
-- [Commit Message Guide](../../core/commit-message-guide.md) - Commit message conventions
-- [Checkin Standards](../../core/checkin-standards.md) - Pre-commit quality gates
+- [Git Workflow](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/git-workflow.md) - Core Git workflow standard
+- [Commit Message Guide](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/commit-message-guide.md) - Commit message conventions
+- [Checkin Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md) - Pre-commit quality gates
 
 ---
 

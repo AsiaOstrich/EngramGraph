@@ -106,7 +106,7 @@ After `/database` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [database-standards.md](../../core/database-standards.md)
+- Core standard: [database-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/database-standards.md)
 
 ## Version History | 版本歷史
 

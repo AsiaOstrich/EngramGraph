@@ -242,11 +242,11 @@ Make the boundary between gates explicit so each axis has an owner and nothing f
 
 | Gate | Scope | When | 範圍 / 時機 |
 |------|-------|------|------|
-| [`behavior-snapshot`](../../core/behavior-snapshot.md) | per-request, **curated** scenarios | pre-UAT CI | per-request、人工 curated 場景；pre-UAT CI |
+| [`behavior-snapshot`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-snapshot.md) | per-request, **curated** scenarios | pre-UAT CI | per-request、人工 curated 場景；pre-UAT CI |
 | Contract tests (above / #112) | response **shape** (keys / types / placement) | unit / integration | response shape（keys/型別/層級）；單元/整合 |
 | **This section (#134)** | **aggregate, data-at-rest semantics of async-written fields, over real volume** | **post-cutover, scheduled, production** | **非同步寫入欄位的聚合、靜態資料語義，跨真實量；post-cutover 排程生產** |
 
-> Cross-ref: [`behavior-snapshot`](../../core/behavior-snapshot.md) (curated golden masters), [`observability-assistant`](../observability-assistant/SKILL.md) (reconciliation schedule + alert templates).
+> Cross-ref: [`behavior-snapshot`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-snapshot.md) (curated golden masters), [`observability-assistant`](../observability-assistant/SKILL.md) (reconciliation schedule + alert templates).
 
 ## Background Job / Side-Effect Completeness | 背景作業／副作用完整性
 
@@ -334,17 +334,17 @@ Verify the new system preserves **idempotency** (a repeated operation does not p
 
 ### Boundary with XSPEC-286 axis ⑥ | 與 XSPEC-286 軸⑥ 邊界
 
-**287 (this section, axis ⑧)** owns **transition legality + temporal correctness** (a domain question). **[XSPEC-286](../../core/performance-standards.md) axis ⑥** owns **concurrency race / isolation** (a performance/contention question). An overlap case — a *concurrent* operation causing an *illegal* transition — has its concurrency aspect in 286 and its transition-legality aspect here; assign the primary owner per the dominant failure mode at landing time.
+**287 (this section, axis ⑧)** owns **transition legality + temporal correctness** (a domain question). **[XSPEC-286](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/performance-standards.md) axis ⑥** owns **concurrency race / isolation** (a performance/contention question). An overlap case — a *concurrent* operation causing an *illegal* transition — has its concurrency aspect in 286 and its transition-legality aspect here; assign the primary owner per the dominant failure mode at landing time.
 
-**287（本節，軸⑧）**負責**轉移合法性 + 時序正確性**（領域問題）；**[XSPEC-286](../../core/performance-standards.md) 軸⑥**負責**並發競態／隔離**（效能/競爭問題）。重疊案例（並發導致非法轉移）的並發面歸 286、轉移合法性面歸本節；落地時依主導失敗模式指派主責。
+**287（本節，軸⑧）**負責**轉移合法性 + 時序正確性**（領域問題）；**[XSPEC-286](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/performance-standards.md) 軸⑥**負責**並發競態／隔離**（效能/競爭問題）。重疊案例（並發導致非法轉移）的並發面歸 286、轉移合法性面歸本節；落地時依主導失敗模式指派主責。
 
 ## Error-Path Completeness | 錯誤路徑完整性
 
 > **Implements**: XSPEC-284 R9 (axis ⑨) → split out as **XSPEC-288**.
 
-The most common migration omission is "happy path migrated, error / degradation / fallback branches dropped in bulk". The happy path has an explicit requirement; error branches are scattered (try/catch layers, custom exception hierarchies, specific error codes) and silently lost. This skill owns the **migration derive + degradation parity** (R1/R3); the **systematic missing-branch gap analysis + error-response differential** (R2/R4) lives in [full-coverage-testing](../../core/full-coverage-testing.md) "Migration Error-Path Completeness".
+The most common migration omission is "happy path migrated, error / degradation / fallback branches dropped in bulk". The happy path has an explicit requirement; error branches are scattered (try/catch layers, custom exception hierarchies, specific error codes) and silently lost. This skill owns the **migration derive + degradation parity** (R1/R3); the **systematic missing-branch gap analysis + error-response differential** (R2/R4) lives in [full-coverage-testing](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/full-coverage-testing.md) "Migration Error-Path Completeness".
 
-最常見的遷移遺漏是「happy path 移了、錯誤／降級／fallback 分支整批被漏」。happy path 有明確需求，錯誤分支散落（try/catch 階層、自訂例外階層、特定錯誤碼）而被靜默遺失。本 skill 負責**遷移 derive + 降級對等**（R1/R3）；**系統性遺漏分支 gap 分析 + 錯誤回應差分**（R2/R4）落在 [full-coverage-testing](../../core/full-coverage-testing.md)「Migration Error-Path Completeness」。
+最常見的遷移遺漏是「happy path 移了、錯誤／降級／fallback 分支整批被漏」。happy path 有明確需求，錯誤分支散落（try/catch 階層、自訂例外階層、特定錯誤碼）而被靜默遺失。本 skill 負責**遷移 derive + 降級對等**（R1/R3）；**系統性遺漏分支 gap 分析 + 錯誤回應差分**（R2/R4）落在 [full-coverage-testing](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/full-coverage-testing.md)「Migration Error-Path Completeness」。
 
 ### Step 1 — Mechanized legacy exception / error-code list (derive, R1) | 機械化例外/錯誤碼清單
 
@@ -366,7 +366,7 @@ legacy 降級模式只在失敗時執行，容易被漏。驗證新系統保留�
 > **Importance ranking**: rank legacy error branches by **production-actual trigger frequency** (#134 "production is the oracle"). A high-frequency prod error branch with no new-system mapping is a hard block; never-fired latent branches are still listed but lower priority.
 > **重要性分級**：依**生產實際觸發頻率**排序（#134「以生產為準」）。高頻生產錯誤分支無對映即硬 block；從未觸發的潛在分支仍列入但較低優先。
 
-> Cross-ref: [full-coverage-testing](../../core/full-coverage-testing.md) Migration Error-Path Completeness (gap report + error-response differential, R2/R4); [behavior-snapshot](../../core/behavior-snapshot.md) (error-response parity).
+> Cross-ref: [full-coverage-testing](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/full-coverage-testing.md) Migration Error-Path Completeness (gap report + error-response differential, R2/R4); [behavior-snapshot](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-snapshot.md) (error-response parity).
 
 ## Rollback Strategy | 回滾策略
 
@@ -425,9 +425,9 @@ Each migration declares, per axis, three things: **derive** (list source) · **d
 
 ## Reference | 參考
 
-- Core standard: [refactoring-standards.md](../../core/refactoring-standards.md)
+- Core standard: [refactoring-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/refactoring-standards.md)
 - Related: [contract-test-assistant](../contract-test-assistant/SKILL.md) — Strategy for ongoing contract verification post-migration
-- Related: [behavior-snapshot](../../core/behavior-snapshot.md) — Curated golden-master parity (3-gate axis ②)
+- Related: [behavior-snapshot](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-snapshot.md) — Curated golden-master parity (3-gate axis ②)
 - Related: [observability-assistant](../observability-assistant/SKILL.md) — Reconciliation schedule + alert rules for post-cutover oracle
 - Framework: XSPEC-284 Legacy Refactor Completeness Framework — 9-axis SSOT
 
@@ -444,9 +444,9 @@ Each migration declares, per axis, three things: **derive** (list source) · **d
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/migrate`](../commands/migrate.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/migrate`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/migrate.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/migrate`](../commands/migrate.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/migrate`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/migrate.md#ai-agent-behavior--ai-代理行為)
 
 ## License | 授權
 

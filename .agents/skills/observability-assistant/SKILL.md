@@ -13,13 +13,13 @@ argument-hint: "[service name or observability topic | 服務名稱或可觀測�
 
 # Observability Assistant | 可觀測性助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/observability-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/observability-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-06-19
 **Applicability**: Claude Code Skills
 
-> **Core Standard**: This skill implements [Observability Standards](../../core/observability-standards.md). For the authoritative methodology (full Metrics/Traces detail, sampling, OTel integration), refer to the core standard.
+> **Core Standard**: This skill implements [Observability Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/observability-standards.md). For the authoritative methodology (full Metrics/Traces detail, sampling, OTel integration), refer to the core standard.
 
 Guide observability implementation across the three pillars: Logs, Metrics, and Traces.
 
@@ -122,6 +122,6 @@ Before deploying a service to production:
 ## Reference | 參考
 
 - Detailed guide: [guide.md](./guide.md) — the three pillars (logs, metrics, traces) in depth. Read it when setting up monitoring, choosing metric types, implementing tracing, or assessing maturity.
-- Core standard: [observability-standards.md](../../core/observability-standards.md)
-- Core standard: [alerting-standards.md](../../core/alerting-standards.md)
-- Core standard: [slo-standards.md](../../core/slo-standards.md)
+- Core standard: [observability-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/observability-standards.md)
+- Core standard: [alerting-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/alerting-standards.md)
+- Core standard: [slo-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/slo-standards.md)

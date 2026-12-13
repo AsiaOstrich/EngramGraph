@@ -12,7 +12,7 @@ argument-hint: "[sprint | release | actions | --technique starfish]"
 
 # Retrospective Assistant | 回顧助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/retrospective-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/retrospective-assistant/SKILL.md)
 
 Guide structured team retrospectives to identify improvements and track action items. Support Sprint and Release retrospective types with multiple facilitation techniques.
 
@@ -54,6 +54,10 @@ Select top 1-3 improvements as action items.
 Review previous actions and track new ones.
 
 檢視過去的行動項目並追蹤新項目。
+
+If the retrospective is about a process where items wait (an action list that keeps growing, a board, a review queue), ask the seven questions of [flow-audit](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/flow-audit.md): does every step have a starter, and does every waiting place have an exit step and a time limit?
+
+若回顧的對象是有項目在等待的流程（越來越長的行動項目清單、看板、審查佇列），就問 [flow-audit](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/flow-audit.md) 的七個問題：每一步有沒有啟動者？每個等待的地方有沒有出口步驟與時限？
 
 ## Retrospective Types | 回顧類型
 
@@ -149,5 +153,5 @@ When `/retrospective actions` is invoked:
 
 ## Reference | 參考
 
-- Core Standard: [retrospective-standards.md](../../core/retrospective-standards.md)
+- Core Standard: [retrospective-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/retrospective-standards.md)
 - Detailed Guide: [guide.md](./guide.md)

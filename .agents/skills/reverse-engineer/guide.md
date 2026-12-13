@@ -8,13 +8,13 @@ description: |
 
 # System Archeology Guide — Reverse Engineering across 3 Dimensions
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/reverse-engineer/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/reverse-engineer/SKILL.md)
 
 **Version**: 2.0.0
 **Last Updated**: 2026-02-12
 **Applicability**: Claude Code Skills
 
-> **Core Standard**: This skill implements [Reverse Engineering Standards](../../core/reverse-engineering-standards.md). For comprehensive methodology documentation accessible by any AI tool, refer to the core standard.
+> **Core Standard**: This skill implements [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md). For comprehensive methodology documentation accessible by any AI tool, refer to the core standard.
 
 ---
 
@@ -75,11 +75,11 @@ This skill provides a **system archeology framework** for reverse engineering ex
 
 ### 1. Anti-Hallucination Compliance
 
-**CRITICAL**: This skill MUST strictly follow [Anti-Hallucination Standards](../../core/anti-hallucination.md).
+**CRITICAL**: This skill MUST strictly follow [Anti-Hallucination Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md).
 
 #### Certainty Labels (from Unified Tag System)
 
-This skill uses **Certainty Tags** for analyzing existing code. See [Anti-Hallucination Standards](../../core/anti-hallucination.md#certainty-classification-tags) for the complete tag reference.
+This skill uses **Certainty Tags** for analyzing existing code. See [Anti-Hallucination Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md#certainty-classification-tags) for the complete tag reference.
 
 | Tag | Use When | Example |
 |-----|----------|---------|
@@ -178,7 +178,7 @@ Becomes:
 **Input**: All analysis results
 **Output**: Draft specification document
 
-**Template**: Use [reverse-spec-template.md](../../templates/reverse-spec-template.md)
+**Template**: Use [reverse-spec-template.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/templates/reverse-spec-template.md)
 
 ### Stage 5: Human Review
 
@@ -496,10 +496,10 @@ This skill auto-detects project configuration:
 
 ## Related Standards
 
-- [Reverse Engineering Standards](../../core/reverse-engineering-standards.md) - **Core methodology standard (primary reference)**
-- [Spec-Driven Development](../../core/spec-driven-development.md) - Output format and review process
-- [Anti-Hallucination Guidelines](../../core/anti-hallucination.md) - Evidence-based analysis requirements
-- [Code Review Checklist](../../core/code-review-checklist.md) - Review guidelines
+- [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md) - **Core methodology standard (primary reference)**
+- [Spec-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md) - Output format and review process
+- [Anti-Hallucination Guidelines](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md) - Evidence-based analysis requirements
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md) - Review guidelines
 
 ---
 

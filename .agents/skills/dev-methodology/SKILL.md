@@ -110,6 +110,6 @@ After `/methodology` completes, the AI assistant should suggest based on the sel
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/methodology`](../commands/methodology.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/methodology`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/methodology.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/methodology`](../commands/methodology.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/methodology`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/methodology.md#ai-agent-behavior--ai-代理行為)

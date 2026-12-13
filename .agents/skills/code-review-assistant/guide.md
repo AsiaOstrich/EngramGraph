@@ -8,7 +8,7 @@ description: |
 
 # Code Review Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/code-review-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/code-review-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2025-12-24
@@ -16,7 +16,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [Code Review Checklist](../../core/code-review-checklist.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## Purpose
 
@@ -201,9 +201,9 @@ BLOCKING, IMPORTANT, SUGGESTION, QUESTION, NOTE
 
 ## Related Standards
 
-- [Code Review Checklist](../../core/code-review-checklist.md) - Core code review standard
-- [Checkin Standards](../../core/checkin-standards.md) - Pre-commit quality gates
-- [Testing Standards](../../core/testing-standards.md) - Testing requirements
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md) - Core code review standard
+- [Checkin Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md) - Pre-commit quality gates
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) - Testing requirements
 
 ---
 

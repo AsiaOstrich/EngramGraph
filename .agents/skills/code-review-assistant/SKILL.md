@@ -84,11 +84,11 @@ After `/code-review` completes, the AI assistant should suggest:
 
 - [Pre-Commit Checklist](./checkin-checklist.md) — Read it before committing, as the pre-commit pass.
 - Detailed guide: [guide.md](./guide.md)
-- Core standard: [code-review-checklist.md](../../core/code-review-checklist.md)
+- Core standard: [code-review-checklist.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
 
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/code-review`](../commands/code-review.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/code-review`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/code-review.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/code-review`](../commands/code-review.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/code-review`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/code-review.md#ai-agent-behavior--ai-代理行為)

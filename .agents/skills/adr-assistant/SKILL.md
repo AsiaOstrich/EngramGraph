@@ -12,7 +12,7 @@ argument-hint: "[create | list | supersede ADR-NNN | 決策主題]"
 
 # ADR Assistant | 架構決策記錄助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/adr-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/adr-assistant/SKILL.md)
 
 Create, manage, and track Architecture Decision Records. Capture the context, options, and rationale behind significant technical decisions.
 
@@ -195,5 +195,5 @@ When the user invokes `/adr supersede [ADR-NNN]`:
 
 ## Reference | 參考
 
-- Core Standard: [adr-standards.md](../../core/adr-standards.md)
+- Core Standard: [adr-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/adr-standards.md)
 - Detailed Guide: [guide.md](./guide.md)

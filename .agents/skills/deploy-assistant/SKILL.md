@@ -12,7 +12,7 @@ argument-hint: "[project type | 專案類型: node/python/docker/go]"
 
 # No-CI/CD Deploy Assistant | 無 CI/CD 部署助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/deploy-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/deploy-assistant/SKILL.md)
 
 Guide reliable deployments in environments without GitHub Actions or GitLab CI, using a three-layer architecture: prevent errors, verify correctness, recover fast.
 
@@ -169,10 +169,10 @@ After `/deploy` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [no-cicd-deployment.md](../../core/no-cicd-deployment.md)
-- Core standard: [deployment-standards.md](../../core/deployment-standards.md)
-- Core standard: [deployment-standards.md § Defensive Deployment Ordering](../../core/deployment-standards.md#defensive-deployment-ordering) — **MANDATORY** extract-verify-then-delete sequence for destructive updates / **強制**遵循 extract-verify-then-delete 順序
-- Core standard: [packaging-standards.md § Archive Format Integrity](../../core/packaging-standards.md#archive-format-integrity) — verify archive format before consuming / 消費 archive 前先驗證格式
+- Core standard: [no-cicd-deployment.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/no-cicd-deployment.md)
+- Core standard: [deployment-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deployment-standards.md)
+- Core standard: [deployment-standards.md § Defensive Deployment Ordering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deployment-standards.md#defensive-deployment-ordering) — **MANDATORY** extract-verify-then-delete sequence for destructive updates / **強制**遵循 extract-verify-then-delete 順序
+- Core standard: [packaging-standards.md § Archive Format Integrity](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/packaging-standards.md#archive-format-integrity) — verify archive format before consuming / 消費 archive 前先驗證格式
 - Related: [ci-cd-assistant](../ci-cd-assistant/SKILL.md) — For environments WITH CI/CD
 
 ## Version History | 版本歷史

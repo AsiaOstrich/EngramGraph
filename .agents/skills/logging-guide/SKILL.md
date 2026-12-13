@@ -11,7 +11,7 @@ description: |
 
 # Logging Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/logging-guide/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/logging-guide/SKILL.md)
 
 **Version**: 1.4.0
 **Last Updated**: 2026-06-19
@@ -19,7 +19,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [Logging Standards](../../core/logging-standards.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [Logging Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## Purpose
 
@@ -91,7 +91,7 @@ hunt with no trace of the call.
 
 For the full catalog (each event's `when` / `must_log` / `must_NOT_log` /
 `rationale` and compliant examples), see the **Mandatory Events** section of the
-[core Logging Standards](../../core/logging-standards.md#mandatory-events).
+[core Logging Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md#mandatory-events).
 
 ## Structured Logging
 
@@ -142,7 +142,7 @@ Use `snake_case` and prefix with domain:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Logging Standards](../../core/logging-standards.md)
+- [Logging Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md)
 
 ### AI-Optimized Format (Token-Efficient)
 
@@ -255,7 +255,7 @@ File-based log sinks **MUST** set **both** rotation triggers — time-based **an
 
 When a log file reaches **≥ 90% of `fileSizeLimitBytes`** at expected end-of-day, **investigate the noise root cause** (noisy retry loop / unbounded debug logging / stack-trace flood) before raising the cap.
 
-> Full specification with per-language recipes (.NET Serilog / Python / Java log4j2 / Node Winston) and the real-incident failure-mode reference: see [Log File Rotation Policy](../../core/logging-standards.md#log-file-rotation-policy) in the core standard.
+> Full specification with per-language recipes (.NET Serilog / Python / Java log4j2 / Node Winston) and the real-incident failure-mode reference: see [Log File Rotation Policy](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md#log-file-rotation-policy) in the core standard.
 
 ## Checklist
 
@@ -332,8 +332,8 @@ After `/logging` completes, the AI assistant should suggest:
 
 ## Related Standards
 
-- [Logging Standards](../../core/logging-standards.md)
-- [Error Code Standards](../../core/error-code-standards.md)
+- [Logging Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md)
+- [Error Code Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/error-code-standards.md)
 
 ---
 

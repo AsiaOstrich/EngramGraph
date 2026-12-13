@@ -1,6 +1,6 @@
 # TDD Workflow Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/tdd-assistant/tdd-workflow.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/tdd-assistant/tdd-workflow.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-07
@@ -656,4 +656,4 @@ How specific should this test be?
 
 - [SKILL.md](./SKILL.md) - TDD Assistant overview
 - [Language Examples](./language-examples.md) - Language-specific TDD
-- [TDD Core Standard](../../core/test-driven-development.md) - Full TDD standard
+- [TDD Core Standard](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md) - Full TDD standard

@@ -8,7 +8,7 @@ description: |
 
 # Commit Message Standards
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/commit-standards/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/commit-standards/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2025-12-24
@@ -16,7 +16,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [Commit Message Guide](../../core/commit-message-guide.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [Commit Message Guide](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/commit-message-guide.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## Purpose
 
@@ -184,8 +184,9 @@ english:
   example: "feat(auth): add OAuth2 Google login support"
 
 traditional_chinese:
-  types: [功能, 修復, 重構, 文件, 樣式, 測試, 效能, 建置, CI, 雜項, 回退, 安全]
-  example: "功能(認證): 新增 OAuth2 Google 登入支援"
+  # English types (same as english), Traditional Chinese subject and body. A Chinese type is not allowed (XSPEC-475).
+  types: [feat, fix, refactor, docs, style, test, perf, build, ci, chore, revert, security]
+  example: "feat(auth): 新增 OAuth2 Google 登入支援"
 
 bilingual:
   format: "type(scope): English subject. 中文主旨.\n\nEnglish body\n\n中文 body\n\nfooter"
@@ -283,9 +284,9 @@ When using bilingual commit messages, the body MUST follow this exact structure:
 
 ## Related Standards
 
-- [Commit Message Guide](../../core/commit-message-guide.md)
-- [Git Workflow](../../core/git-workflow.md)
-- [Changelog Standards](../../core/changelog-standards.md)
+- [Commit Message Guide](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/commit-message-guide.md)
+- [Git Workflow](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/git-workflow.md)
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md)
 
 ---
 

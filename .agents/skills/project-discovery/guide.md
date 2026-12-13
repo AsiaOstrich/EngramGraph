@@ -8,7 +8,7 @@ description: |
 
 # Project Discovery Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/project-discovery/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/project-discovery/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-02-09
@@ -95,8 +95,8 @@ This skill guides you through 6 assessment steps, each referencing existing UDS 
 **Quality Gate**: If test pass rate < 70%, flag as high-risk before proceeding.
 
 **Referenced Standards**:
-- [Testing Standards](../../core/testing-standards.md)
-- [Reverse Engineering Standards](../../core/reverse-engineering-standards.md)
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
+- [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md)
 
 ### Step 0.2: Architecture Understanding
 
@@ -128,8 +128,8 @@ routes → controllers → services → repositories → database
 **Quality Gate**: If no clear module boundaries exist, recommend architectural refactoring before feature work.
 
 **Referenced Standards**:
-- [AI-Friendly Architecture](../../core/ai-friendly-architecture.md)
-- [Reverse Engineering Standards](../../core/reverse-engineering-standards.md)
+- [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md)
+- [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md)
 
 ### Step 0.3: Documentation Inventory
 
@@ -157,8 +157,8 @@ routes → controllers → services → repositories → database
 **Quality Gate**: If README is missing or severely outdated, recommend documentation update as prerequisite.
 
 **Referenced Standards**:
-- [Documentation Structure](../../core/documentation-structure.md)
-- [Changelog Standards](../../core/changelog-standards.md)
+- [Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md)
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md)
 
 ### Step 0.4: Code Review Snapshot
 
@@ -189,8 +189,8 @@ routes → controllers → services → repositories → database
 **Quality Gate**: Any ❌ security finding requires immediate attention before feature work.
 
 **Referenced Standards**:
-- [Anti-Hallucination Guidelines](../../core/anti-hallucination.md)
-- [Code Review Checklist](../../core/code-review-checklist.md)
+- [Anti-Hallucination Guidelines](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md)
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
 
 ### Step 0.5: Dependency & Security Check
 
@@ -218,8 +218,8 @@ routes → controllers → services → repositories → database
 **Quality Gate**: Any critical vulnerability must be patched before adding new features.
 
 **Referenced Standards**:
-- [Security Standards](../../core/security-standards.md)
-- [Check-in Standards](../../core/checkin-standards.md)
+- [Security Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/security-standards.md)
+- [Check-in Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md)
 
 ### Step 0.6: Impact Scope Analysis
 
@@ -251,7 +251,7 @@ routes → controllers → services → repositories → database
 **Quality Gate**: If blast radius exceeds 30% of total modules, recommend incremental approach.
 
 **Referenced Standards**:
-- [Requirement Engineering](../../core/requirement-engineering.md)
+- [Requirement Engineering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/requirement-engineering.md)
 
 ## Discovery Report Template
 
@@ -339,16 +339,16 @@ The Step 0.4 snapshot is a lightweight version of `/code-review`. Use full `/cod
 
 ## Related Standards
 
-- [Reverse Engineering Standards](../../core/reverse-engineering-standards.md) — Deep code analysis methodology
-- [Testing Standards](../../core/testing-standards.md) — Test coverage benchmarks
-- [Security Standards](../../core/security-standards.md) — Vulnerability assessment
-- [AI-Friendly Architecture](../../core/ai-friendly-architecture.md) — Architecture assessment criteria
-- [Documentation Structure](../../core/documentation-structure.md) — Documentation completeness
-- [Changelog Standards](../../core/changelog-standards.md) — Change tracking
-- [Anti-Hallucination Guidelines](../../core/anti-hallucination.md) — Evidence-based analysis
-- [Code Review Checklist](../../core/code-review-checklist.md) — Review methodology
-- [Check-in Standards](../../core/checkin-standards.md) — Quality gates
-- [Requirement Engineering](../../core/requirement-engineering.md) — Impact analysis
+- [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md) — Deep code analysis methodology
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) — Test coverage benchmarks
+- [Security Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/security-standards.md) — Vulnerability assessment
+- [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md) — Architecture assessment criteria
+- [Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md) — Documentation completeness
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md) — Change tracking
+- [Anti-Hallucination Guidelines](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md) — Evidence-based analysis
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md) — Review methodology
+- [Check-in Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md) — Quality gates
+- [Requirement Engineering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/requirement-engineering.md) — Impact analysis
 
 ---
 

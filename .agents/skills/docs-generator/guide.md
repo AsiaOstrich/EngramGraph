@@ -8,7 +8,7 @@ description: |
 
 # Documentation Generator Skill
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/docs-generator/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/docs-generator/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-26
@@ -239,9 +239,9 @@ This skill is designed to be reusable. To use in your project:
 
 ## Related Standards
 
-- [Documentation Writing Standards](../../core/documentation-writing-standards.md)
-- [Documentation Structure](../../core/documentation-structure.md)
-- [AI-Friendly Architecture](../../core/ai-friendly-architecture.md)
+- [Documentation Writing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-writing-standards.md)
+- [Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md)
+- [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md)
 
 ## Version History
 

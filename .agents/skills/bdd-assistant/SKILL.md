@@ -95,11 +95,11 @@ After `/bdd` completes, the AI assistant should suggest:
 - [BDD Workflow Guide](./bdd-workflow.md) — Read it when running discovery, formulation and automation as a cycle.
 - [Gherkin Quick Reference Guide](./gherkin-guide.md) — Read it when writing Given/When/Then and you need the exact syntax.
 - Detailed guide: [guide.md](./guide.md)
-- Core standard: [behavior-driven-development.md](../../core/behavior-driven-development.md)
+- Core standard: [behavior-driven-development.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-driven-development.md)
 
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/bdd`](../commands/bdd.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/bdd`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/bdd.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/bdd`](../commands/bdd.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/bdd`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/bdd.md#ai-agent-behavior--ai-代理行為)

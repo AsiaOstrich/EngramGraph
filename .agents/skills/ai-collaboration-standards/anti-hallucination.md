@@ -1,6 +1,6 @@
 # Anti-Hallucination Guidelines
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/ai-collaboration-standards/anti-hallucination.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/ai-collaboration-standards/anti-hallucination.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2026-01-25
@@ -213,7 +213,7 @@ AI assistants MUST NOT:
 
 ## Related Standards
 
-- [Anti-Hallucination Standards](../../core/anti-hallucination.md)
+- [Anti-Hallucination Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md)
 - [Certainty Labels Reference](./certainty-labels.md)
 
 ---

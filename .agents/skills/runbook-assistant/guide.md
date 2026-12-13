@@ -8,7 +8,7 @@ description: |
 
 # Runbook Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/runbook-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/runbook-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-04-01
@@ -180,16 +180,16 @@ annotations:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Runbook Standards](../../core/runbook-standards.md)
+- [Runbook Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/runbook-standards.md)
 
 ---
 
 ## Related Standards
 
-- [Runbook Standards](../../core/runbook-standards.md) - Core standard
-- [Alerting Standards](../../core/alerting-standards.md) - Alert design and runbook linking
-- [Postmortem Standards](../../core/postmortem-standards.md) - Post-incident review
-- [Observability Standards](../../core/observability-standards.md) - Monitoring and dashboards
+- [Runbook Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/runbook-standards.md) - Core standard
+- [Alerting Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/alerting-standards.md) - Alert design and runbook linking
+- [Postmortem Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/postmortem-standards.md) - Post-incident review
+- [Observability Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/observability-standards.md) - Monitoring and dashboards
 - [Observability Assistant](../observability-assistant/SKILL.md) - Monitoring setup
 - [SLO Assistant](../slo-assistant/SKILL.md) - SLO-based alerting
 

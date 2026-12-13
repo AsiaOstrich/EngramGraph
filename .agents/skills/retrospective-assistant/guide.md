@@ -8,7 +8,7 @@ description: |
 
 # Retrospective Assistant Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/retrospective-assistant/guide.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/retrospective-assistant/guide.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-03-26
@@ -223,5 +223,5 @@ A: Solo retrospectives are still valuable. Use the same template but as a person
 
 ## Reference
 
-- Core Standard: [retrospective-standards.md](../../core/retrospective-standards.md)
+- Core Standard: [retrospective-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/retrospective-standards.md)
 - SKILL: [SKILL.md](./SKILL.md)

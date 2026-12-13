@@ -8,12 +8,12 @@ description: |
 
 # Requirement Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/requirement-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/requirement-assistant/SKILL.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2026-01-28
 **Applicability**: Claude Code Skills
-**Core Standard**: [Requirement Engineering Standards](../../core/requirement-engineering.md)
+**Core Standard**: [Requirement Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/requirement-engineering.md)
 
 ---
 
@@ -204,13 +204,13 @@ This project uses **English** for requirements and issues.
 ## Related Standards
 
 **Core Standard (Theory & Deep Reference)**:
-- [Requirement Engineering Standards](../../core/requirement-engineering.md) - Complete theoretical foundation including IEEE 830, SWEBOK v4.0, ISO 25010
+- [Requirement Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/requirement-engineering.md) - Complete theoretical foundation including IEEE 830, SWEBOK v4.0, ISO 25010
 
 **Related Standards**:
-- [Spec-Driven Development](../../core/spec-driven-development.md) - Specification workflow
-- [Behavior-Driven Development](../../core/behavior-driven-development.md) - Given-When-Then scenarios
-- [Acceptance Test-Driven Development](../../core/acceptance-test-driven-development.md) - ATDD workshops
-- [Checkin Standards](../../core/checkin-standards.md) - Code check-in requirements
+- [Spec-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md) - Specification workflow
+- [Behavior-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-driven-development.md) - Given-When-Then scenarios
+- [Acceptance Test-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/acceptance-test-driven-development.md) - ATDD workshops
+- [Checkin Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md) - Code check-in requirements
 
 ---
 

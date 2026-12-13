@@ -1,6 +1,6 @@
 # TDD Language Examples
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/tdd-assistant/language-examples.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/tdd-assistant/language-examples.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-07
@@ -1273,4 +1273,4 @@ end
 
 - [SKILL.md](./SKILL.md) - TDD Assistant overview
 - [TDD Workflow](./tdd-workflow.md) - Detailed workflow guide
-- [TDD Core Standard](../../core/test-driven-development.md) - Full TDD standard
+- [TDD Core Standard](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md) - Full TDD standard

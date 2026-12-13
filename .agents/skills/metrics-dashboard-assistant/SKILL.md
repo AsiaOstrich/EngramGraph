@@ -165,9 +165,9 @@ After `/metrics` completes, the AI assistant should suggest:
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/metrics`](../commands/metrics.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/metrics`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/metrics.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/metrics`](../commands/metrics.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/metrics`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/metrics.md#ai-agent-behavior--ai-代理行為)
 
 ## License | 授權
 

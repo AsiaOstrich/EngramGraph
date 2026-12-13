@@ -8,7 +8,7 @@ description: |
 
 # Test Coverage Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/test-coverage-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/test-coverage-assistant/SKILL.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2026-01-25
@@ -123,8 +123,8 @@ Feature: ___________________
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Test Completeness Dimensions](../../core/test-completeness-dimensions.md)
-- [Testing Standards](../../core/testing-standards.md)
+- [Test Completeness Dimensions](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-completeness-dimensions.md)
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
 
 ### AI-Optimized Format (Token-Efficient)
 
@@ -270,8 +270,8 @@ We use the 8 Dimensions framework for test coverage.
 
 ## Related Standards
 
-- [Test Completeness Dimensions](../../core/test-completeness-dimensions.md)
-- [Testing Standards](../../core/testing-standards.md)
+- [Test Completeness Dimensions](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-completeness-dimensions.md)
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
 - [Testing Guide](../testing-guide/SKILL.md)
 
 ---

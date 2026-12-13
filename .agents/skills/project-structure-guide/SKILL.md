@@ -10,7 +10,7 @@ description: |
 
 # Project Structure Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/project-structure-guide/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/project-structure-guide/SKILL.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2026-03-04
@@ -169,7 +169,7 @@ After `/project-structure` completes, the AI assistant should suggest:
 ## Related Standards
 
 - [Language-specific patterns](./language-patterns.md) — concrete directory layouts per language (Node.js/TypeScript, Python, Go, and others). Read it when laying out a project in a specific language.
-- [Core: Project Structure](../../core/project-structure.md)
-- [Core: Documentation Structure](../../core/documentation-structure.md)
-- [Guide: File Placement Decision Guide](../../core/guides/file-placement-guide.md)
-- [AI: Project Structure Options](../../ai/options/project-structure/)
+- [Core: Project Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/project-structure.md)
+- [Core: Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md)
+- [Guide: File Placement Decision Guide](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/guides/file-placement-guide.md)
+- [AI: Project Structure Options](https://github.com/AsiaOstrich/universal-dev-standards/tree/main/ai/options/project-structure/)

@@ -121,10 +121,10 @@ Closes #123
 
 ## Traditional Chinese Format | 繁體中文格式
 
-When `output_language` is `traditional-chinese`, use Chinese types and body:
+When `output_language` is `traditional-chinese`, keep the **type English** (feat, fix, docs, ...) and write the **subject and body in Traditional Chinese**. A Chinese type such as `新增` is not allowed:
 
 ```
-功能(認證): 新增 OAuth2 Google 登入支援
+feat(auth): 新增 OAuth2 Google 登入支援
 
 實作 Google OAuth2 認證流程供使用者登入。
 
@@ -150,11 +150,11 @@ After `/commit` completes, the AI assistant should suggest:
 - [Conventional Commits Guide](./conventional-commits.md) — Read it when you need the exact type, scope and format rules.
 - [Output Language Options](./language-options.md) — Read it when deciding which language a commit message is written in.
 - Detailed guide: [guide.md](./guide.md)
-- Core standard: [commit-message-guide.md](../../core/commit-message-guide.md)
+- Core standard: [commit-message-guide.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/commit-message-guide.md)
 
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/commit`](../commands/commit.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/commit`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/commit.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/commit`](../commands/commit.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/commit`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/commit.md#ai-agent-behavior--ai-代理行為)

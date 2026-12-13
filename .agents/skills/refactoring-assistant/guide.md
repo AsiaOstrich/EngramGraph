@@ -8,7 +8,7 @@ description: |
 
 # Refactoring Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/refactoring-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/refactoring-assistant/SKILL.md)
 
 **Version**: 2.0.0
 **Last Updated**: 2026-01-21
@@ -273,16 +273,16 @@ selection_guide:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Refactoring Standards](../../core/refactoring-standards.md)
+- [Refactoring Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/refactoring-standards.md)
 
 ---
 
 ## Related Standards
 
-- [Refactoring Standards](../../core/refactoring-standards.md) - Core standard
-- [Test-Driven Development](../../core/test-driven-development.md) - TDD refactor phase
-- [Code Review Checklist](../../core/code-review-checklist.md) - Refactoring PR review
-- [Checkin Standards](../../core/checkin-standards.md) - Pre-commit requirements
+- [Refactoring Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/refactoring-standards.md) - Core standard
+- [Test-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md) - TDD refactor phase
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md) - Refactoring PR review
+- [Checkin Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md) - Pre-commit requirements
 - [TDD Assistant](../tdd-assistant/SKILL.md) - TDD workflow
 
 ---

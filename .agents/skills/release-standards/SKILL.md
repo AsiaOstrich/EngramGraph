@@ -136,11 +136,11 @@ After `/release` completes, the AI assistant should suggest:
 - [Release Workflow Guide](./release-workflow.md) — Read it when actually cutting a release, step by step.
 - [Semantic Versioning Guide](./semantic-versioning.md) — Read it when deciding whether a change is major, minor or patch.
 - Detailed guide: [guide.md](./guide.md)
-- Core standard: [versioning.md](../../core/versioning.md)
+- Core standard: [versioning.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/versioning.md)
 
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/release`](../commands/release.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/release`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/release.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/release`](../commands/release.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/release`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/release.md#ai-agent-behavior--ai-代理行為)

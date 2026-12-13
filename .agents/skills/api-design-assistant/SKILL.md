@@ -107,7 +107,7 @@ After `/api-design` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [api-design-standards.md](../../core/api-design-standards.md)
+- Core standard: [api-design-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/api-design-standards.md)
 
 ## Version History | 版本歷史
 

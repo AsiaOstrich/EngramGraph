@@ -105,8 +105,8 @@ After `/pr` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [code-review-checklist.md](../../core/code-review-checklist.md)
-- Core standard: [git-workflow.md](../../core/git-workflow.md)
+- Core standard: [code-review-checklist.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
+- Core standard: [git-workflow.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/git-workflow.md)
 
 ## Version History | 版本歷史
 
@@ -117,9 +117,9 @@ After `/pr` completes, the AI assistant should suggest:
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/pr`](../commands/pr.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/pr`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/pr.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/pr`](../commands/pr.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/pr`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/pr.md#ai-agent-behavior--ai-代理行為)
 
 ## License | 授權
 

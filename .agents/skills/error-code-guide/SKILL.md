@@ -10,7 +10,7 @@ description: |
 
 # Error Code Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/error-code-guide/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/error-code-guide/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2025-12-30
@@ -18,7 +18,7 @@ description: |
 
 ---
 
-> **Core Standard**: This skill implements [Error Code Standards](../../core/error-code-standards.md). For comprehensive methodology documentation, refer to the core standard.
+> **Core Standard**: This skill implements [Error Code Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/error-code-standards.md). For comprehensive methodology documentation, refer to the core standard.
 
 ## Purpose
 
@@ -85,7 +85,7 @@ API_NET_408     → API network timeout
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Error Code Standards](../../core/error-code-standards.md)
+- [Error Code Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/error-code-standards.md)
 
 ### AI-Optimized Format (Token-Efficient)
 
@@ -259,8 +259,8 @@ After `/errors` completes, the AI assistant should suggest:
 
 ## Related Standards
 
-- [Error Code Standards](../../core/error-code-standards.md)
-- [Logging Standards](../../core/logging-standards.md)
+- [Error Code Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/error-code-standards.md)
+- [Logging Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md)
 
 ---
 

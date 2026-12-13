@@ -12,7 +12,7 @@ argument-hint: "[incident description or severity | 事故描述或嚴重程度]
 
 # Incident Response Assistant | 事故回應助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/incident-response-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/incident-response-assistant/SKILL.md)
 
 Guide structured incident response from detection through post-mortem.
 
@@ -159,8 +159,8 @@ After `/incident` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [deployment-standards.md](../../core/deployment-standards.md)
-- Core standard: [logging.md](../../core/logging-standards.md)
+- Core standard: [deployment-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/deployment-standards.md)
+- Core standard: [logging.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md)
 
 ## Version History | 版本歷史
 
@@ -172,9 +172,9 @@ After `/incident` completes, the AI assistant should suggest:
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/incident`](../commands/incident.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/incident`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/incident.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/incident`](../commands/incident.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/incident`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/incident.md#ai-agent-behavior--ai-代理行為)
 
 ## License | 授權
 

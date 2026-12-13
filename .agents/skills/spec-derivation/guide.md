@@ -9,13 +9,13 @@ description: |
 
 # Forward Derivation Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/spec-derivation/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/spec-derivation/SKILL.md)
 
 **Version**: 2.0.0
 **Last Updated**: 2026-01-25
 **Applicability**: Claude Code Skills
 
-> **Core Standard**: This skill implements [Forward Derivation Standards](../../core/forward-derivation-standards.md). For comprehensive methodology documentation accessible by any AI tool, refer to the core standard.
+> **Core Standard**: This skill implements [Forward Derivation Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/forward-derivation-standards.md). For comprehensive methodology documentation accessible by any AI tool, refer to the core standard.
 
 ---
 
@@ -95,7 +95,7 @@ Scenario: User login with valid credentials
 
 ### 3. Derivation Tags (from Unified Tag System)
 
-This skill uses **Derivation Tags** for generating new content from specifications. See [Anti-Hallucination Standards](../../core/anti-hallucination.md#certainty-classification-tags) for the complete tag reference.
+This skill uses **Derivation Tags** for generating new content from specifications. See [Anti-Hallucination Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md#certainty-classification-tags) for the complete tag reference.
 
 | Tag | Use When | Example |
 |-----|----------|---------|
@@ -443,12 +443,12 @@ This skill auto-detects project configuration:
 
 ## Related Standards
 
-- [Forward Derivation Standards](../../core/forward-derivation-standards.md) - **Core methodology standard (primary reference)**
-- [Reverse Engineering Standards](../../core/reverse-engineering-standards.md) - Symmetrical counterpart
-- [Spec-Driven Development](../../core/spec-driven-development.md) - Input specification format
-- [Behavior-Driven Development](../../core/behavior-driven-development.md) - BDD output format
-- [Test-Driven Development](../../core/test-driven-development.md) - TDD output usage
-- [Anti-Hallucination Guidelines](../../core/anti-hallucination.md) - Generation compliance
+- [Forward Derivation Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/forward-derivation-standards.md) - **Core methodology standard (primary reference)**
+- [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md) - Symmetrical counterpart
+- [Spec-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md) - Input specification format
+- [Behavior-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-driven-development.md) - BDD output format
+- [Test-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md) - TDD output usage
+- [Anti-Hallucination Guidelines](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md) - Generation compliance
 
 ---
 

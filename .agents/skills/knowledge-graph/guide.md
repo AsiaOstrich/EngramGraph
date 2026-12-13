@@ -65,5 +65,5 @@ Both modes produce the **same answer shape** (a list of connected Specs/Decision
 
 ## Reference | 參考
 
-- [core/knowledge-graph-memory.md](../../core/knowledge-graph-memory.md)
+- [core/knowledge-graph-memory.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/knowledge-graph-memory.md)
 - [EngramGraph](https://github.com/AsiaOstrich/EngramGraph)

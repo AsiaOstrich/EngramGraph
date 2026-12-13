@@ -8,7 +8,7 @@ description: |
 
 # Brainstorm Assistant Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/brainstorm-assistant/guide.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/brainstorm-assistant/guide.md)
 
 **Version**: 4.2.0
 **Last Updated**: 2026-08-21
@@ -596,10 +596,10 @@ BQS v1 是**疊加的品質契約**，不是打掉重練。v3 的一切都保留
 
 | Standard | Relationship |
 |----------|-------------|
-| [Requirement Engineering](../../core/requirement-engineering.md) | Brainstorm output feeds requirement writing |
-| [Spec-Driven Development](../../core/spec-driven-development.md) | Brainstorm output feeds SDD proposals |
-| [Anti-Hallucination](../../core/anti-hallucination.md) | Critic feasibility claims must be evidence-based, not asserted |
-| [Model Selection](../../core/model-selection.md) | The D4 mind axis (declared model level) and the divergence-side level (Standard or higher) defer to this standard's criteria — cited, never restated |
+| [Requirement Engineering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/requirement-engineering.md) | Brainstorm output feeds requirement writing |
+| [Spec-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md) | Brainstorm output feeds SDD proposals |
+| [Anti-Hallucination](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md) | Critic feasibility claims must be evidence-based, not asserted |
+| [Model Selection](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/model-selection.md) | The D4 mind axis (declared model level) and the divergence-side level (Standard or higher) defer to this standard's criteria — cited, never restated |
 
 ---
 

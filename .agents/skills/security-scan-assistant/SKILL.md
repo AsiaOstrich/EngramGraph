@@ -77,7 +77,7 @@ After `/scan` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [security-standards.md](../../core/security-standards.md)
+- Core standard: [security-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/security-standards.md)
 
 ## Version History | 版本歷史
 
@@ -88,9 +88,9 @@ After `/scan` completes, the AI assistant should suggest:
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/scan`](../commands/scan.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/scan`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/scan.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/scan`](../commands/scan.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/scan`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/scan.md#ai-agent-behavior--ai-代理行為)
 
 ## License | 授權
 

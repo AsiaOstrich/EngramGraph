@@ -1,6 +1,6 @@
 # Certainty Labels Reference
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/ai-collaboration-standards/certainty-labels.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/ai-collaboration-standards/certainty-labels.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2026-01-25
@@ -129,7 +129,7 @@ Did you read the actual code/doc?
 ## Related Standards
 
 - [Anti-Hallucination Guidelines](./anti-hallucination.md)
-- [Anti-Hallucination Standards](../../core/anti-hallucination.md)
+- [Anti-Hallucination Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md)
 
 ---
 

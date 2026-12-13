@@ -90,11 +90,11 @@ After `/tdd` completes, the AI assistant should suggest:
 - [TDD Language Examples](./language-examples.md) — Read it when you need a concrete example in a specific language.
 - [TDD Workflow Guide](./tdd-workflow.md) — Read it when running the red-green-refactor cycle end to end.
 - Detailed guide: [guide.md](./guide.md)
-- Core standard: [test-driven-development.md](../../core/test-driven-development.md)
+- Core standard: [test-driven-development.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md)
 
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/tdd`](../commands/tdd.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/tdd`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/tdd.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/tdd`](../commands/tdd.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/tdd`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/tdd.md#ai-agent-behavior--ai-代理行為)

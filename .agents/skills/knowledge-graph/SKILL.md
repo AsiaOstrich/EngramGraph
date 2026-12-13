@@ -12,11 +12,11 @@ argument-hint: "[artifact id, e.g. XSPEC-205 | 產物 id]"
 
 # Knowledge Graph | 知識圖
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/knowledge-graph/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/knowledge-graph/SKILL.md)
 
-Answer structural questions across specs, decisions, and code — *"what is the full impact chain of XSPEC-205?"* — using the [Knowledge Graph Memory](../../core/knowledge-graph-memory.md) relationship schema. Works with or without a graph engine.
+Answer structural questions across specs, decisions, and code — *"what is the full impact chain of XSPEC-205?"* — using the [Knowledge Graph Memory](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/knowledge-graph-memory.md) relationship schema. Works with or without a graph engine.
 
-回答橫跨規格、決策與程式碼的結構性問題——*「XSPEC-205 的完整影響鏈是什麼？」*——依據[知識圖記憶標準](../../core/knowledge-graph-memory.md)的關係 schema。有無圖引擎皆可運作。
+回答橫跨規格、決策與程式碼的結構性問題——*「XSPEC-205 的完整影響鏈是什麼？」*——依據[知識圖記憶標準](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/knowledge-graph-memory.md)的關係 schema。有無圖引擎皆可運作。
 
 > **Implements**: XSPEC-237 Phase 5 — knowledge-graph skill (EngramGraph opt-in)
 
@@ -45,9 +45,9 @@ Detect which mode to use **before** answering:
 
 ## Relationship Schema | 關係 schema
 
-See [knowledge-graph-memory](../../core/knowledge-graph-memory.md). Front-matter fields: `related`, `impacts`, `impacted_by`, `supersedes`, `implements`. Edge derivation: Decision `impacts` Spec → IMPACTS; Decision `supersedes` Decision → SUPERSEDES.
+See [knowledge-graph-memory](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/knowledge-graph-memory.md). Front-matter fields: `related`, `impacts`, `impacted_by`, `supersedes`, `implements`. Edge derivation: Decision `impacts` Spec → IMPACTS; Decision `supersedes` Decision → SUPERSEDES.
 
-關係欄位與邊推導見[知識圖記憶標準](../../core/knowledge-graph-memory.md)。
+關係欄位與邊推導見[知識圖記憶標準](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/knowledge-graph-memory.md)。
 
 ## Next Steps Guidance | 下一步引導
 
@@ -57,6 +57,6 @@ See [knowledge-graph-memory](../../core/knowledge-graph-memory.md). Front-matter
 
 ## Reference | 參考
 
-- Standard: [core/knowledge-graph-memory.md](../../core/knowledge-graph-memory.md)
+- Standard: [core/knowledge-graph-memory.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/knowledge-graph-memory.md)
 - Engine (opt-in): [EngramGraph](https://github.com/AsiaOstrich/EngramGraph) — `engramgraph`
 - Detailed guide: [guide.md](guide.md)

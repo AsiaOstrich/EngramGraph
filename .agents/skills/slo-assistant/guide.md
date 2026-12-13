@@ -8,7 +8,7 @@ description: |
 
 # SLO Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/slo-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/slo-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-04-01
@@ -152,16 +152,16 @@ When defining new services with `/sdd`, add an SLO section:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [SLO Standards](../../core/slo-standards.md)
+- [SLO Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/slo-standards.md)
 
 ---
 
 ## Related Standards
 
-- [SLO Standards](../../core/slo-standards.md) - Core standard
-- [Observability Standards](../../core/observability-standards.md) - Three pillars framework
-- [Alerting Standards](../../core/alerting-standards.md) - SLO-based alerting
-- [Performance Standards](../../core/performance-standards.md) - Performance targets
+- [SLO Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/slo-standards.md) - Core standard
+- [Observability Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/observability-standards.md) - Three pillars framework
+- [Alerting Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/alerting-standards.md) - SLO-based alerting
+- [Performance Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/performance-standards.md) - Performance targets
 - [Observability Assistant](../observability-assistant/SKILL.md) - Monitoring setup
 - [Runbook Assistant](../runbook-assistant/SKILL.md) - Alert response procedures
 

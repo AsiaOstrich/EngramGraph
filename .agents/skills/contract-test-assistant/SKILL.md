@@ -12,7 +12,7 @@ argument-hint: "[verify | consumer | provider | 策略選擇]"
 
 # Contract Test Assistant | 合約測試助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/contract-test-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/contract-test-assistant/SKILL.md)
 
 Guide contract testing strategy selection, setup, and verification for APIs and microservices.
 
@@ -112,7 +112,7 @@ After `/contract-test` completes:
 ## Reference | 參考
 
 - Detailed guide: [guide.md](./guide.md) — contract testing strategy and setup. Read it when configuring Pact/OpenAPI or wiring contract tests into CI.
-- Detailed guide: [contract-testing.md](../../options/testing/contract-testing.md)
+- Detailed guide: [contract-testing.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/options/testing/contract-testing.md)
 - Related: [api-design-assistant](../api-design-assistant/SKILL.md)
 
 ## AI Agent Behavior | AI 代理行為

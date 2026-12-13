@@ -1,6 +1,6 @@
 # Testing Theory Knowledge Base
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/testing-guide/testing-theory.md) | [简体中文](../../locales/zh-CN/skills/testing-guide/testing-theory.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/testing-guide/testing-theory.md) | [简体中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-CN/skills/testing-guide/testing-theory.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-29
@@ -11,7 +11,7 @@
 
 ## Purpose
 
-This document provides the theoretical foundations, educational content, and detailed examples for software testing. It serves as a comprehensive knowledge base to support the actionable rules defined in [Testing Standards](../../core/testing-standards.md).
+This document provides the theoretical foundations, educational content, and detailed examples for software testing. It serves as a comprehensive knowledge base to support the actionable rules defined in [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md).
 
 **Reference Standards**:
 - [ISTQB CTFL v4.0](https://istqb.org/certifications/certified-tester-foundation-level-ctfl-v4-0/)
@@ -2268,11 +2268,11 @@ services:
 
 ## Related Standards
 
-- [Testing Standards](../../core/testing-standards.md) - Actionable rules for AI agents
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) - Actionable rules for AI agents
 - [Testing Pyramid](./testing-pyramid.md) - Detailed pyramid ratios
-- [Test-Driven Development](../../core/test-driven-development.md) - TDD/BDD/ATDD methodology
-- [Test Completeness Dimensions](../../core/test-completeness-dimensions.md) - 8-dimension test coverage
-- [Code Review Checklist](../../core/code-review-checklist.md)
+- [Test-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md) - TDD/BDD/ATDD methodology
+- [Test Completeness Dimensions](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-completeness-dimensions.md) - 8-dimension test coverage
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
 
 ---
 

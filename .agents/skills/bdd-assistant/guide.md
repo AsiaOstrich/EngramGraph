@@ -8,7 +8,7 @@ description: |
 
 # BDD Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/bdd-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/bdd-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-19
@@ -269,14 +269,14 @@ If no configuration found and context is unclear:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [BDD Core Standard](../../core/behavior-driven-development.md)
+- [BDD Core Standard](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-driven-development.md)
 - [BDD Workflow Guide](./bdd-workflow.md)
 - [Gherkin Quick Reference](./gherkin-guide.md)
 
 For related standards:
-- [TDD Standards](../../core/test-driven-development.md)
-- [ATDD Standards](../../core/acceptance-test-driven-development.md)
-- [Testing Standards](../../core/testing-standards.md)
+- [TDD Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md)
+- [ATDD Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/acceptance-test-driven-development.md)
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
 
 ---
 
@@ -294,11 +294,11 @@ For related standards:
 
 ## Related Standards
 
-- [Behavior-Driven Development](../../core/behavior-driven-development.md) - Core BDD standard
-- [Acceptance Test-Driven Development](../../core/acceptance-test-driven-development.md) - ATDD standard
-- [Test-Driven Development](../../core/test-driven-development.md) - TDD standard
-- [Spec-Driven Development](../../core/spec-driven-development.md) - SDD workflow
-- [Testing Standards](../../core/testing-standards.md) - Testing framework
+- [Behavior-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/behavior-driven-development.md) - Core BDD standard
+- [Acceptance Test-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/acceptance-test-driven-development.md) - ATDD standard
+- [Test-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/test-driven-development.md) - TDD standard
+- [Spec-Driven Development](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/spec-driven-development.md) - SDD workflow
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) - Testing framework
 - [TDD Assistant](../tdd-assistant/SKILL.md) - TDD skill
 
 ---

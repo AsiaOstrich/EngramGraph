@@ -1,6 +1,6 @@
 # Project Discovery Workflow Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/project-discovery/workflow.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/project-discovery/workflow.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-02-09
@@ -118,8 +118,8 @@ Look for:
 
 ### Referenced Standards
 
-- [Testing Standards](../../core/testing-standards.md) — Coverage targets, test pyramid
-- [Reverse Engineering Standards](../../core/reverse-engineering-standards.md) — Code scanning methodology
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) — Coverage targets, test pyramid
+- [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md) — Code scanning methodology
 
 ---
 
@@ -166,7 +166,7 @@ Look for:
 
 #### 0.2.4 Assess AI-Friendliness
 
-Check against [AI-Friendly Architecture](../../core/ai-friendly-architecture.md):
+Check against [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md):
 - Clear module boundaries?
 - Discoverable project structure?
 - Consistent naming conventions?
@@ -206,8 +206,8 @@ Check against [AI-Friendly Architecture](../../core/ai-friendly-architecture.md)
 
 ### Referenced Standards
 
-- [AI-Friendly Architecture](../../core/ai-friendly-architecture.md)
-- [Reverse Engineering Standards](../../core/reverse-engineering-standards.md)
+- [AI-Friendly Architecture](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/ai-friendly-architecture.md)
+- [Reverse Engineering Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/reverse-engineering-standards.md)
 
 ---
 
@@ -271,8 +271,8 @@ Compare document dates against recent code changes:
 
 ### Referenced Standards
 
-- [Documentation Structure](../../core/documentation-structure.md)
-- [Changelog Standards](../../core/changelog-standards.md)
+- [Documentation Structure](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/documentation-structure.md)
+- [Changelog Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md)
 
 ---
 
@@ -340,8 +340,8 @@ For each critical path, evaluate:
 
 ### Referenced Standards
 
-- [Anti-Hallucination Guidelines](../../core/anti-hallucination.md)
-- [Code Review Checklist](../../core/code-review-checklist.md)
+- [Anti-Hallucination Guidelines](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md)
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
 
 ---
 
@@ -424,8 +424,8 @@ Check for incompatible licenses in dependency tree.
 
 ### Referenced Standards
 
-- [Security Standards](../../core/security-standards.md)
-- [Check-in Standards](../../core/checkin-standards.md)
+- [Security Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/security-standards.md)
+- [Check-in Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md)
 
 ---
 
@@ -495,7 +495,7 @@ Impact factors:
 
 ### Referenced Standards
 
-- [Requirement Engineering](../../core/requirement-engineering.md)
+- [Requirement Engineering](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/requirement-engineering.md)
 
 ---
 

@@ -1,6 +1,6 @@
 # Testing Pyramid Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/testing-guide/testing-pyramid.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/testing-guide/testing-pyramid.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2025-12-29
@@ -419,8 +419,8 @@ Ratio: UT 70% | IT 20% | E2E 10%
 
 ## Related Standards
 
-- [Testing Standards](../../core/testing-standards.md)
-- [Code Review Checklist](../../core/code-review-checklist.md)
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
 
 ---
 

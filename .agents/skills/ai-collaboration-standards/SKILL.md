@@ -10,7 +10,7 @@ description: |
 
 # AI Collaboration Standards
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/ai-collaboration-standards/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/ai-collaboration-standards/SKILL.md)
 
 **Version**: 1.1.0
 **Last Updated**: 2026-01-25
@@ -199,9 +199,9 @@ After `/ai-collaboration` completes, the AI assistant should suggest:
 
 ## Related Standards
 
-- [Anti-Hallucination Standards](../../core/anti-hallucination.md)
-- [Code Review Checklist](../../core/code-review-checklist.md)
-- [Testing Standards](../../core/testing-standards.md)
+- [Anti-Hallucination Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/anti-hallucination.md)
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md)
 
 ---
 

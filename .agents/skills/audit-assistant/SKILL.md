@@ -36,7 +36,7 @@ status: stable
 
 # Audit Assistant | 審計助手
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/audit-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/audit-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-03-04
@@ -145,8 +145,8 @@ After running audit:
 
 ## Related Standards | 相關規範
 
-- [checkin-standards](../../core/checkin-standards.md) — Code check-in requirements
-- [testing-standards](../../core/testing-standards.md) — Testing requirements
+- [checkin-standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md) — Code check-in requirements
+- [testing-standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) — Testing requirements
 
 ## Version History | 版本歷史
 
@@ -156,4 +156,4 @@ After running audit:
 
 ## License
 
-CC BY 4.0 — See [LICENSE](../../LICENSE) for details.
+CC BY 4.0 — See [LICENSE](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/LICENSE) for details.

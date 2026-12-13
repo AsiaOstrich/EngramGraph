@@ -25,7 +25,7 @@ AI-assisted safety layer for `git push`. Detects protected branches, enforces fo
 
 ## Core Standard | 核心標準
 
-This skill implements [`.standards/push-standards.ai.yaml`](../../.standards/push-standards.ai.yaml).
+This skill implements [`.standards/push-standards.ai.yaml`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/.standards/push-standards.ai.yaml).
 
 ---
 
@@ -210,8 +210,8 @@ push:
 
 | Option File | Mode | Description | 說明 |
 |-------------|------|-------------|------|
-| [`options/push/team-mode.md`](../../options/push/team-mode.md) | `team` | Full collaboration guardrails (default) | 完整協作護欄（預設） |
-| [`options/push/single-owner-mode.md`](../../options/push/single-owner-mode.md) | `single-owner` | Reduced friction for personal repos | 個人 repo 低摩擦模式 |
+| [`options/push/team-mode.md`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/options/push/team-mode.md) | `team` | Full collaboration guardrails (default) | 完整協作護欄（預設） |
+| [`options/push/single-owner-mode.md`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/options/push/single-owner-mode.md) | `single-owner` | Reduced friction for personal repos | 個人 repo 低摩擦模式 |
 
 ---
 
@@ -228,9 +228,9 @@ After `/push` completes, the AI assistant should suggest:
 
 ## Related Standards | 相關標準
 
-- [Push Standards](../../.standards/push-standards.ai.yaml) — Core push safety rules
-- [Git Workflow](../../.standards/git-workflow.ai.yaml) — Branching strategy
-- [Commit Message](../../.standards/commit-message.ai.yaml) — Commit conventions
+- [Push Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/.standards/push-standards.ai.yaml) — Core push safety rules
+- [Git Workflow](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/.standards/git-workflow.ai.yaml) — Branching strategy
+- [Commit Message](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/.standards/commit-message.ai.yaml) — Commit conventions
 - [PR Automation](../pr-automation-assistant/SKILL.md) — Pull Request automation
 
 ---

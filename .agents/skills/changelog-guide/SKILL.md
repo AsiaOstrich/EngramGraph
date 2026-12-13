@@ -99,4 +99,4 @@ After `/changelog` completes, the AI assistant should suggest:
 ## Reference | 參考
 
 - Detailed guide: [guide.md](./guide.md)
-- Core standard: [changelog-standards.md](../../core/changelog-standards.md)
+- Core standard: [changelog-standards.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/changelog-standards.md)

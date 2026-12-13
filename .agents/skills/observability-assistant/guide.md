@@ -8,7 +8,7 @@ description: |
 
 # Observability Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/observability-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/observability-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-04-01
@@ -151,17 +151,17 @@ pre_production_checklist:
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Observability Standards](../../core/observability-standards.md)
-- [Logging Standards](../../core/logging-standards.md)
+- [Observability Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/observability-standards.md)
+- [Logging Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/logging-standards.md)
 
 ---
 
 ## Related Standards
 
-- [Observability Standards](../../core/observability-standards.md) - Core standard
-- [SLO Standards](../../core/slo-standards.md) - SLI/SLO/Error Budget
-- [Alerting Standards](../../core/alerting-standards.md) - Alert design
-- [Performance Standards](../../core/performance-standards.md) - Performance targets
+- [Observability Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/observability-standards.md) - Core standard
+- [SLO Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/slo-standards.md) - SLI/SLO/Error Budget
+- [Alerting Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/alerting-standards.md) - Alert design
+- [Performance Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/performance-standards.md) - Performance targets
 - [SLO Assistant](../slo-assistant/SKILL.md) - SLO workflow
 - [Runbook Assistant](../runbook-assistant/SKILL.md) - Operational procedures
 

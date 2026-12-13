@@ -11,7 +11,7 @@ description: |
 
 # Testing Guide
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/testing-guide/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/testing-guide/SKILL.md)
 
 **Version**: 1.2.0
 **Last Updated**: 2026-01-29
@@ -95,7 +95,7 @@ What do you want to do? | 你想做什麼？
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Testing Standards](../../core/testing-standards.md) - Actionable rules
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) - Actionable rules
 - [Testing Theory](./testing-theory.md) - Educational knowledge base
 - [Testing Pyramid](./testing-pyramid.md) - Detailed pyramid ratios
 - [Test Skeleton Templates](./test-skeleton-templates.md) - Multi-language skeletons for UT/IT/ST/Perf/Contract
@@ -340,9 +340,9 @@ After `/testing` completes, the AI assistant should suggest:
 
 ## Related Standards
 
-- [Testing Standards](../../core/testing-standards.md) - Actionable rules
+- [Testing Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/testing-standards.md) - Actionable rules
 - [Testing Theory](./testing-theory.md) - Educational knowledge base
-- [Code Review Checklist](../../core/code-review-checklist.md)
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md)
 
 ---
 

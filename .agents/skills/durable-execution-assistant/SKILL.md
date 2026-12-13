@@ -111,9 +111,9 @@ After `/durable` completes, the AI assistant should suggest:
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/durable`](../commands/durable.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/durable`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/durable.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/durable`](../commands/durable.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/durable`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/durable.md#ai-agent-behavior--ai-代理行為)
 
 ## License | 授權
 

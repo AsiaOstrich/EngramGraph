@@ -8,7 +8,7 @@ description: |
 
 # Checkin Assistant
 
-> **Language**: English | [繁體中文](../../locales/zh-TW/skills/checkin-assistant/SKILL.md)
+> **Language**: English | [繁體中文](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/locales/zh-TW/skills/checkin-assistant/SKILL.md)
 
 **Version**: 1.0.0
 **Last Updated**: 2026-01-12
@@ -373,15 +373,15 @@ npm run lint
 ## Detailed Guidelines
 
 For complete standards, see:
-- [Checkin Standards](../../core/checkin-standards.md)
+- [Checkin Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md)
 
 ---
 
 ## Related Standards
 
-- [Checkin Standards](../../core/checkin-standards.md) - Core standard
-- [Commit Message Guide](../../core/commit-message-guide.md) - Message format
-- [Code Review Checklist](../../core/code-review-checklist.md) - PR review
+- [Checkin Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/checkin-standards.md) - Core standard
+- [Commit Message Guide](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/commit-message-guide.md) - Message format
+- [Code Review Checklist](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/code-review-checklist.md) - PR review
 - [Code Review Assistant](../code-review-assistant/SKILL.md) - Review skill
 - [Commit Standards Skill](../commit-standards/SKILL.md) - Commit message skill
 

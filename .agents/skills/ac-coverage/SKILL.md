@@ -17,7 +17,7 @@ argument-hint: "[spec file path | 規格檔案路徑]"
 **Last Updated**: 2026-06-19
 **Applicability**: Claude Code Skills
 
-> **Core Standard**: This skill implements [Acceptance Criteria Traceability Standards](../../core/acceptance-criteria-traceability.md). For the authoritative methodology, refer to the core standard.
+> **Core Standard**: This skill implements [Acceptance Criteria Traceability Standards](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/acceptance-criteria-traceability.md). For the authoritative methodology, refer to the core standard.
 
 Analyze Acceptance Criteria (AC) to test traceability and generate coverage reports.
 
@@ -196,14 +196,14 @@ After `/ac-coverage` completes, the AI assistant should suggest:
 
 ## Reference | 參考
 
-- Core standard: [acceptance-criteria-traceability.md](../../core/acceptance-criteria-traceability.md)
-- SPEC: [SPEC-AC-COVERAGE.md](../../docs/specs/skills/SPEC-AC-COVERAGE.md)
+- Core standard: [acceptance-criteria-traceability.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/core/acceptance-criteria-traceability.md)
+- SPEC: [SPEC-AC-COVERAGE.md](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/docs/specs/skills/SPEC-AC-COVERAGE.md)
 - Related: [test-coverage-assistant](../test-coverage-assistant/SKILL.md) (code-level coverage)
 - Related: [checkin-assistant](../checkin-assistant/SKILL.md) (quality gates)
 
 
 ## AI Agent Behavior | AI 代理行為
 
-> 完整的 AI 行為定義請參閱對應的命令文件：[`/ac-coverage`](../commands/ac-coverage.md#ai-agent-behavior--ai-代理行為)
+> 完整的 AI 行為定義請參閱對應的命令文件：[`/ac-coverage`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/ac-coverage.md#ai-agent-behavior--ai-代理行為)
 >
-> For complete AI agent behavior definition, see the corresponding command file: [`/ac-coverage`](../commands/ac-coverage.md#ai-agent-behavior--ai-代理行為)
+> For complete AI agent behavior definition, see the corresponding command file: [`/ac-coverage`](https://github.com/AsiaOstrich/universal-dev-standards/blob/main/skills/commands/ac-coverage.md#ai-agent-behavior--ai-代理行為)
