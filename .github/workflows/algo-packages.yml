@@ -81,6 +81,24 @@ jobs:
         with:
           arch: x64
 
+      # MSVC 14.5x (VS 18) rejects the three lambdas in CompressionMetadata::toString that leave
+      # their return type to deduction (error C3779 from TypeUtils::visit). Spell out `-> uint8_t`,
+      # as their sibling lambdas already do. Fails loudly if the source no longer matches, so a
+      # ryugraph release that fixes it upstream shows up here instead of being silently skipped.
+      - name: Patch ryu-source for MSVC 14.5x (Windows)
+        if: matrix.platform == 'win32'
+        shell: bash
+        working-directory: algowork/node_modules/ryugraph/ryu-source
+        run: |
+          f=src/storage/compression/compression.cpp
+          perl -0pi -e '
+            $n += s/\[&\]<std::floating_point T>\(T\) \{(\s+static constexpr common::idx_t BITPACKING_CHILD_IDX)/[&]<std::floating_point T>(T) -> uint8_t {$1/;
+            $n += s/\[&\]\(common::internalID_t\) \{(\s+return IntegerBitpacking<uint64_t>::getPackingInfo\(\*this\)\.bitWidth;)/[&](common::internalID_t) -> uint8_t {$1/;
+            $n += s/\[&\]<numeric_utils::IsIntegral T>\(\s*T\) \{ return IntegerBitpacking<T>::getPackingInfo\(\*this\)\.bitWidth; \}/[&]<numeric_utils::IsIntegral T>(T) -> uint8_t { return IntegerBitpacking<T>::getPackingInfo(*this).bitWidth; }/;
+            END { print STDERR "patched $n of 3\n"; exit($n == 3 ? 0 : 1) }
+          ' "$f"
+          grep -c -- '-> uint8_t' "$f"
+
       - name: Install cmake (Linux)
         if: matrix.platform == 'linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake
