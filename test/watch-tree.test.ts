@@ -80,7 +80,10 @@ async function sees(path: string): Promise<void> {
 describe("watching a tree one directory at a time", () => {
   it("watches the directories the index walks, not their files and not what is left out", async () => {
     await start();
-    expect(world.watched.sort()).toEqual([dir, join(dir, "lib"), join(dir, "src"), join(dir, "src/deep")]);
+    // Which directories, not how many times: macOS reports the directories made just before the start as well, and each such
+    // event closes a directory's watch and sets it up again. One watch per directory stays open.
+    expect([...new Set(world.watched)].sort()).toEqual([dir, join(dir, "lib"), join(dir, "src"), join(dir, "src/deep")]);
+    expect(world.open.size).toBe(4);
   });
 
   it("reports an edit in a nested directory by its path from the root", async () => {
