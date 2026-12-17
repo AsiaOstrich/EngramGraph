@@ -91,7 +91,7 @@ function specKitHint(unresolved: readonly string[]): string {
   const first = specs[0]!.replace(/\\/g, "/");
   return (
     `\nhint: ${specs.length} of them ${specs.length === 1 ? "is a GitHub Spec Kit spec" : "are GitHub Spec Kit specs"} (<number>-<name>/spec.md), which carry no id. ` +
-    `To index ${first} as a spec, put this front-matter at its very top: ---, then id: SPEC-${SPEC_KIT_SPEC.exec(first)![1]}, then ---`
+    `To index ${first} as a spec, put these three lines at the very top of that file:\n---\nid: SPEC-${SPEC_KIT_SPEC.exec(first)![1]}\n---`
   );
 }
 

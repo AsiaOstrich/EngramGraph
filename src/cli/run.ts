@@ -1177,6 +1177,21 @@ export interface BlindspotsResult {
   skippedLanguages?: Array<{ language: string; label: string; package: string; files: number; reason: string; fix: string }>;
 }
 
+/**
+ * The lines `egr blindspots` and `egr signatures` print for the languages whose files are not in the graph, one per language, with a
+ * newline before the first; empty when there is none. One function, so the two commands cannot say it differently: a report on the
+ * files that were read must never read as a report on the project.
+ */
+export function notInGraphLines(skipped: BlindspotsResult["skippedLanguages"]): string {
+  if (!skipped || skipped.length === 0) return "";
+  return (
+    "\n" +
+    skipped
+      .map((l) => `not in the graph: ${l.files} ${l.label} file(s) — no ${l.label} grammar was installed when they were indexed (${l.package}). ${l.fix}, then egr index again.`)
+      .join("\n")
+  );
+}
+
 /** The skipped-language records of a manifest, in the shape `egr blindspots` and `egr doctor` print. */
 function skippedSummary(manifest: ReturnType<typeof readManifest>): NonNullable<BlindspotsResult["skippedLanguages"]> {
   if (!manifest) return [];
@@ -1228,6 +1243,11 @@ export interface SignaturesResult {
   failureBuckets: FailureBucket[];
   /** Files that failed outright (the sum over `failureBuckets`). */
   filesFailed: number;
+  /**
+   * Languages whose files are NOT in the graph for want of a grammar, as `egr blindspots` has them (absent, not `[]`, when none).
+   * Empty `buckets` then mean "nothing to group among the files that were read", not "the project parsed cleanly".
+   */
+  skippedLanguages?: BlindspotsResult["skippedLanguages"];
 }
 
 /**
@@ -1314,7 +1334,8 @@ export function cmdSignatures(manifestPath: string): SignaturesResult {
       sampleFiles: e.files.slice(0, SIGNATURE_SAMPLE_LIMIT),
     }))
     .sort((a, b) => b.fileCount - a.fileCount || a.signature.localeCompare(b.signature));
-  return { filesWithSignatures, buckets, failureBuckets, filesFailed };
+  const skipped = skippedSummary(manifest);
+  return { filesWithSignatures, buckets, failureBuckets, filesFailed, ...(skipped.length > 0 ? { skippedLanguages: skipped } : {}) };
 }
 
 /**
