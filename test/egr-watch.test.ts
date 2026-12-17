@@ -556,3 +556,80 @@ describe("egr watch argument errors", () => {
     expect(bad.stderr).toMatch(/--debounce must be a whole number/);
   });
 });
+
+describe("0.18 docs review: what `egr watch` prints and how it stops", () => {
+  it("`egr watch . --docs --exclude ...` prints a catch-up command with those options, and pasted into a shell it runs and indexes the Markdown too [egr-watch-printed-command-flags]", async () => {
+    if (process.platform === "win32") return; // the line is quoted for the shell of the platform; a POSIX shell reads it back here
+    const s = scratch();
+    writeFileSync(join(s.proj, "NOTE.md"), "---\nid: SPEC-PRINTED\n---\n# A spec the printed command must index\n");
+    mkdirSync(join(s.proj, "gen out"), { recursive: true });
+    writeFileSync(join(s.proj, "gen out", "skipped.ts"), "export function shouldNotBeIndexed() { return 0; }\n");
+    const child = spawn(process.execPath, [built.cli, "watch", ".", "--docs", "--exclude", "gen out/**", "--debounce", "200"], { cwd: s.proj, env: s.env, stdio: ["ignore", "pipe", "pipe"] });
+    cleanups.push(() => child.kill("SIGKILL"));
+    let out = "";
+    child.stdout!.on("data", (d) => (out += String(d)));
+    const end = Date.now() + 90_000;
+    while (!/\[watch\] ready/.test(out)) {
+      if (child.exitCode !== null) throw new Error(`egr watch exited ${child.exitCode} before ready: ${out}`);
+      if (Date.now() > end) throw new Error(`egr watch was not ready in 90 s: ${out}`);
+      await sleep(100);
+    }
+    const printed = /catching up first with: (egr index .*)$/m.exec(out)?.[1];
+    expect(printed, out).toBe("egr index . --incremental --docs --exclude 'gen out/**'");
+    child.kill("SIGTERM");
+    await until("the watcher to end", 30_000, () => (child.exitCode !== null ? true : undefined));
+
+    // Pasted as printed (`egr` is the built entry here): it indexes the document, which a command without `--docs` would not,
+    // and it leaves out the directory it was told to leave out.
+    const pasted = printed!.replace(/^egr /, `${JSON.stringify(process.execPath)} ${JSON.stringify(built.cli)} `);
+    const r = spawnSync(pasted, { shell: true, cwd: s.proj, env: s.env, encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+    const spec = runEgr(built.cli, ["implementers", "SPEC-PRINTED", "--json"], { env: s.env, cwd: s.work });
+    expect(spec.status, spec.stderr).toBe(0);
+    expect(spec.stdout).toContain("SPEC-PRINTED");
+    const skipped = runEgr(built.cli, ["callers", "shouldNotBeIndexed"], { env: s.env, cwd: s.work });
+    expect(skipped.status, "the excluded directory is not in the graph").not.toBe(0);
+  }, 180_000);
+
+  it("Ctrl-C while the initial index waits for the lock ends the watcher with exit 0 and no `failed` line [egr-watch-stop-while-locked]", async () => {
+    if (process.platform === "win32") return; // SIGINT of a single pid is POSIX
+    const s = scratch();
+    const first = runEgr(built.cli, ["index", s.proj], { env: s.env, cwd: s.work }); // the graph file has to exist for the holder to open it
+    expect(first.status, first.stderr).toBe(0);
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const {Database,Connection}=require(${JSON.stringify(RYU)});
+         try {
+           const db=new Database(${JSON.stringify(s.db)});
+           const c=new Connection(db);
+           c.query("RETURN 1").then(()=>process.stdout.write("held\\n")).catch((e)=>{console.error(String(e));process.exit(3);});
+           setInterval(()=>{},1000);
+         } catch(e){console.error(String(e));process.exit(3);}`,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    cleanups.push(() => holder.kill("SIGKILL"));
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("lock holder did not start")), 20_000);
+      holder.stdout!.on("data", (d) => {
+        if (String(d).includes("held")) {
+          clearTimeout(t);
+          res();
+        }
+      });
+      holder.on("exit", (c) => rej(new Error(`lock holder exited ${c}`)));
+    });
+
+    const w = startWatch(s, ["--debounce", "200"]); // its initial index is refused: the lock is held
+    await w.waitFor(/\[watch\] graph is locked by another writer; retry 1 in \d+ ms \(initial\)/);
+    w.child.kill("SIGINT"); // what Ctrl-C does
+    await until("the watcher to end", 30_000, () => (w.child.exitCode !== null ? true : undefined));
+    expect(w.child.exitCode, `stdout: ${w.out()}\nstderr: ${w.err()}`).toBe(0);
+    expect(w.err()).not.toMatch(/failed/);
+    expect(w.out()).not.toMatch(/failed/);
+    // which line says it depends on whether the signal landed in the back-off sleep or in a retry that had just started
+    expect(w.out()).toMatch(/\[watch\] (stopping: not waiting for the lock any more|stopping: letting the index run in progress finish|stopped before the initial index could run)/);
+  }, 180_000);
+});

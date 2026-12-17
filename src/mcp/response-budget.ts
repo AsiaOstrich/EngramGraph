@@ -23,6 +23,11 @@
  * so "complete" is a statement and not the absence of a field (XSPEC-457 R4 has the same rule for an
  * empty answer: one answer must not look like another).
  *
+ * `truncated: true` with `dropped: 0` and `locatorsOnly: 0` is the answer whose entries are all there and whose frame is not:
+ * a title or the detail of `indexHealth` was left out. A reader who sees `dropped: 0` must not take that for "nothing is
+ * missing", so `budget.frameCut: true` is added exactly then (a frame that is smaller but holds every field of the whole
+ * one is not a cut, and nothing is added). `frameCut` is not in `budget` otherwise.
+ *
  * ## What the limit measures
  *
  * `maxTokens` is `characters / 4`, an approximation (no tokenizer is a dependency), of THE WHOLE TEXT the caller receives:
@@ -86,6 +91,11 @@ export interface Budget {
   locatorsOnly: number;
   /** Entries not shown at all; they are only counted here. */
   dropped: number;
+  /**
+   * Present, and `true`, only when fields of the frame around the lists were left out (a smaller frame was used, or none at all):
+   * `dropped: 0` then says nothing about those fields. Absent when the frame is the whole one.
+   */
+  frameCut?: true;
 }
 
 export interface BudgetEntry {
@@ -132,8 +142,19 @@ export interface BudgetPlan {
   assemble(level: number, parts: Record<string, ListParts>, budget: Budget): Record<string, unknown>;
   /** How many frames `assemble` knows. */
   levels: number;
+  /**
+   * The last frame is a fallback and not the lean one: it is tried only when the lean frame (the one before it) does not fit
+   * the limit itself, and it is never chosen for being the first below a quarter of the limit. Without it, the answer would be
+   * `{ budget }` alone at that point.
+   */
+  fallback?: boolean;
   /** The limit the caller asked for; undefined means no limit (nothing is cut, `budget.truncated` is false). */
   maxTokens: number | undefined;
+  /**
+   * Whether frame `level` has left out a field of the whole frame (level 0). Default: every level above 0 has. A frame that is
+   * smaller in size but holds the same fields is not a cut of the frame, and the answer must not say it is.
+   */
+  frameCutAt?: (level: number) => boolean;
 }
 
 /**
@@ -144,7 +165,7 @@ export interface BudgetPlan {
  */
 export const MAX_TOKENS_NOTE =
   `\`maxTokens\` (optional): a hard limit on the whole answer, about characters / 4 (an estimate), at least ${MIN_MAX_TOKENS}. Give it for a popular function. ` +
-  "What does not fit is cut to a short string in `...Locators` or only counted; `budget.truncated: false` means the list is complete.";
+  "What does not fit is cut to a short string in `...Locators` or only counted; `budget.truncated: false` means the list is complete; `budget.frameCut: true`: fields around the list were left out.";
 
 /** The limit a caller asked for, as the number of characters the whole text may have. */
 export function limitChars(maxTokens: number): number {
@@ -178,6 +199,7 @@ export function applyBudget(plan: BudgetPlan): Record<string, unknown> {
   }
 
   const limit = limitChars(plan.maxTokens);
+  const frameCutAt = plan.frameCutAt ?? ((level: number) => level > 0);
   const lists = plan.lists.map((l) => ({ field: l.field, entries: dedupe(l.entries) }));
   const total = lists.reduce((n, l) => n + l.entries.length, 0);
 
@@ -202,8 +224,9 @@ export function applyBudget(plan: BudgetPlan): Record<string, unknown> {
       });
       parts[l.field] = part;
     });
-    // a smaller frame is itself a cut: fields of the whole frame are not in the answer, so it never says `false`
-    return plan.assemble(level, parts, { truncated: k < total || level > 0, kept: k, locatorsOnly: m, dropped: total - k - m });
+    // a frame that lost a field is itself a cut: fields of the whole frame are not in the answer, so it never says `false`
+    const frameCut = frameCutAt(level);
+    return plan.assemble(level, parts, { truncated: k < total || frameCut, kept: k, locatorsOnly: m, dropped: total - k - m, ...(frameCut ? { frameCut: true as const } : {}) });
   };
   const sizeOf = (level: number, k: number, m: number): number => renderJson(build(level, k, m)).length;
 
@@ -211,11 +234,13 @@ export function applyBudget(plan: BudgetPlan): Record<string, unknown> {
   if (sizeOf(0, total, 0) <= limit) return build(0, total, 0);
 
   // Something has to be cut: the richest frame that leaves the lists their share, else the lean one.
-  const lean = plan.levels - 1;
+  const lean = plan.levels - 1 - (plan.fallback ? 1 : 0);
   let level = 0;
   while (level < lean && sizeOf(level, 0, 0) > limit * FRAME_SHARE_WHEN_CUT) level++;
+  // the lean frame itself does not fit: the fallback frame (what must survive any limit), if the tool has one
+  if (plan.fallback && sizeOf(level, 0, 0) > limit) level = plan.levels - 1;
   // not even the lean frame fits: the answer is `{ budget }` alone, and it says the frame was cut too
-  if (sizeOf(level, 0, 0) > limit) return { budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: total } };
+  if (sizeOf(level, 0, 0) > limit) return { budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: total, frameCut: true } };
 
   // The sizes below only grow with the count, so a bisection finds the last count that fits (0 is checked by the caller).
   const largest = (hi: number, fits: (n: number) => boolean): number => {
@@ -268,16 +293,36 @@ export interface BudgetAnswerOptions {
   base: Record<string, unknown>;
   shorter?: Array<Record<string, unknown>>;
   lean: Record<string, unknown>;
+  /**
+   * The frame for a limit so small that not even `lean` fits: only what must not be lost (the health warning, which languages
+   * are missing). Tried after `lean` does not fit, never in place of it, so a limit that fits `lean` gives what it always gave.
+   */
+  smallest?: Record<string, unknown>;
   lists: BudgetList[];
   maxTokens: number | undefined;
 }
 
+/** `value` as text with the keys of every object in sorted order: two frames that hold the same fields give the same text. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    return `{${Object.keys(value as object).sort().map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
 export function budgetAnswer(opts: BudgetAnswerOptions): Record<string, unknown> {
-  const frames = [opts.base, ...(opts.shorter ?? []), opts.lean];
+  const frames = [opts.base, ...(opts.shorter ?? []), opts.lean, ...(opts.smallest ? [opts.smallest] : [])];
+  // A frame is a cut when what it holds besides the lists differs from the whole frame: a field is missing, or has a shorter form.
+  const noLists = Object.fromEntries(opts.lists.map((l) => [l.field, { full: [], locators: [] } as ListParts]));
+  const wholeFrame = canonical(rebuild(frames[0]!, noLists));
+  const cut = frames.map((f) => canonical(rebuild(f, noLists)) !== wholeFrame);
   return applyBudget({
     lists: opts.lists,
     maxTokens: opts.maxTokens,
     levels: frames.length,
+    fallback: opts.smallest !== undefined,
+    frameCutAt: (level) => cut[level] ?? true,
     assemble: (level, parts, budget) => ({ ...rebuild(frames[level]!, parts), budget }),
   });
 }

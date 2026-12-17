@@ -18,7 +18,7 @@ status: complete
 > 以及参照 [SAGE](https://arxiv.org/abs/2605.12061) 自演化图谱记忆设计的
 > 置信度反馈层（在人工构建的测试图上，有反馈时排序更准；目前没有自动反馈来源）。
 
-**许可：** MIT · **运行环境：** Node.js ≥ 22 · **图数据库：** [Kuzu](https://kuzudb.github.io/)（嵌入式、Cypher）· **无需 LLM**（确定性）· **可完全离线使用**——`god-nodes`／`communities`／`related` 所需的图算法扩展，在 Windows x64、Linux x64 与 macOS 上会随包一起安装
+**许可：** MIT · **运行环境：** Node.js ≥ 22 · **图数据库：** [Kuzu](https://kuzudb.github.io/)（嵌入式、Cypher）· **无需 LLM**（确定性）· **可完全离线使用**——`god-nodes`／`communities`／`related` 所需的图算法扩展，在 Windows x64、Linux x64、Linux ARM64 与 macOS 上会随包一起安装
 
 EngramGraph 是通用引擎。默认行为（“单一 repo + 通用 markdown”）对任何项目
 开箱即用；项目专属行为则通过可插拔的 adapter 提供。SAGE 置信度反馈目前要手动输入：
@@ -43,6 +43,8 @@ npm install -g engramgraph
 ```bash
 npx engramgraph index ./src
 ```
+
+`npm install` 会打印几行关于 `tree-sitter` 的 `npm warn ERESOLVE overriding peer dependency`（有些语法包把较旧的 `tree-sitter` 列为 peer）；这是预期中的、无害的，因为 npm 装的是 `engramgraph` 锁定的那一个 `tree-sitter`，而 `egr` 用到的每个语法都能用它加载（`egr doctor` 会列出）。
 
 ### 接上你的 coding assistant（MCP）
 
@@ -86,10 +88,10 @@ EngramGraph 有**两个**互相独立的原生依赖，而它们的失败方式�
 | macOS x64（Intel）| ✅ 已预构建 | ⚠️ Dart 需编译 | 同上 |
 | Windows x64 | ✅ 已预构建 | ⚠️ Dart 需编译 | 同上——但请看 [Windows](#windows启用-dart-语法)，那里有两个让这件事比听起来难的陷阱 |
 | Windows ARM64 | ❌ **无预构建** | ⚠️ Dart 需编译 | 连图数据库都需要工具链；未经测试 |
-| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已预构建（0.17 起）| ⚠️ Dart 与另外 9 个需编译 | **没有编译器也装得上，但少十种语言**（TypeScript 与 TSX、JavaScript、Python、Go、Java、C#、C/C++、Ruby、Bash、Dart）：`egr index` 与 `egr doctor` 会点名缺哪些（见[下方](#linux-arm64-缺少的语言)）。在 `npm install` **之前**先装好 Python 3、`make` 与 C++ 编译器，全部语言都能用。Rust、C、PHP、Swift、Kotlin 有没有编译器都能用。已在 Debian 13 的 `linux/arm64` 容器实测：安装、`index`、`callers`、`doctor`，以及屏蔽下载站后的 `god-nodes`、`communities`、`related` |
+| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已预构建（0.17 起）| ⚠️ Dart 与另外 9 个需编译 | **没有编译器也装得上，但少十一种语言**（TypeScript、TSX、JavaScript、Python、Go、Java、C#、C++、Ruby、Bash、Dart，来自十个语法包，因为 TypeScript 与 TSX 共用一个；`egr doctor` 按语言计数，并把 C++ 打印成 `C / C++`）：`egr index` 与 `egr doctor` 会点名缺哪些（见[下方](#linux-arm64-缺少的语言)）。在 `npm install` **之前**先装好 Python 3、`make` 与 C++ 编译器，全部语言都能用。Rust、**C**（不是 C++：缺的是 C++）、PHP、Swift、Kotlin 有没有编译器都能用。已在 Debian 13 的 `linux/arm64` 容器实测：安装、`index`、`callers`、`doctor`，以及屏蔽下载站后的 `god-nodes`、`communities`、`related` |
 | Linux x64 或 ARM64，glibc < 2.38（Ubuntu 22.04 LTS 为 2.35、Debian 12“bookworm”为 2.36）| ❌ **上游有问题** | x64：✅ 16 个全部已预构建；ARM64：同上一行 | `ryugraph` 的二进制文件需要 glibc **2.38 或更新**（实测：其 Linux x64 与 arm64 二进制文件中最高的 `GLIBC_` 符号版本都是 `GLIBC_2.38`；Debian 12 的 `linux/arm64` 容器加载不了 arm64 那个），比这些仍常见的 LTS 发行版更新。用 `ldd --version` 检查你的版本 |
 
-**Linux x64 是唯一每种语言都不需要编译器就能安装的平台。** 其他每个平台上，`npm install` 至少会尝试编译 Dart 语法，因为 [`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只发布 `linux-x64` 的预构建二进制文件；在 Linux ARM64 上还会多尝试九个（见下方）。这些语法都是**可选依赖（optional dependency）**：编译失败时 npm 会继续、安装会成功，而 `egr` 会在你索引时告诉你哪个语言不可用。安装期也会有一条前置提示先讲清楚这件事，不必等编译器的错误刷过去才知道。
+**Linux x64 是唯一每种语言都不需要编译器就能安装的平台。** 其他每个平台上，`npm install` 至少会尝试编译 Dart 语法，因为 [`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只发布 `linux-x64` 的预构建二进制文件；在 Linux ARM64 上还会多尝试九个（见下方）。这些语法都是**可选依赖（optional dependency）**：编译失败时 npm 会继续、安装会成功，而 `egr` 会在你索引时告诉你哪个语言不可用。npm 默认不显示安装脚本的输出，所以普通的 `npm install` 过程中看不到提示（`preinstall` 脚本有打印，加 `npm install --foreground-scripts`、在 CI 日志里或设置 `npm_config_foreground_scripts=true` 时才看得到）。看得到的地方：`egr doctor` 会把每个缺少的语言列在 `problems:` 下，`egr index` 则会为项目里有文件的每个缺少语言打印一行 `skipped:`。
 
 > **为什么偏偏是 Dart。** 本项目其他每个语法都提供六种平台/架构的二进制文件（Linux ARM64 那份常常是错的，见下一节）。Dart 是例外，因为它是 npm 上唯一与本项目锁定的 `tree-sitter` 核心 ABI 兼容的 Dart 语法——另外两个**确实**提供完整预构建文件的候选，加载时正常，接着在 `Parser.setLanguage` 里抛错。四个候选的比较记录在 `src/code-graph/grammars.d.ts`。这是一个已知不理想的取舍，之所以保留是因为其他选项更糟；若日后出现维护更好的软件包，值得重新评估。
 
@@ -118,7 +120,7 @@ arm64 引擎其实是用 arm64 文件名发布的 x86-64 二进制文件（[pred
 另外请注意：npm ≥ 11 默认会把原生安装脚本（包括 `ryugraph` 的）挡在批准提示之后。如果 `npm install`
 打印出 `npm warn allow-scripts`，请执行 `npm approve-scripts --all` 后重新安装——否则原生二进制文件永远不会被复制到位。
 
-> **上表这些行是怎么查证的。** `ryugraph` 的部分来自 2026-07-10 的直接调查；Windows x64 那一行来自 2026-08-04 在一台 Windows 11 上的实际安装；语法覆盖范围来自实际读取已发布软件包所带的 `prebuilds/` 目录，并由 `test/language-support.test.ts` 在每次测试运行时重新断言。本表先前的版本引用 [`release-compat-check.yml`](.github/workflows/release-compat-check.yml) 作为自动化发布关卡——**那个引证是错的**：该 workflow 与发布 job 赛跑，在软件包上架 npm 之前就放弃，因此它的矩阵一次都没有执行过，没有任何一次发布真的通过该关卡验证。修复该关卡另案追踪；在它真的会运行之前，请把本表当成人工核查的结果，因为它就是。
+> **上表这些行是怎么查证的。** `ryugraph` 的部分来自 2026-07-10 的直接调查；Windows x64 那一行来自 2026-08-04 在一台 Windows 11 上的实际安装；语法覆盖范围来自实际读取已发布软件包所带的 `prebuilds/` 目录，并由 `test/language-support.test.ts` 在每次测试运行时重新断言。本表先前的版本引用 [`release-compat-check.yml`](../../.github/workflows/release-compat-check.yml) 作为自动化发布关卡——**那个引证是错的**：该 workflow 与发布 job 赛跑，在软件包上架 npm 之前就放弃，因此它的矩阵一次都没有执行过，没有任何一次发布真的通过该关卡验证。修复该关卡另案追踪；在它真的会运行之前，请把本表当成人工核查的结果，因为它就是。
 
 #### Windows：启用 Dart 语法
 
@@ -158,7 +160,7 @@ gyp verb find VS - found VC++ toolset: v143
   纯安全更新。Intel Mac 在 Apple 与 GitHub 两边都是正在淡出的平台。
 
 既然如此，让每次发布都卡在一个可能永远排不到、而且是正在淡出平台的 runner 上，并不合理。改为让
-[`release-compat-check.yml`](.github/workflows/release-compat-check.yml) 里的 `macos-x64-intel-manual`
+[`release-compat-check.yml`](../../.github/workflows/release-compat-check.yml) 里的 `macos-x64-intel-manual`
 以**尽力而为、非阻断**的方式运行 Intel Mac 验证：可通过 `workflow_dispatch` 手动触发、`continue-on-error: true`
 所以永远不会让发布失败，也不挂在 `release: published` 触发条件上，确保真正的发布不会被它卡住。如果你特别
 需要确认 Intel Mac 支持情况，可手动触发该 job 查看结果——但发布流程本身不依赖它。
@@ -379,8 +381,10 @@ repository 里已经存在的 spec／decision 文档。
 
 ## 状态
 
+这份清单是项目的构建顺序，记的是每个阶段完成当天加了什么，所以里面有些数字是当天的数字；数字后来变了的地方，现在的数字写在括号里。
+
 - [x] **Phase 1** — 骨架（MIT、Node 22、ESM+CJS、tsup、vitest）、Kuzu 抽象 +
-      幂等 schema（6 NODE / 7 REL 表）、三个 adapter 接口 + 通用默认、Hono
+      幂等 schema（当时是 6 NODE / 7 REL 表；现在是 6 个节点表与 9 个关系表，见[图谱 schema](#图谱-schema)）、三个 adapter 接口 + 通用默认、Hono
       `GET /health`、`EmbeddedClient`
 - [x] **Phase 2** — CodeGraph：tree-sitter 提取/索引、跨文件 `CALLS` 解析、
       作用域限定的函数 id
@@ -392,7 +396,7 @@ repository 里已经存在的 spec／decision 文档。
       排序的改善已在手工构建、附人工反馈的测试图上验证；两次在真实决策记录历史
       （2026 年 11 月）上的回放，找到的过时事件太少，无法公平检验，因此暂缓
 - [x] **Phase 5** — REST 路由（`/graph/call-chain`、`/graph/impact-analysis`、
-      `/graph/ingest`）、MCP server（5 工具）、独立 `egr` CLI
+      `/graph/ingest`）、MCP server（当时 5 个工具；现在 15 个，其中 11 个在 stdio server 上，见 [MCP](#mcp--在编程助手中使用-engramgraph)）、独立 `egr` CLI
 
 ## 参与贡献
 

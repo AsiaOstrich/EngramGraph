@@ -47,7 +47,9 @@ describe("issue #7", () => {
     const before = p.index("--docs");
     expect(before).toMatch(/^knowledge: 0 specs/m);
     expect(before).toMatch(/hint: 2 of them are GitHub Spec Kit specs/);
-    const told = /To index (\S+) as a spec, put this front-matter at its very top: ---, then (id: SPEC-001), then ---/.exec(before);
+    // The front-matter is shown as the three lines it is, each on its own line, so that it can be copied as it stands.
+    const told = /To index (\S+) as a spec, put these three lines at the very top of that file:\n---\n(id: SPEC-001)\n---\n/.exec(before);
+    expect(told, before).not.toBeNull();
     expect(told?.[1]).toMatch(/specs\/001-time-finder\/spec\.md$/);
 
     const file = join(p.dir, "specs/001-time-finder/spec.md"); // do what the hint says

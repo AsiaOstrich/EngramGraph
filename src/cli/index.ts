@@ -15,7 +15,7 @@ import { graphFollowsBranch, openGraph, resolveDbPath, type GraphLocationOptions
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
 import { TOOLCHAIN_FIX } from "../../language-support.js";
-import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
+import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, notInGraphLines, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
@@ -36,6 +36,7 @@ import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
 import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
+import { escapeTerminalOutput } from "./safe-output.js";
 import { runSetup } from "./setup-command.js";
 import { runPostEditHook } from "./post-edit-hook.js";
 import type { GraphConnection } from "../graph-db/connection.js";
@@ -584,6 +585,10 @@ async function main(): Promise<void> {
   // checkpoint and the exit status come after the printing. See closed-output.ts. Not for the commands that talk to a
   // client or keep running for a reader, where a vanished reader means stop.
   if (cmd !== "mcp" && cmd !== "serve" && cmd !== "watch") ignoreClosedOutput();
+  // Names and text that come from the indexed project are printed for a person, and a person's terminal acts on control
+  // characters: they are written out (`\x1b`) at the stream, for every command at once. See safe-output.ts. Not for the two
+  // commands that speak a protocol on stdout.
+  if (cmd !== "mcp" && cmd !== "serve") escapeTerminalOutput();
 
   if (values.version) return void process.stdout.write(VERSION + "\n");
   if (values.help || !cmd) return void process.stdout.write(HELP + "\n");
@@ -702,12 +707,7 @@ async function main(): Promise<void> {
       const b = d as BlindspotsResult;
       // Files that were never parsed because the grammar is missing are in neither count above; saying "all parsed
       // cleanly" without them would be true of the files read and false of the project.
-      const missing = (b.skippedLanguages ?? []).length
-        ? "\n" +
-          (b.skippedLanguages ?? [])
-            .map((l) => `not in the graph: ${l.files} ${l.label} file(s) — no ${l.label} grammar was installed when they were indexed (${l.package}). ${l.fix}, then egr index again.`)
-            .join("\n")
-        : "";
+      const missing = notInGraphLines(b.skippedLanguages);
       if (b.blindspots.length === 0) {
         if (b.filesIndexed === 0 && (b.skippedLanguages ?? []).length === 0) return "blindspots: no parse-health manifest yet (run `egr index <dir>` first)";
         return (b.skippedLanguages ?? []).length
@@ -799,8 +799,11 @@ async function main(): Promise<void> {
         // so the message never contradicts `egr blindspots` (an older-egr
         // manifest has partial files but no recorded signatures).
         const b = cmdBlindspots(mp);
-        if (b.filesIndexed === 0) return "signatures: no parse-health manifest yet (run `egr index <dir>` first)";
-        if (b.partial > 0) return `signatures: ${b.partial} partial file(s) but no signatures recorded — this manifest predates signature support; re-run \`egr index\` to populate them`;
+        const missing = notInGraphLines(s.skippedLanguages);
+        if (b.filesIndexed === 0 && !missing) return "signatures: no parse-health manifest yet (run `egr index <dir>` first)";
+        if (b.partial > 0) return `signatures: ${b.partial} partial file(s) but no signatures recorded — this manifest predates signature support; re-run \`egr index\` to populate them${missing}`;
+        // The same sentence `egr blindspots` says: the files that were read are not the whole project.
+        if (missing) return `signatures: none among the ${b.filesIndexed} files that were read — but the graph is not the whole project:${missing}`;
         return `signatures: none — all ${b.filesIndexed} indexed files parsed cleanly`;
       }
       const sections: string[] = [];
@@ -828,7 +831,7 @@ async function main(): Promise<void> {
           .join("\n");
         sections.push(`${head}\n${body}`);
       }
-      return sections.join("\n\n");
+      return sections.join("\n\n") + notInGraphLines(s.skippedLanguages);
     });
     return;
   }

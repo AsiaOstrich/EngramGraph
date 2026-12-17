@@ -144,13 +144,35 @@ const INDEX_HEALTH_NOTE =
  */
 function leanHealth(h: IndexHealth | null | undefined): Record<string, unknown> | undefined {
   if (!h) return undefined;
+  const near = h.missingLanguagesNear ? shortNames(h.missingLanguagesNear, "missingLanguagesNear") : {};
   const lean = {
     ...(h.possiblyIncomplete ? { possiblyIncomplete: true } : {}),
-    ...(h.missingLanguagesNear ? { missingLanguagesNear: h.missingLanguagesNear } : {}),
+    ...near,
     ...(h.unavailable !== undefined ? { unavailable: clip(h.unavailable, 80) } : {}),
     ...(h.staleFiles ? { staleFiles: h.staleFiles } : {}),
   };
   return Object.keys(lean).length > 0 ? lean : undefined;
+}
+
+/** How many language names a lean frame names; the rest are counted. The minimum limit (400 characters) has to hold them. */
+const LEAN_LANGUAGE_NAMES = 4;
+/** The longest a language name is in a lean frame. */
+const LEAN_LANGUAGE_NAME_LENGTH = 16;
+
+/** `{ <field>: [the first names, each short], <field>NotShown: how many are not in it }`; the count is only there when there are some. */
+function shortNames(names: readonly string[], field: string, cap = LEAN_LANGUAGE_NAMES, length = LEAN_LANGUAGE_NAME_LENGTH): Record<string, unknown> {
+  const shown = names.slice(0, cap).map((n) => clip(n, length));
+  return { [field]: shown, ...(names.length > shown.length ? { [`${field}NotShown`]: names.length - shown.length } : {}) };
+}
+
+/**
+ * What of `indexHealth` is left in the smallest frame of a limited answer: that the answer may be incomplete and, in the fewest
+ * characters, which languages are missing near it. With the staleness and the "why unknown" fields it would not fit in the
+ * minimum limit next to the lists (400 characters), and a warning that is lost with the frame is worse than a smaller one.
+ */
+function vitalHealth(h: IndexHealth | null | undefined): Record<string, unknown> {
+  if (!h?.possiblyIncomplete) return {};
+  return { indexHealth: { possiblyIncomplete: true, ...(h.missingLanguagesNear ? shortNames(h.missingLanguagesNear, "missingLanguagesNear", 2, 12) : {}) } };
 }
 
 const maxTokensInput = z.number().int().positive().optional();
@@ -376,10 +398,15 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
               callees,
             };
           };
+          // The frame for a limit that not even the lean frame fits (it is tried only then): the question in a few characters, the
+          // lists, and the health warning. Without it the answer was `{ budget }` alone, and the warning that the answer is near
+          // files that are not in the graph was lost with it.
+          const smallest = { symbol: clip(result.symbol, 16), callers: [], callees: [], ...vitalHealth(health) };
           const callChainPlan: BudgetAnswerOptions = {
             base: health ? { ...found, indexHealth: health } : found,
             shorter: [withDefinitions(20), withDefinitions(5)],
             lean,
+            smallest,
             lists: [
               { field: "callers", entries: [...callerNodes].sort(nearer).map(entry) },
               { field: "callees", entries: [...calleeNodes].sort(nearer).map(entry) },
@@ -489,6 +516,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         const implementersPlan: BudgetAnswerOptions = {
           base: health ? { ...result, indexHealth: health } : { ...result },
           lean: { spec: clip(result.spec, 60), modules: [], origin: result.origin, ...(leanHealth(health) ? { indexHealth: leanHealth(health) } : {}) },
+          smallest: { spec: clip(result.spec, 16), modules: [], origin: result.origin, ...vitalHealth(health) },
           // a module is a file: it is its own file locator, and the graph holds no line for it
           lists: [{ field: "modules", entries: result.modules.map((m) => ({ key: `id:${m.module}`, full: m, locator: locatorOf({ id: m.module, file: m.module }) })) }],
           maxTokens,
@@ -524,6 +552,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         const implementedSpecsPlan: BudgetAnswerOptions = {
           base: health ? { ...result, indexHealth: health } : { ...result },
           lean: { module: clip(result.module, 60), specs: [], moduleFound: result.moduleFound, ...(leanHealth(health) ? { indexHealth: leanHealth(health) } : {}) },
+          smallest: { module: clip(result.module, 16), specs: [], moduleFound: result.moduleFound, ...vitalHealth(health) },
           lists: [{ field: "specs", entries: result.specs.map((sp) => ({ key: `id:${sp.id}`, full: sp, locator: sp.id })) }],
           maxTokens,
         };
@@ -632,7 +661,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       title: "Blindspots (where the graph may be incomplete)",
       description:
         "Files that parsed partially or failed outright, from the parse-health manifest — the places the graph may be missing nodes/edges. Use this after a query returns `indexHealth.possiblyIncomplete` to find out WHAT is missing. " +
-        "`skippedLanguages` lists the languages whose files are not in the graph at all (no grammar installed on the machine that indexed), with how many files and what to do; they are in neither `partial` nor `failed`. " +
+        "`skippedLanguages` lists the languages whose files are not in the graph at all (no grammar installed on the machine that indexed), with how many files and what to do; they are in neither `partial` nor `failed`. With a small `maxTokens` they are only named, in `missingLanguages` (`missingLanguagesNotShown` counts the names left out). " +
         "Failed files first, then by number of error nodes. " +
         MAX_TOKENS_NOTE,
       inputSchema: { maxTokens: maxTokensInput },
@@ -655,6 +684,9 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         const blindspotsPlan: BudgetAnswerOptions = {
           base: { ...spots, manifestPresent: existsSync(manifestPath) },
           lean: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], ...(spots.skippedLanguages ? { skippedLanguages: spots.skippedLanguages } : {}), manifestPresent: existsSync(manifestPath) },
+          // When even that does not fit (the detail of a missing language is a package, a reason and a fix), the answer still says
+          // WHICH languages are not in the graph: a limited answer that names none reads as a graph with nothing missing.
+          smallest: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], ...(spots.skippedLanguages ? shortNames(spots.skippedLanguages.map((l) => l.label), "missingLanguages") : {}), manifestPresent: existsSync(manifestPath) },
           lists: [{ field: "blindspots", entries: spots.blindspots.map((b) => ({ key: `id:${b.path}`, full: b, locator: locatorOf({ id: b.path, file: b.path }) })) }],
           maxTokens,
         };
@@ -671,7 +703,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     {
       title: "Unparsed files grouped by cause",
       description:
-        "Files that failed or partially parsed, grouped by root cause rather than listed one by one — turns '584 files' into '1 problem'. Use after `blindspots` when the list is long.",
+        "Files that failed or partially parsed, grouped by root cause rather than listed one by one — turns '584 files' into '1 problem'. Use after `blindspots` when the list is long. Empty groups are about the files that were read: `skippedLanguages` (when present) names the languages whose files are not in the graph.",
       inputSchema: {},
       // Same manifest-file read as blindspots; never opens the graph.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

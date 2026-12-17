@@ -188,6 +188,20 @@ describe("what a query and the diagnostics say afterwards", () => {
     expect(j.skippedLanguages).toEqual([expect.objectContaining({ label: "TypeScript", files: 1 })]);
   });
 
+  it("[656-signatures-not-clean] egr signatures says the same as egr blindspots when a grammar is missing: not 'all parsed cleanly', and it names the language", () => {
+    const r = egr(absentTs, db, ["signatures"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toContain("parsed cleanly");
+    expect(r.stdout).toContain("signatures: none among the 2 files that were read — but the graph is not the whole project:");
+    expect(r.stdout).toContain("not in the graph: 1 TypeScript file(s)");
+    // the sentence is the one `egr blindspots` prints for it, word for word
+    const bs = egr(absentTs, db, ["blindspots"]).stdout;
+    const line = /^not in the graph: .*$/m.exec(bs)![0];
+    expect(r.stdout).toContain(line);
+    const j = JSON.parse(egr(absentTs, db, ["signatures", "--json"]).stdout) as { skippedLanguages: Array<{ label: string; files: number }> };
+    expect(j.skippedLanguages).toEqual([expect.objectContaining({ label: "TypeScript", files: 1 })]);
+  });
+
   it("[656-query-possibly-incomplete-cli] a query whose answer sits next to the left-out file says possibly incomplete and names TypeScript; one far from it does not", () => {
     const near = egr(absentTs, db, ["callers", "helper"]);
     expect(near.status, near.stderr).toBe(0);

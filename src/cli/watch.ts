@@ -223,6 +223,17 @@ function isExcluded(matcher: ExcludeMatcher, segments: readonly string[]): boole
   return false;
 }
 
+/**
+ * `arg` as one word of a command line that a shell reads back as the same argument: as it is when it holds nothing a shell treats
+ * specially, else in quotes (single quotes, except on Windows where `cmd` and PowerShell take double quotes).
+ */
+function shellQuote(arg: string): string {
+  const win = process.platform === "win32";
+  if ((win ? /^[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(arg)) return arg;
+  if (win) return `"${arg.replace(/"/g, '\\"')}"`;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
 export interface WatchOptions {
   dir: string;
   /** Quiet time, in ms, to wait after the last change before indexing. */
@@ -299,18 +310,18 @@ export function startWatch(opts: WatchOptions): Watcher {
   let finish!: (code: number) => void;
   const done = new Promise<number>((r) => (finish = r));
 
+  // The options of `egr watch` that its index runs carry; the printed command is made from the same list.
+  function indexOptionArgs(): string[] {
+    return [
+      ...(opts.docs ? ["--docs"] : []),
+      ...(opts.exclude ?? []).flatMap((e) => ["--exclude", e]),
+      ...(opts.graph !== undefined ? ["--graph", opts.graph] : []),
+      ...(opts.isolation !== undefined ? ["--isolation", opts.isolation] : []),
+    ];
+  }
+
   // The command a user would type, run with the same node and the same arguments this process was started with.
-  const indexArgs = (): string[] => [
-    ...process.execArgv,
-    process.argv[1]!,
-    "index",
-    dir,
-    "--incremental",
-    ...(opts.docs ? ["--docs"] : []),
-    ...(opts.exclude ?? []).flatMap((e) => ["--exclude", e]),
-    ...(opts.graph !== undefined ? ["--graph", opts.graph] : []),
-    ...(opts.isolation !== undefined ? ["--isolation", opts.isolation] : []),
-  ];
+  const indexArgs = (): string[] => [...process.execArgv, process.argv[1]!, "index", dir, "--incremental", ...indexOptionArgs()];
 
   const runIndexOnce = (): Promise<IndexRun> =>
     new Promise((res) => {
@@ -378,6 +389,7 @@ export function startWatch(opts: WatchOptions): Watcher {
     const r = await runIndex(reason);
     running = false;
     if (r.ok) log(`[watch] index done (${reason}): ${r.summary}${timing(startedAt, changedAt)}`);
+    else if (stopping && r.locked) log(`[watch] index not run (${reason}): stopped while waiting for the lock`); // asked to stop: not a failure
     else logError(`[watch] index failed (${reason}); watching on: ${r.stderr.trim().split("\n").slice(-3).join(" | ")}${timing(startedAt, changedAt)}`);
     if (stopping) finish(exitCode);
     else if (pending.size > 0) schedule(); // changes came in while it ran
@@ -396,8 +408,9 @@ export function startWatch(opts: WatchOptions): Watcher {
 
   // The path as the user typed it (`.`, `src`, an absolute path), so a command that is printed can be pasted and run from
   // where `egr watch` was started; the folder's bare name is a different directory from there.
-  const typed = /\s/.test(opts.dir) ? `"${opts.dir}"` : opts.dir;
-  const byHand = `egr index ${typed} --incremental`;
+  // Every option that is passed on to the index run is in it too (`--docs`, `--exclude`, `--graph`, `--isolation`): the command that
+  // is printed must do what the watcher's own runs do, or a user who pastes it indexes something else.
+  const byHand = ["egr", "index", opts.dir, "--incremental", ...indexOptionArgs()].map(shellQuote).join(" ");
 
   let tree: TreeWatch | undefined;
   let head: FSWatcher | undefined;
@@ -447,13 +460,15 @@ export function startWatch(opts: WatchOptions): Watcher {
     stopping = true;
     closeWatches();
     if (timer) clearTimeout(timer);
+    const waitingForLock = wake !== undefined; // in a back-off sleep: no run is in progress, there is nothing to let finish
     wake?.();
     if (signals > 1) {
       child?.kill("SIGKILL");
       finish(1);
       return;
     }
-    if (running) log("[watch] stopping: letting the index run in progress finish (stop again to kill it)");
+    if (running && waitingForLock) log("[watch] stopping: not waiting for the lock any more");
+    else if (running) log("[watch] stopping: letting the index run in progress finish (stop again to kill it)");
     else finish(exitCode);
   };
 
@@ -463,6 +478,13 @@ export function startWatch(opts: WatchOptions): Watcher {
     const startedAt = Date.now();
     const first = await runIndex("initial");
     running = false;
+    if (!first.ok && stopping && first.locked) {
+      // Asked to stop while it was waiting for the lock: the run never started, and stopping on request is not a failure.
+      log("[watch] stopped before the initial index could run: the graph was locked by another writer");
+      closeWatches();
+      finish(exitCode);
+      return;
+    }
     if (!first.ok) {
       logError(`[watch] the initial index failed, not watching: ${first.stderr.trim().split("\n").slice(-3).join(" | ")}`);
       closeWatches();

@@ -14,7 +14,7 @@
 > hand-built test graph, ranking improves when feedback is supplied; no automatic
 > feedback source ships yet).
 
-**License:** MIT · **Runtime:** Node.js ≥ 22 · **Graph DB:** [Kuzu](https://kuzudb.github.io/) (embedded, Cypher) · **No LLM required** (deterministic) · **Works offline** — the graph-algorithm extension behind `god-nodes` / `communities` / `related` is installed with the package on Windows x64, Linux x64 and macOS ([details](#troubleshooting-misleading-native-binary-errors))
+**License:** MIT · **Runtime:** Node.js ≥ 22 · **Graph DB:** [Kuzu](https://kuzudb.github.io/) (embedded, Cypher) · **No LLM required** (deterministic) · **Works offline** — the graph-algorithm extension behind `god-nodes` / `communities` / `related` is installed with the package on Windows x64, Linux x64, Linux ARM64 and macOS ([details](#troubleshooting-misleading-native-binary-errors))
 
 EngramGraph is a general-purpose engine. The defaults ("single repo + generic
 markdown") work out of the box for any project; project-specific behaviour is
@@ -43,6 +43,8 @@ any directory. Or run the CLI without a global install:
 ```bash
 npx engramgraph index ./src
 ```
+
+`npm install` prints several `npm warn ERESOLVE overriding peer dependency` lines about `tree-sitter` (grammar packages that name an older `tree-sitter` as their peer); they are expected and harmless, because npm installs the one `tree-sitter` that `engramgraph` pins and every grammar `egr` uses loads with it (`egr doctor` lists them).
 
 ### Connect it to your coding assistant (MCP)
 
@@ -102,7 +104,7 @@ Prebuilt coverage as of `engramgraph@0.18.0`:
 | macOS x64 (Intel) | ✅ prebuilt | ⚠️ Dart compiles | Same as above |
 | Windows x64 | ✅ prebuilt | ⚠️ Dart compiles | Same as above — see [Windows](#windows-enabling-the-dart-grammar) for the two traps that make this harder than it sounds |
 | Windows ARM64 | ❌ **no prebuilt** | ⚠️ Dart compiles | Needs a toolchain even for the graph database; untested |
-| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (since 0.17) | ⚠️ Dart and 9 more compile | **Installs without a compiler, but without ten languages** (TypeScript and TSX, JavaScript, Python, Go, Java, C#, C/C++, Ruby, Bash, Dart): `egr index` and `egr doctor` name each one that is missing (see [below](#linux-arm64-and-the-missing-languages)). With Python 3, `make` and a C++ compiler installed **before** `npm install`, every language works. Rust, C, PHP, Swift and Kotlin work either way. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers`, `doctor`, and `god-nodes`, `communities` and `related` with the download host blocked |
+| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (since 0.17) | ⚠️ Dart and 9 more compile | **Installs without a compiler, but without eleven languages** (TypeScript, TSX, JavaScript, Python, Go, Java, C#, C++, Ruby, Bash, Dart: ten grammar packages, because TypeScript and TSX share one; `egr doctor` counts the languages and prints C++ as `C / C++`): `egr index` and `egr doctor` name each one that is missing (see [below](#linux-arm64-and-the-missing-languages)). With Python 3, `make` and a C++ compiler installed **before** `npm install`, every language works. Rust, **C** (not C++: C++ is the one that is missing), PHP, Swift and Kotlin work either way. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers`, `doctor`, and `god-nodes`, `communities` and `related` with the download host blocked |
 | Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | x64: ✅ all 16 prebuilt; ARM64: as in the row above | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
 **Linux x64 is the only platform where every language installs with no compiler.** Everywhere
@@ -110,8 +112,12 @@ else, `npm install` tries to compile at least the Dart grammar, because
 [`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart)
 publishes a prebuilt binary for `linux-x64` only. On Linux ARM64 it tries nine more (see
 below). These grammars are **optional dependencies**: if a build fails, npm continues, the
-install succeeds, and `egr` tells you which language is unavailable when you index. An
-install-time notice says so up front, before the compiler output scrolls past.
+install succeeds, and `egr` tells you which language is unavailable when you index. npm hides the
+output of install scripts unless you ask for it, so there is no notice during a normal `npm install`
+(the `preinstall` script prints one, and it shows with `npm install --foreground-scripts`, in CI logs,
+and with `npm_config_foreground_scripts=true`). Where you do see it: `egr doctor` lists every missing
+language under `problems:`, and `egr index` ends with a `skipped:` line for each missing language the
+project has files in.
 
 > **Why Dart specifically.** Every other grammar in this project ships a binary for each of the
 > six platform/arch pairs (the Linux ARM64 ones are often wrong, see the next section).
@@ -498,8 +504,13 @@ structure, and the spec/decision documents your repository already contains.
 
 ## Status
 
+This list is the order the project was built in. It records what each phase added when it was done, so some
+numbers in it are the numbers of that day; where they have changed the current number follows in
+parentheses.
+
 - [x] **Phase 1** — scaffold (MIT, Node 22, ESM+CJS, tsup, vitest), Kuzu
-      abstraction + idempotent schema (6 NODE / 7 REL tables), three adapter
+      abstraction + idempotent schema (6 NODE / 7 REL tables then; 6 node tables and
+      9 relationship tables now, see [Graph schema](#graph-schema)), three adapter
       interfaces + generic defaults, Hono `GET /health`, `EmbeddedClient`
 - [x] **Phase 2** — CodeGraph: tree-sitter extractor/indexer, cross-file `CALLS`
       resolution, scope-qualified function ids
@@ -513,7 +524,8 @@ structure, and the spec/decision documents your repository already contains.
       real decision-record histories (Nov 2026) found too few staleness events
       for a fair test, so this is on hold
 - [x] **Phase 5** — REST routes (`/graph/call-chain`, `/graph/impact-analysis`,
-      `/graph/ingest`), MCP server (5 tools), standalone `egr` CLI
+      `/graph/ingest`), MCP server (5 tools then; 15 now, 11 of them on the stdio server, see
+      [MCP](#mcp--use-engramgraph-from-a-coding-assistant)), standalone `egr` CLI
 
 ## Contributing
 

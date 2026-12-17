@@ -537,3 +537,74 @@ describe("the files can no longer be watched", () => {
     expect(await w.done).toBe(1);
   });
 });
+
+describe("0.18 docs review, B1: the catch-up command that is printed carries every option that is passed on", () => {
+  it("[watch-byhand-flags] says `egr index <dir> --incremental --docs --exclude ... --graph ... --isolation ...`, with each argument quoted so that the line can be pasted", () => {
+    start({ docs: true, exclude: ["a/**", "b"], graph: "my graph.db", isolation: "strict" });
+    const line = lines[0]!;
+    // darwin here (see `beforeEach`): single quotes around what a shell would otherwise split or expand
+    expect(line).toContain(`catching up first with: egr index ${dir} --incremental --docs --exclude 'a/**' --exclude b --graph 'my graph.db' --isolation strict`);
+    // the options the child is spawned with are the ones the printed command names
+    const args = world.children[0]!.args;
+    expect(args.slice(args.indexOf("index"))).toEqual(["index", dir, "--incremental", "--docs", "--exclude", "a/**", "--exclude", "b", "--graph", "my graph.db", "--isolation", "strict"]);
+  });
+
+  it("[watch-byhand-flags-plain] without options the command is the short one it always was", () => {
+    start();
+    expect(lines[0]).toContain(`catching up first with: egr index ${dir} --incremental`);
+    expect(lines[0]!.endsWith(`egr index ${dir} --incremental`)).toBe(true);
+  });
+
+  it("[watch-byhand-flags-blind] the command that the failure messages tell the user to run carries them too", async () => {
+    await startReady({ docs: true, exclude: ["gen/**"] });
+    world.fsw!.emit("error", new Error("EMFILE: too many open files, watch"));
+    await flush();
+    expect(errors.join("\n")).toContain(`index by hand: egr index ${dir} --incremental --docs --exclude 'gen/**'`);
+  });
+});
+
+describe("0.18 docs review, B2: stopping on request while the initial index waits for the lock is not a failure", () => {
+  it("[watch-stop-while-locked] exit 0, no `failed` line, and the log says the wait was given up", async () => {
+    const w = start();
+    await endRun(1, "", LOCK_ERR); // the initial run is refused: the watcher is now in its back-off sleep
+    expect(lines.at(-1)).toContain("graph is locked by another writer; retry 1");
+    w.stop();
+    await flush();
+    expect(await w.done).toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines.join("\n")).not.toMatch(/letting the index run in progress finish/); // nothing is running: it was only waiting
+    expect(lines.join("\n")).toMatch(/stopping: not waiting for the lock any more/);
+    expect(lines).not.toContain("[watch] ready");
+    expect(spawned()).toBe(1); // and no run was started after the stop
+  });
+
+  it("[watch-stop-during-a-locked-run] the stop lands while the refused run is still being read (a retry had just started): same exit 0, no `failed` line", async () => {
+    const w = start();
+    w.stop(); // the run is in flight: it is let finish
+    await endRun(1, "", LOCK_ERR); // and it is refused by the lock
+    expect(await w.done).toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines.join("\n")).toMatch(/stopped before the initial index could run/);
+    expect(spawned()).toBe(1);
+  });
+
+  it("[watch-stop-while-locked-change] the same for a run for a change: no `index failed` line", async () => {
+    const w = await startReady();
+    fsEvent("a.ts");
+    await flush(100);
+    await endRun(1, "", LOCK_ERR);
+    w.stop();
+    await flush();
+    expect(await w.done).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("[watch-stop-real-failure] a real failure of the initial run that was running when the user asked to stop keeps exit 1 and is said", async () => {
+    const w = start();
+    w.stop(); // the run is in flight: it is let finish
+    expect(lines.at(-1)).toBe("[watch] stopping: letting the index run in progress finish (stop again to kill it)");
+    await endRun(2, "", "boom 1\nboom 2");
+    expect(await w.done).toBe(1);
+    expect(errors).toEqual(["[watch] the initial index failed, not watching: boom 1 | boom 2"]);
+  });
+});
