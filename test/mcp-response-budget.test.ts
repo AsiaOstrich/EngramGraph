@@ -442,6 +442,7 @@ if (WRITE_BASELINE) {
       expect(r.json.definitions).toEqual([{ id: "hub.ts#hub", file: "hub.ts", startLine: 2 }]);
       expect(r.json.indexHealth).toBeDefined(); // the manifest of this graph has blindspots in pkg/ and the stale count of the whole graph
       expect((r.json.budget as Budget).truncated).toBe(true); // the answer was cut, and the frame did not stop it from saying so
+      expect((r.json.budget as { frameCut?: boolean }).frameCut).toBeUndefined(); // the list was cut, the frame was not
     });
 
     it("two functions that start on the same line of one file are two entries: an answer that says truncated false holds both, and a cut answer counts both", async () => {
@@ -612,16 +613,16 @@ if (WRITE_BASELINE) {
       const fewEntries = [{ field: "items", entries: [entry(0), entry(1)] }];
       const leanAllWhole = budgetAnswer({ base: { frame: "f".repeat(1500), items: [] }, lean: { frame: "g", items: [] }, lists: fewEntries, maxTokens: 100 });
       expect(leanAllWhole.frame).toBe("g");
-      expect(leanAllWhole.budget).toEqual({ truncated: true, kept: 2, locatorsOnly: 0, dropped: 0 });
+      expect(leanAllWhole.budget).toEqual({ truncated: true, kept: 2, locatorsOnly: 0, dropped: 0, frameCut: true }); // the frame lost a field: `dropped: 0` must not read as "complete"
       const wholeAllWhole = budgetAnswer({ base: { frame: "f", items: [] }, lean: { frame: "g", items: [] }, lists: fewEntries, maxTokens: 100 });
       expect(wholeAllWhole.budget).toEqual({ truncated: false, kept: 2, locatorsOnly: 0, dropped: 0 });
       // a lean frame that is itself too big: nothing but the budget, which counts every entry as dropped
       const bare = budgetAnswer({ base: { frame: "f".repeat(1500), items: [] }, lean: { frame: "g".repeat(1500), items: [] }, lists, maxTokens: 100 });
-      expect(bare).toEqual({ budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: 20 } });
+      expect(bare).toEqual({ budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: 20, frameCut: true } });
       expect(tokensOf(renderJson(bare))).toBeLessThanOrEqual(100);
       // an empty list does not make the answer look complete when its frame had to be cut
       const none = budgetAnswer({ base: { frame: "f".repeat(1500), items: [] }, lean: { frame: "g".repeat(1500), items: [] }, lists: [{ field: "items", entries: [] }], maxTokens: 100 });
-      expect(none).toEqual({ budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: 0 } });
+      expect(none).toEqual({ budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: 0, frameCut: true } });
     });
 
     it("whatever the sizes of the entries and of the limit, the answer is within the limit and kept, locatorsOnly and dropped add up to the entries counted once", () => {
