@@ -157,9 +157,13 @@ function probeUnmatchedFile(path: string, checkShebang: boolean): UnmatchedFileP
 // and "target" (Maven's build-output dir; Gradle's default is "build",
 // already skipped below alongside the pre-existing "dist" entry for the
 // same "generic build-output dir name" reason).
+//
+// Issue #7 adds what Python tools write: "htmlcov" (coverage.py's HTML report, which holds a JavaScript file of
+// coverage.py's own) and the caches of mypy, pytest and ruff.
 export const SKIP_DIRS: ReadonlySet<string> = new Set([
   "node_modules", "dist", ".engram", ".git", "coverage", "bin", "obj",
   "__pycache__", ".venv", "venv", "vendor", "target", "build",
+  "htmlcov", ".mypy_cache", ".pytest_cache", ".ruff_cache",
 ]);
 
 /**

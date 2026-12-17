@@ -276,6 +276,65 @@ export const OTHER_NATIVE_DEPENDENCIES = Object.freeze([
 ]);
 
 /**
+ * Prebuilt binaries that are present under the platform's name and are NOT built
+ * for that platform. `GRAMMARS[].prebuilds` above says which `prebuilds/<platform>/`
+ * directories a package contains; it cannot say whether the file inside is for that
+ * CPU. These nine are not: the file under `prebuilds/linux-arm64/` is an x86-64
+ * binary (read from the ELF header, `e_machine` 62, 2026-12-17, at the versions
+ * egr pins). `node-gyp-build` finds the file, fails to load it on an arm64 machine,
+ * and falls back to compiling the grammar, which needs Python 3, make and a C++
+ * compiler. So on these platforms the package IS compiled from source, whatever
+ * `prebuilds` claims, and `compiledFromSourceOn` says so.
+ *
+ * **One list, three readers.** `scripts/check-prebuilt-arch.mjs` reads the headers
+ * of every grammar package's prebuilds and fails on any wrong file that is not on
+ * this list, AND on any file on this list that has become right (so the list can
+ * only get shorter: when an upstream fix lands and egr upgrades to it, the gate
+ * goes red until the entry is deleted). `compiledFromSourceOn` (below, used by
+ * `egr doctor` and the install-time preflight) reads it to know what is compiled.
+ *
+ * `tree-sitter-rust` is not here: 0.23.3 ships a correct file, egr pins 0.23.3.
+ * Upgrading the others does not clear the list today, measured 2026-12-17: only
+ * rust has a version with both a correct file and a grammar ABI the pinned
+ * `tree-sitter@0.22.4` core accepts (13 to 14); bash, c-sharp, go, javascript and
+ * python have correct files only at ABI 15 (core 0.25), cpp, java, ruby and
+ * typescript have none up to their latest version.
+ */
+export const KNOWN_BROKEN_PREBUILDS = Object.freeze([
+  ...[
+    "tree-sitter-bash",
+    "tree-sitter-c-sharp",
+    "tree-sitter-cpp",
+    "tree-sitter-go",
+    "tree-sitter-java",
+    "tree-sitter-javascript",
+    "tree-sitter-python",
+    "tree-sitter-ruby",
+    "tree-sitter-typescript",
+  ].map((pkg) =>
+    Object.freeze({
+      package: pkg,
+      platform: "linux-arm64",
+      reason:
+        "prebuilds/linux-arm64/ holds an x86-64 binary under the arm64 name (ELF header, measured 2026-12-17); on an arm64 machine npm compiles the grammar from source",
+    }),
+  ),
+]);
+
+/** The entry of {@link KNOWN_BROKEN_PREBUILDS} for `pkg` on `platform`, or `undefined`. */
+export function knownBrokenPrebuild(pkg, platform = currentPlatform()) {
+  return KNOWN_BROKEN_PREBUILDS.find((b) => b.package === pkg && b.platform === platform);
+}
+
+/**
+ * What to do about a language whose grammar is not installed. One sentence, used by
+ * `egr index` (the `skipped:` line), `egr doctor` and the MCP `doctor` tool, so the
+ * three cannot give different advice.
+ */
+export const TOOLCHAIN_FIX =
+  "install Python 3, make and a C++ compiler (Debian/Ubuntu: apt-get install -y python3 make g++; macOS: xcode-select --install), then reinstall engramgraph";
+
+/**
  * Known problems with the native dependencies that are not currently breaking
  * anything, recorded so the next person to hit one does not diagnose it from
  * scratch. // implements XSPEC-365 R5
@@ -330,7 +389,9 @@ export function currentPlatform() {
  * @param {string} [platform] Defaults to the running platform.
  */
 export function compiledFromSourceOn(platform = currentPlatform()) {
-  const grammars = GRAMMARS.filter((g) => !g.prebuilds.includes(platform));
+  // A directory for the platform is not a working binary: a package on
+  // KNOWN_BROKEN_PREBUILDS has one that is for another CPU, so it compiles too.
+  const grammars = GRAMMARS.filter((g) => !g.prebuilds.includes(platform) || knownBrokenPrebuild(g.package, platform) !== undefined);
   const others = OTHER_NATIVE_DEPENDENCIES.filter(
     (d) => !d.prebuilds.includes(platform),
   );

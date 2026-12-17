@@ -11,14 +11,15 @@ import { createServer as createHttpServer } from "node:http";
 import { Readable } from "node:stream";
 
 import pkg from "../../package.json" with { type: "json" };
-import { openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
+import { graphFollowsBranch, openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
+import { TOOLCHAIN_FIX } from "../../language-support.js";
 import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
-import { attemptNote, readIndexHealth, staleNote, describeDefinitionScope, explore, formatExplore, DEFAULT_EXPLORE_LIMIT, DEFAULT_EXPLORE_MAX_CHARS, type IndexHealth } from "../code-graph/index.js";
+import { attemptNote, incompleteNote, readIndexHealth, staleNote, describeDefinitionScope, explore, formatExplore, DEFAULT_EXPLORE_LIMIT, DEFAULT_EXPLORE_MAX_CHARS, type IndexHealth } from "../code-graph/index.js";
 import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
 import { newerGraphVersion, newerGraphWarning } from "../code-graph/egr-version.js";
 import { formatLint } from "../knowledge-graph/lint.js";
@@ -27,6 +28,7 @@ import { callResolutionHint, knowledgeNamingHint } from "./index-hints.js";
 import { READ_ONLY_COMMANDS } from "./read-only-commands.js";
 import { exitAfterFlush } from "./flush-output.js";
 import { SKIP_DIRS } from "./walk.js";
+import { gitHeadDir } from "../graph-db/git-branch.js";
 import { isLockContention } from "../graph-db/lease.js";
 import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS, DEFAULT_COCHANGE_MAX_FILES, DEFAULT_COCHANGE_LIMIT } from "../cochange/index.js";
 import { checkpointOrWarn } from "../graph-db/checkpoint.js";
@@ -418,12 +420,14 @@ Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
 
 Watch: egr watch <dir> [--debounce <ms>]
   Prints "[watch] ready" once the first catch-up index is done, then one
-  "[watch] index done (...)" line per run. A change counts when it is to a file
-  "egr index" would read (a source extension, no extension at all, or .md with
-  --docs) outside the directories index never walks and outside --exclude; the
-  graph's own files never start a run. A run that finds the graph locked by
+  "[watch] index done (...)" line per run, with its time and how long it took. A
+  change counts when it is to a file "egr index" would read (a source extension, no
+  extension at all, or .md with --docs) outside the directories index never walks and
+  outside --exclude; the graph's own files never start a run. A run that finds the graph locked by
   another process is retried after 0.5 s, 1 s, 2 s ... up to 15 s, with a log line
   each time. A run that fails for any other reason is logged and watching goes on.
+  When the files can no longer be watched (the system's limit is used up) it says so,
+  names the command that indexes by hand, and exits 1.
   Stopping (Ctrl-C, or SIGTERM where the platform has one) lets a run in progress
   finish; a second signal kills it. The graph's own files never start a run.
   A file that is new since the index is not seen by the "changed since" hint
@@ -496,8 +500,7 @@ function healthNote(h: IndexHealth | null): string {
   // A graph that is behind its files says so first: it applies to every answer, not only the ones near a blindspot.
   const behind = (h?.staleFiles ? `\n${staleNote(h)}` : "") + (h?.lastIndexAttempts?.length ? `\n${attemptNote(h)}` : "");
   if (!h?.possiblyIncomplete) return behind;
-  const n = h.blindspotsTotal ?? h.blindspots?.length ?? 0;
-  return `${behind}\n⚠ possibly incomplete: ${n} file(s) near this result parsed partially/failed (see \`egr blindspots\`)`;
+  return `${behind}\n${incompleteNote(h)}`;
 }
 
 /**
@@ -658,6 +661,7 @@ async function main(): Promise<void> {
   if (cmd === "watch") {
     if (!a1) throw new Error("watch requires a <dir>");
     const debounceMs = parseDebounceMs(values.debounce);
+    const gitDir = graphFollowsBranch(loc) ? gitHeadDir(process.cwd()) : null;
     const w = startWatch({
       dir: a1,
       debounceMs,
@@ -666,6 +670,7 @@ async function main(): Promise<void> {
       graph: values.graph,
       isolation: values.isolation,
       dbPath: resolveDbPath(loc),
+      branchGraph: gitDir !== null ? { gitDir, currentDbPath: () => resolveDbPath(loc) } : undefined,
     });
     process.on("SIGINT", () => w.stop());
     process.on("SIGTERM", () => w.stop());
@@ -695,16 +700,25 @@ async function main(): Promise<void> {
     const r = cmdBlindspots(manifestPathForDb(resolveDbPath(loc)));
     out(r, values.json, (d) => {
       const b = d as BlindspotsResult;
+      // Files that were never parsed because the grammar is missing are in neither count above; saying "all parsed
+      // cleanly" without them would be true of the files read and false of the project.
+      const missing = (b.skippedLanguages ?? []).length
+        ? "\n" +
+          (b.skippedLanguages ?? [])
+            .map((l) => `not in the graph: ${l.files} ${l.label} file(s) — no ${l.label} grammar was installed when they were indexed (${l.package}). ${l.fix}, then egr index again.`)
+            .join("\n")
+        : "";
       if (b.blindspots.length === 0) {
-        return b.filesIndexed === 0
-          ? "blindspots: no parse-health manifest yet (run `egr index <dir>` first)"
+        if (b.filesIndexed === 0 && (b.skippedLanguages ?? []).length === 0) return "blindspots: no parse-health manifest yet (run `egr index <dir>` first)";
+        return (b.skippedLanguages ?? []).length
+          ? `blindspots: none among the ${b.filesIndexed} files that were read — but the graph is not the whole project:${missing}`
           : `blindspots: none — all ${b.filesIndexed} indexed files parsed cleanly`;
       }
       const head = `blindspots: ${b.blindspots.length} of ${b.filesIndexed} files (${b.partial} partial, ${b.failed} failed) — the graph may be missing nodes/edges here:`;
       const body = b.blindspots
         .map((f) => `  ${f.path} [${f.language}] ${f.failed ? "FAILED" : `partial (${f.errorNodes} error node${f.errorNodes === 1 ? "" : "s"})`}`)
         .join("\n");
-      return `${head}\n${body}`;
+      return `${head}\n${body}${missing}`;
     });
     return;
   }
@@ -731,13 +745,33 @@ async function main(): Promise<void> {
           : ` — ${l.package}: ${l.reason}`;
         lines.push(`  ${mark} ${l.label}${note}`);
       }
-      if (t.unavailable > 0) {
+      if (t.problems.length > 0) {
+        // A problem, not a footnote: files in these languages are not in the graph, and an answer about them reads
+        // "nothing found" rather than "not looked at".
+        // Grouped by package (TypeScript and TSX are one package) so nine missing grammars are nine lines, and the
+        // fix, which is the same for all of them, is said once.
+        const groups = new Map<string, DoctorResult["problems"]>();
+        for (const p of t.problems) groups.set(`${p.kind}\u0000${p.package}`, [...(groups.get(`${p.kind}\u0000${p.package}`) ?? []), p]);
+        lines.push("", `problems: ${groups.size} — to act on, not to read past`);
+        const fixes = new Set<string>();
+        for (const g of groups.values()) {
+          const first = g[0]!;
+          const names = g.map((p) => p.label).join(", ");
+          const left = g.find((p) => p.filesNotInGraph)?.filesNotInGraph;
+          lines.push(
+            first.kind === "language-unavailable"
+              ? `  ✗ ${names} (${first.package}): not installed here, so those files are skipped at index time${left ? `; ${left} of this graph's files are not in it` : ""}`
+              : `  ✗ ${names} (${first.package}): works now, but this graph was indexed without it${left ? `; ${left} file(s) are not in it` : ""}`,
+          );
+          fixes.add(first.fix);
+        }
+        for (const f of fixes) lines.push(`  fix: ${f}`);
         lines.push(
           "",
           "An unavailable language means its native module could not be loaded here —",
-          "usually because this platform has no prebuilt binary for it and the machine",
-          "has no C/C++ toolchain to compile one. Files in that language are skipped at",
-          "index time and reported there; everything else indexes normally.",
+          "usually because this platform has no prebuilt binary for it (or a wrong one) and the machine",
+          "has no C/C++ toolchain to compile one. npm installs egr anyway and leaves that grammar out;",
+          "files in that language are skipped at index time and reported there; everything else indexes normally.",
           "Setup steps: https://github.com/AsiaOstrich/EngramGraph#native-dependencies-and-platform-support",
         );
       }
@@ -963,8 +997,8 @@ async function main(): Promise<void> {
               .map(
                 (l) =>
                   `skipped: ${l.files} ${l.label} file(s) — ${l.label} support is not enabled ` +
-                  `in this installation (${l.package}: ${l.reason}). ` +
-                  `Everything else was indexed normally; run "egr doctor" for setup steps.`,
+                  `in this installation (${l.package}: ${l.reason}), so these files are NOT in the graph and queries will not see them. ` +
+                  `Everything else was indexed normally. To get ${l.label}: ${TOOLCHAIN_FIX}, then run egr index again; "egr doctor" lists every language missing here.`,
               )
               .join("\n")
           : "";

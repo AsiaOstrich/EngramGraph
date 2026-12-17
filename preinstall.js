@@ -71,7 +71,7 @@ export function preflightMessage(platform = currentPlatform()) {
 
   const lines = [
     "",
-    `engramgraph: ${fromSource.length === 1 ? "one native dependency has" : `${fromSource.length} native dependencies have`} no prebuilt binary for ${platform},`,
+    `engramgraph: ${fromSource.length === 1 ? "one native dependency has" : `${fromSource.length} native dependencies have`} no usable prebuilt binary for ${platform},`,
     "so npm is about to compile from source:",
     "",
   ];

@@ -11,6 +11,8 @@
  *    decides when a file "changes") and `child_process.spawn` (so the test decides how an index run ends). Everything
  *    in `watch.ts`, `exclude.ts` and `lease.ts#isLockContention` is the real code.
  *  - time is fake, so a 15 s back-off is a line of test, not a wait.
+ *  - the platform reads as macOS, so that one `fs.watch` covers the tree wherever the suite runs. Watching one directory
+ *    at a time (Linux) has its own cases, in `watch-tree.test.ts`.
  *
  * No source file was changed to make this possible (the mocks are at the module boundary).
  */
@@ -71,11 +73,17 @@ vi.mock("node:fs", async (importOriginal) => {
 import { startWatch, parseDebounceMs, DEFAULT_DEBOUNCE_MS, type Watcher } from "../src/cli/watch.js";
 
 let dir: string;
+/** The log, with the timing at the end of an "index done" line cut off; `raw` has the lines as they were printed. */
 let lines: string[];
+let raw: string[];
+const TIMING = / \[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d, took [^\]]+\]$/;
 let errors: string[];
 let started: Watcher[];
 
+const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+
 beforeEach(() => {
+  Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
   vi.useFakeTimers();
   world.children.length = 0;
   world.fsw = undefined;
@@ -83,6 +91,7 @@ beforeEach(() => {
   world.fsWatchThrows = undefined;
   dir = mkdtempSync(join(tmpdir(), "egr-watch-unit-"));
   lines = [];
+  raw = [];
   errors = [];
   started = [];
 });
@@ -90,6 +99,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const w of started) w.stop();
   vi.useRealTimers();
+  Object.defineProperty(process, "platform", platform);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -97,7 +107,7 @@ const LOCK_ERR = "Error: IO exception: Could not set lock on file /x/graph.db";
 
 /** Start a watcher with the log sinks captured. */
 function start(extra: Partial<Parameters<typeof startWatch>[0]> = {}): Watcher {
-  const w = startWatch({ dir, debounceMs: 100, log: (l) => lines.push(l), logError: (l) => errors.push(l), ...extra });
+  const w = startWatch({ dir, debounceMs: 100, log: (l) => (raw.push(l), lines.push(l.replace(TIMING, ""))), logError: (l) => errors.push(l.replace(TIMING, "")), ...extra });
   started.push(w);
   return w;
 }
@@ -152,9 +162,13 @@ describe("argument rules", () => {
     expect(world.fsw).toBeUndefined();
   });
 
-  it("a platform that cannot watch the directory is reported with the directory and the reason", () => {
-    world.fsWatchThrows = new Error("ENOSPC: no watchers left");
-    expect(() => startWatch({ dir, debounceMs: 100 })).toThrow(`cannot watch ${dir}: ENOSPC: no watchers left`);
+  it("a platform that cannot watch the directory is reported with the directory, the reason, what to do and the command to run by hand; nothing is indexed", () => {
+    world.fsWatchThrows = Object.assign(new Error("ENOSPC: no watchers left"), { code: "ENOSPC" });
+    const begin = (): unknown => startWatch({ dir, debounceMs: 100 });
+    expect(begin).toThrow(`cannot watch ${dir}: ENOSPC: no watchers left`);
+    expect(begin).toThrow("fs.inotify.max_user_watches");
+    expect(begin).toThrow(`egr index ${dir} --incremental`);
+    expect(spawned()).toBe(0);
   });
 });
 
@@ -241,6 +255,9 @@ describe("the debounce", () => {
     expect(spawned()).toBe(2);
     await endRun(0, "incremental: 2 changed\n");
     expect(lines.at(-1)).toBe("[watch] index done (2 changed paths): incremental: 2 changed");
+    // 100 + 100 ms between the changes, then 200 ms of quiet: how soon an edit can be queried is counted from the FIRST change.
+    expect(raw.at(-1)).toMatch(/: incremental: 2 changed \[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d, took 0\.0 s, 0\.4 s after the change\]$/);
+    expect(raw.find((l) => l.includes("(initial)"))).toMatch(/, took \d+\.\d s\]$/);
   });
 
   it("one changed path is named in the log; the same path twice is still one, with its backslashes made slashes", async () => {
@@ -458,12 +475,65 @@ describe("stopping", () => {
     expect(spawned()).toBe(1);
   });
 
-  it("an error from the file watcher is logged and does not stop it", async () => {
-    await startReady();
-    world.fsw!.emit("error", new Error("EMFILE"));
-    expect(errors).toEqual(["[watch] the file watcher reported an error: EMFILE"]);
+});
+
+// Until 0.18 an error from the file watcher was logged and the watcher went on. Node closes the native handle before it
+// emits that error, so it went on without ever seeing another change. DEC-151 D1: stop, and say what to do instead.
+describe("the files can no longer be watched", () => {
+  const fail = (code: string): void => void world.fsw!.emit("error", Object.assign(new Error(`${code}: cannot watch`), { code }));
+
+  it("while idle it stops with exit 1 and says what failed, what to do and the command to run by hand; a later change starts nothing", async () => {
+    const w = await startReady();
+    fail("EMFILE");
+    expect(await w.done).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("[watch] stopped: the file watcher failed (EMFILE: cannot watch)");
+    expect(errors[0]).toContain("ulimit -n");
+    expect(errors[0]).toContain(`egr index ${dir} --incremental`);
+    expect(world.fsw!.close).toHaveBeenCalled();
+    fsEvent("a.ts");
+    await flush(60_000);
+    expect(spawned()).toBe(1);
+  });
+
+  it("with an index run in flight it lets that run finish, then ends with exit 1 and starts no other", async () => {
+    const w = await startReady();
     fsEvent("a.ts");
     await flush(100);
+    fsEvent("b.ts");
+    fail("ENOSPC");
+    let ended = false;
+    void w.done.then(() => (ended = true));
+    await flush();
+    expect(ended).toBe(false);
+    await endRun(0, "incremental: ok\n");
+    expect(await w.done).toBe(1);
+    expect(errors[0]).toContain("fs.inotify.max_user_watches");
+    await flush(60_000);
     expect(spawned()).toBe(2);
+  });
+
+  it("during the catch-up index it never says ready", async () => {
+    const w = start();
+    fail("EMFILE");
+    await endRun(0, "incremental: ok\n");
+    expect(await w.done).toBe(1);
+    expect(lines).not.toContain("[watch] ready");
+  });
+
+  it("an error of another kind stops it too, without advice that does not apply", async () => {
+    const w = await startReady();
+    fail("EPERM");
+    expect(await w.done).toBe(1);
+    expect(errors[0]).not.toContain("limit");
+    expect(errors[0]).toContain(`egr index ${dir} --incremental`);
+  });
+
+  it("is said once: a second error, and an error after stop, add nothing", async () => {
+    const w = await startReady();
+    fail("EMFILE");
+    fail("EMFILE");
+    expect(errors).toHaveLength(1);
+    expect(await w.done).toBe(1);
   });
 });

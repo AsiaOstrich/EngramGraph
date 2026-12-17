@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { preflightMessage } from "../preinstall.js";
-import { ALL_PLATFORMS } from "../language-support.js";
+import { ALL_PLATFORMS, KNOWN_BROKEN_PREBUILDS } from "../language-support.js";
 
 /**
  * What each platform is told at install time. // implements XSPEC-365 R1
@@ -53,6 +53,15 @@ describe("install preflight message", () => {
     expect(message).toContain("expected, not fatal");
     expect(message).toContain("installation continues");
     expect(message).toContain("every other language still works");
+  });
+
+  it("on linux-arm64 names the nine grammars whose arm64 file is for another CPU, and says the install continues without them (dev-platform #656)", () => {
+    const message = preflightMessage("linux-arm64") ?? "";
+    for (const pkg of KNOWN_BROKEN_PREBUILDS.map((b) => b.package)) expect(message, pkg).toContain(pkg);
+    expect(message).not.toContain("tree-sitter-rust"); // 0.23.3 ships a correct arm64 file
+    expect(message).toContain("no usable prebuilt binary");
+    expect(message).toContain("installation continues");
+    expect(message).not.toContain("required, not optional");
   });
 
   it("does NOT claim survivability when a required native dep must compile", () => {

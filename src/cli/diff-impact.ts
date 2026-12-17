@@ -49,7 +49,10 @@ import { cleanGitEnv } from "../code-graph/incremental.js";
 import { isTestPath } from "../code-graph/explore.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { MCP_INDEX_ROOT, type ManifestRun, type ParseManifest } from "../code-graph/parse-manifest.js";
-import { attemptNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
+import { attemptNote, incompleteNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
+import { detectLanguage } from "../code-graph/extractor.js";
+import { isLanguageAvailable, labelFor } from "../code-graph/grammar-registry.js";
+import { TOOLCHAIN_FIX } from "../../language-support.js";
 
 /** Why a command could not run at all (a bad ref, not a git work tree, a graph that cannot answer). Exit 1, no report. */
 export class DiffImpactError extends Error {
@@ -356,10 +359,16 @@ export async function diffImpact(conn: GraphConnection, manifest: ParseManifest 
     }
     const located = locate(manifest, topReal, f.path);
     if (!located) {
+      // A language this installation has no grammar for is the likeliest reason a source file is in no index run, and
+      // the fix is not an index run: said first, with the language, when that is what the extension says.
+      const language = detectLanguage(f.path);
+      const missingGrammar = language !== undefined && !isLanguageAvailable(language);
       notAnalysed.push({
         file: f.path,
         reason: "not-in-graph",
-        detail: "no index run lists this file (new since the index, excluded, an unsupported language, or outside every indexed root); run `egr index <dir> --incremental` on the directory that holds it",
+        detail: missingGrammar
+          ? `a ${labelFor(language)} file, and this installation has no ${labelFor(language)} grammar, so no index run can hold it: ${TOOLCHAIN_FIX}, then \`egr index <dir>\` (see \`egr doctor\`)`
+          : "no index run lists this file (new since the index, excluded, an unsupported language, or outside every indexed root); run `egr index <dir> --incremental` on the directory that holds it",
       });
       continue;
     }
@@ -617,7 +626,7 @@ export function formatDiffImpact(r: DiffImpactResult): string {
   else if (h) {
     if (h.staleFiles) lines.push("", staleNote(h));
     if (h.lastIndexAttempts?.length) lines.push(attemptNote(h));
-    if (h.possiblyIncomplete) lines.push(`⚠ possibly incomplete: ${h.blindspotsTotal ?? h.blindspots?.length ?? 0} file(s) near this result parsed partially/failed (see \`egr blindspots\`)`);
+    if (h.possiblyIncomplete) lines.push(incompleteNote(h));
   }
   lines.push("", "Signature = the first line of the definition; a change to a later line of a multi-line parameter list counts as body.", r.testJudgment);
   return lines.join("\n");

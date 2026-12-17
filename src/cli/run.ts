@@ -43,6 +43,7 @@ import { applyFeedback, feedbackForEventType, topByConfidence, type ConfidenceLa
 import { godNodes, communities, related, type GodNode, type CommunityMember, type RelatedNode } from "../structural-memory/index.js";
 import {
   allFiles,
+  allSkippedLanguages,
   diffRuns,
   isHealthy,
   manifestPathForDb,
@@ -82,7 +83,7 @@ import { readIndexHealth } from "../code-graph/index-health.js";
 import { cleanRefusedMessage, newerGraphVersion } from "../code-graph/egr-version.js";
 import { ALGO_BACKED_COMMAND_LIST, describeAlgoSource, type AlgoSource } from "../structural-memory/algo-extension.js";
 import { unavailableGrammars } from "../code-graph/grammar-registry.js";
-import { GRAMMARS, compiledFromSourceOn, currentPlatform } from "../../language-support.js";
+import { GRAMMARS, TOOLCHAIN_FIX, compiledFromSourceOn, currentPlatform } from "../../language-support.js";
 import type { SupportedLanguage } from "../code-graph/types.js";
 
 const EGR_VERSION = (pkg as { version: string }).version;
@@ -912,7 +913,11 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // failing must not undo a successful index (same spirit as R1a's per-file
   // tolerance). The summary/diff are still computed when no manifestPath is
   // given, so programmatic/test callers get the counts without a file.
-  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt, droppedCalls);
+  // The directories the skipped files are in go to the manifest (they are what lets a query say "possibly incomplete"
+  // near them) and stay out of the summary `--json` prints, where they would only be bulk.
+  const skippedForManifest = code.skippedLanguages;
+  result.code = { ...code, skippedLanguages: code.skippedLanguages.map(({ dirs: _dirs, ...rest }) => rest) };
+  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt, droppedCalls, skippedForManifest);
   if (opts.manifestPath) {
     try {
       writeManifest(opts.manifestPath, nextManifest);
@@ -1163,6 +1168,19 @@ export interface BlindspotsResult {
   failed: number;
   /** Every unhealthy file, worst-first (failed before partial, then by errorNodes desc). */
   blindspots: Blindspot[];
+  /**
+   * Languages whose files are NOT in the graph because this installation had no grammar for them when it was indexed
+   * (one entry per language, all roots). Empty when none. A file here was never parsed, so it is in neither `partial`
+   * nor `failed`, and "all N parsed cleanly" would be false for the graph as a whole. Absent (not `[]`) when none,
+   * so the answer of a graph with nothing skipped keeps the shape it had before.
+   */
+  skippedLanguages?: Array<{ language: string; label: string; package: string; files: number; reason: string; fix: string }>;
+}
+
+/** The skipped-language records of a manifest, in the shape `egr blindspots` and `egr doctor` print. */
+function skippedSummary(manifest: ReturnType<typeof readManifest>): NonNullable<BlindspotsResult["skippedLanguages"]> {
+  if (!manifest) return [];
+  return allSkippedLanguages(manifest).map((l) => ({ language: l.language, label: l.label, package: l.package, files: l.files, reason: l.reason, fix: TOOLCHAIN_FIX }));
 }
 
 /** One parse-failure signature bucket (XSPEC-334 R3a). */
@@ -1309,6 +1327,7 @@ export function cmdBlindspots(manifestPath: string): BlindspotsResult {
   const manifest = readManifest(manifestPath);
   if (!manifest) return { filesIndexed: 0, partial: 0, failed: 0, blindspots: [] };
   const files = allFiles(manifest);
+  const skipped = skippedSummary(manifest);
   const unhealthy = files.filter((f) => !isHealthy(f));
   let partial = 0;
   let failed = 0;
@@ -1316,7 +1335,7 @@ export function cmdBlindspots(manifestPath: string): BlindspotsResult {
   const blindspots: Blindspot[] = unhealthy
     .map((f) => ({ path: f.id ?? f.path, language: f.language, errorNodes: f.errorNodes, failed: f.failed !== undefined }))
     .sort((a, b) => Number(b.failed) - Number(a.failed) || b.errorNodes - a.errorNodes || a.path.localeCompare(b.path));
-  return { filesIndexed: files.length, partial, failed, blindspots };
+  return { filesIndexed: files.length, partial, failed, blindspots, ...(skipped.length > 0 ? { skippedLanguages: skipped } : {}) };
 }
 
 export interface GcResult {
@@ -1384,6 +1403,29 @@ export interface DoctorLanguage {
   compilesFromSource: boolean;
 }
 
+/**
+ * Something `egr doctor` found that the reader has to act on, as opposed to a fact about the machine. The language
+ * table above it lists what is there; this lists what is missing and what to do. `egr doctor` still exits 0 with
+ * problems (it reports the installation; scripts and the MCP `doctor` tool rely on that), so the problem list, not the
+ * exit code, is what says something is wrong.
+ */
+export interface DoctorProblem {
+  /**
+   * `language-unavailable`: this installation has no grammar for the language, so its files are skipped at index time.
+   * `graph-needs-reindex`: the grammar is here now, but the graph was indexed without it and still lacks those files.
+   */
+  kind: "language-unavailable" | "graph-needs-reindex";
+  language: SupportedLanguage;
+  label: string;
+  package: string;
+  /** What the problem is, in one sentence. */
+  detail: string;
+  /** What to run. */
+  fix: string;
+  /** Files of this graph that are not in it for want of the grammar (from its manifest); absent when unknown or none. */
+  filesNotInGraph?: number;
+}
+
 export interface DoctorResult {
   egrVersion: string;
   node: string;
@@ -1392,6 +1434,11 @@ export interface DoctorResult {
   languages: DoctorLanguage[];
   available: number;
   unavailable: number;
+  /**
+   * What has to be dealt with, one entry per language: every unavailable language, and every language whose files the
+   * graph lacks although its grammar is available now. Empty when nothing needs doing.
+   */
+  problems: DoctorProblem[];
   /** Native dependencies with no prebuilt binary for this platform. */
   compiledFromSource: Array<{ package: string; kind: string; languages: string[] }>;
   /**
@@ -1429,6 +1476,37 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
     };
   });
 
+  // What the graph itself lacks (its manifest records the languages an index run had to skip). Read without the
+  // graph connection, like everything else here: doctor must work when the graph is the broken part.
+  const recorded = new Map(skippedSummary(readManifest(manifestPathForDb(dbPath))).map((l) => [l.language, l]));
+  const problems: DoctorProblem[] = [];
+  for (const l of languages) {
+    const inGraph = recorded.get(l.language)?.files;
+    if (!l.available) {
+      problems.push({
+        kind: "language-unavailable",
+        language: l.language,
+        label: l.label,
+        package: l.package,
+        detail:
+          `${l.label} files are skipped at index time: ${l.package} is ${l.reason ?? "not loadable here"}` +
+          (inGraph ? `; ${inGraph} ${l.label} file(s) of this graph are not in it` : ""),
+        fix: `${TOOLCHAIN_FIX}; then \`egr index <dir>\` again`,
+        ...(inGraph ? { filesNotInGraph: inGraph } : {}),
+      });
+    } else if (inGraph) {
+      problems.push({
+        kind: "graph-needs-reindex",
+        language: l.language,
+        label: l.label,
+        package: l.package,
+        detail: `${l.label} works here now, but this graph was indexed without it: ${inGraph} ${l.label} file(s) are not in it`,
+        fix: "run `egr index <dir>` again",
+        filesNotInGraph: inGraph,
+      });
+    }
+  }
+
   // Read the same resolver the three commands use, instead of restating a list
   // (XSPEC-457 R3): the list said "needs network" on machines where it never did.
   const algo = describeAlgoSource(algoDeps);
@@ -1442,6 +1520,7 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
     languages,
     available: languages.filter((l) => l.available).length,
     unavailable: languages.filter((l) => !l.available).length,
+    problems,
     compiledFromSource: fromSource.map((d) => ({
       package: d.package,
       kind: d.kind,

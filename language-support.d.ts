@@ -97,3 +97,16 @@ export const OTHER_NATIVE_DEPENDENCIES: readonly NativeDependency[];
 
 export function currentPlatform(): string;
 export function compiledFromSourceOn(platform?: string): CompiledFromSource[];
+
+/** A prebuilt binary that exists under a platform's name but is built for another CPU. */
+export interface KnownBrokenPrebuild {
+  package: string;
+  platform: string;
+  /** Why it is on the list, with how and when it was measured. */
+  reason: string;
+}
+
+export const KNOWN_BROKEN_PREBUILDS: readonly KnownBrokenPrebuild[];
+export function knownBrokenPrebuild(pkg: string, platform?: string): KnownBrokenPrebuild | undefined;
+/** What to do about a language whose grammar is not installed. */
+export const TOOLCHAIN_FIX: string;

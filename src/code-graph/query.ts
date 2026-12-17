@@ -74,9 +74,30 @@ function safeDepth(depth: number): number {
  * their title, XSPEC-544; overloads), and `ORDER BY file, name` alone left the order of such a tie to the database, which
  * returned it scrambled on a long list and differently from one machine to the next. File, name, line, id is total.
  */
-function toNodes(rows: Array<Record<string, unknown>>): CallNode[] {
-  return rows.map((r) => ({ id: String(r.id), name: String(r.name), file: String(r.file) }));
+/**
+ * A caller or callee together with the line its definition starts on (the `line` the queries already select to order by).
+ * `CallNode` stays without it: every answer that exists today is unchanged. The MCP size limit (DEC-146) is the reader that
+ * needs the line, because it answers with `file:line` for the entries it cannot show whole, and the distance, because it
+ * lists the nearer ones first.
+ */
+export interface CallNodeAt extends CallNode {
+  /** 1-based line where the definition starts, or null when the graph holds none. */
+  line: number | null;
+  /** Fewest calls between this function and the one asked about (1 = calls it / is called by it directly). Only when asked for. */
+  distance?: number;
 }
+
+function toNodesAt(rows: Array<Record<string, unknown>>): CallNodeAt[] {
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    file: String(r.file),
+    line: r.line == null ? null : Number(r.line),
+    ...(r.dist != null ? { distance: Number(r.dist) } : {}),
+  }));
+}
+
+const withoutLine = (n: CallNodeAt): CallNode => ({ id: n.id, name: n.name, file: n.file });
 
 /**
  * The pattern that names the definition(s) being asked about. With `file`, only
@@ -100,15 +121,37 @@ export async function callers(
   depth = 1,
   file?: string,
 ): Promise<CallNode[]> {
+  return (await callersAt(conn, name, depth, file)).map(withoutLine);
+}
+
+/**
+ * {@link callers}, each with the line its definition starts on, in the same order. With `withDistance` each also carries
+ * `distance`, the fewest calls between it and `name`: the same rows (grouped by what `DISTINCT` compared, so the same
+ * entries in the same order), measured on this graph at about the same time as the query without it.
+ */
+export async function callersAt(
+  conn: GraphConnection,
+  name: string,
+  depth = 1,
+  file?: string,
+  withDistance = false,
+): Promise<CallNodeAt[]> {
   const d = safeDepth(depth);
   const t = targetPattern(file);
-  const rows = await conn.query(
-    `MATCH (c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match})
-     RETURN DISTINCT c.id AS id, c.name AS name, c.file AS file, c.start_line AS line
-     ORDER BY file, name, line, id`,
-    { name, ...t.params },
-  );
-  return toNodes(rows);
+  const rows = withDistance
+    ? await conn.query(
+        `MATCH p=(c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match})
+         RETURN c.id AS id, c.name AS name, c.file AS file, c.start_line AS line, min(length(p)) AS dist
+         ORDER BY file, name, line, id`,
+        { name, ...t.params },
+      )
+    : await conn.query(
+        `MATCH (c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match})
+         RETURN DISTINCT c.id AS id, c.name AS name, c.file AS file, c.start_line AS line
+         ORDER BY file, name, line, id`,
+        { name, ...t.params },
+      );
+  return toNodesAt(rows);
 }
 
 /** Functions that `name` (transitively, up to `depth`) calls. `file` as in {@link callers}. */
@@ -118,15 +161,33 @@ export async function callees(
   depth = 1,
   file?: string,
 ): Promise<CallNode[]> {
+  return (await calleesAt(conn, name, depth, file)).map(withoutLine);
+}
+
+/** {@link callees}, each with the line its definition starts on, in the same order; `withDistance` as in {@link callersAt}. */
+export async function calleesAt(
+  conn: GraphConnection,
+  name: string,
+  depth = 1,
+  file?: string,
+  withDistance = false,
+): Promise<CallNodeAt[]> {
   const d = safeDepth(depth);
   const t = targetPattern(file);
-  const rows = await conn.query(
-    `MATCH (f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function)
-     RETURN DISTINCT g.id AS id, g.name AS name, g.file AS file, g.start_line AS line
-     ORDER BY file, name, line, id`,
-    { name, ...t.params },
-  );
-  return toNodes(rows);
+  const rows = withDistance
+    ? await conn.query(
+        `MATCH p=(f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function)
+         RETURN g.id AS id, g.name AS name, g.file AS file, g.start_line AS line, min(length(p)) AS dist
+         ORDER BY file, name, line, id`,
+        { name, ...t.params },
+      )
+    : await conn.query(
+        `MATCH (f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function)
+         RETURN DISTINCT g.id AS id, g.name AS name, g.file AS file, g.start_line AS line
+         ORDER BY file, name, line, id`,
+        { name, ...t.params },
+      );
+  return toNodesAt(rows);
 }
 
 /**
@@ -317,17 +378,38 @@ export async function callChain(
   depth = 1,
   file?: string,
 ): Promise<CallChainResult> {
+  return (await callChainAt(conn, symbol, direction, depth, file)).result;
+}
+
+/**
+ * {@link callChain} plus the line each caller and callee starts on, in the order of `result.callers` and `result.callees`
+ * (the same entries; `result` is exactly what `callChain` returns). `withDistance` adds each one's `distance`.
+ */
+export async function callChainAt(
+  conn: GraphConnection,
+  symbol: string,
+  direction: CallDirection = "both",
+  depth = 1,
+  file?: string,
+  withDistance = false,
+): Promise<{ result: CallChainResult; callerNodes: CallNodeAt[]; calleeNodes: CallNodeAt[] }> {
   const d = safeDepth(depth);
   const wantCallers = direction === "callers" || direction === "both";
   const wantCallees = direction === "callees" || direction === "both";
   const scope = await definitionScope(conn, symbol, file);
+  const callerNodes = wantCallers ? await callersAt(conn, symbol, d, scope.file, withDistance) : [];
+  const calleeNodes = wantCallees ? await calleesAt(conn, symbol, d, scope.file, withDistance) : [];
   return {
-    symbol,
-    direction,
-    depth: d,
-    ...scope,
-    callers: wantCallers ? await callers(conn, symbol, d, scope.file) : [],
-    callees: wantCallees ? await callees(conn, symbol, d, scope.file) : [],
+    result: {
+      symbol,
+      direction,
+      depth: d,
+      ...scope,
+      callers: callerNodes.map(withoutLine),
+      callees: calleeNodes.map(withoutLine),
+    },
+    callerNodes,
+    calleeNodes,
   };
 }
 

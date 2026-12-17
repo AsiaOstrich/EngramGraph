@@ -78,6 +78,23 @@ export interface KnowledgeCounts {
   decisions: number;
 }
 
+/** `specs/<NNN>-<name>/spec.md`, the layout GitHub Spec Kit creates; its heading is `# Feature Specification: …`. */
+const SPEC_KIT_SPEC = /(?:^|\/)(\d{3,})-[^/]+\/spec\.md$/i;
+
+/**
+ * A Spec Kit spec has no id in any of the places one is looked for, so a project that uses Spec Kit gets `0 specs`
+ * (issue #7). Name one of its own files and the line that makes it a spec, instead of the general rule.
+ */
+function specKitHint(unresolved: readonly string[]): string {
+  const specs = unresolved.filter((p) => SPEC_KIT_SPEC.test(p.replace(/\\/g, "/"))).sort();
+  if (specs.length === 0) return "";
+  const first = specs[0]!.replace(/\\/g, "/");
+  return (
+    `\nhint: ${specs.length} of them ${specs.length === 1 ? "is a GitHub Spec Kit spec" : "are GitHub Spec Kit specs"} (<number>-<name>/spec.md), which carry no id. ` +
+    `To index ${first} as a spec, put this front-matter at its very top: ---, then id: SPEC-${SPEC_KIT_SPEC.exec(first)![1]}, then ---`
+  );
+}
+
 /**
  * Explain the two conventions the knowledge graph depends on, only when the
  * counts show they are not being met.
@@ -99,6 +116,7 @@ export function knowledgeNamingHint(
       `A document is recognised when its front-matter \`id\`, its filename, or its first \`#\` heading starts with ` +
       `XSPEC-, SPEC-, DEC- or ADR- followed by a number or a name (e.g. SPEC-42, ADR-7, SPEC-EXTERNAL-AUTH). ` +
       `Other documents are left out on purpose.`;
+    out += specKitHint(k.docsUnresolved);
   }
   if (k.specs > 0 && implementsCount === 0) {
     out +=

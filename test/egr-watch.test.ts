@@ -209,13 +209,20 @@ describe("egr watch: the graph follows the files", () => {
   it("Ctrl-C reaches the whole foreground process group, and the index run in progress still finishes and leaves a readable graph [egr-watch-ctrl-c-group]", async () => {
     if (process.platform === "win32") return; // process groups and SIGINT to a group are POSIX
     const s = scratch();
-    // Enough files that the first catch-up index is still running when the signal arrives (seconds, not milliseconds).
-    for (let i = 0; i < 40; i += 1) {
-      const fns = Array.from({ length: 8 }, (_v, j) => `export function f${i}_${j}(x: number) { return ${j === 0 ? `x + ${i}` : `f${i}_0(x) + ${j}`}; }`);
-      writeFileSync(join(s.proj, `filler${i}.ts`), fns.join("\n") + "\n");
-    }
+    addFillers(s.proj);
+    // The index run is held at its start until this test lets it go, so it IS in progress when the signal arrives. A fixed
+    // wait is a guess about speed: on an idle machine the run was over within the 500 ms this test used to sleep.
+    const started = join(s.work, "index-started");
+    const go = join(s.work, "index-go");
+    const hook = join(s.work, "hold-index.cjs");
+    writeFileSync(
+      hook,
+      `const fs=require("fs");
+       if(process.argv[2]==="index"){fs.writeFileSync(${JSON.stringify(started)},"");const nap=new Int32Array(new SharedArrayBuffer(4));
+       for(const end=Date.now()+60000;!fs.existsSync(${JSON.stringify(go)})&&Date.now()<end;)Atomics.wait(nap,0,0,20);}`,
+    );
     // `detached` makes the watcher the leader of its own process group, which is what a terminal's foreground group is.
-    const w = startWatch(s, ["--debounce", "200"], { detached: true });
+    const w = startWatch({ ...s, env: { ...s.env, NODE_OPTIONS: `--require=${hook}` } }, ["--debounce", "200"], { detached: true });
     cleanups.push(() => {
       try {
         process.kill(-w.child.pid!, "SIGKILL");
@@ -223,9 +230,10 @@ describe("egr watch: the graph follows the files", () => {
         /* already gone */
       }
     });
-    await w.waitFor(/\[watch\] watching/);
-    await sleep(500);
+    await until("the watcher's index run to start", 60_000, () => (existsSync(started) ? true : undefined));
     process.kill(-w.child.pid!, "SIGINT"); // what the terminal does on Ctrl-C: every process in the group, not only the watcher
+    await w.waitFor(/\[watch\] stopping/); // the watcher has seen the signal while the run is still going
+    writeFileSync(go, "");
 
     const end = Date.now() + 120_000;
     while (w.child.exitCode === null && Date.now() < end) await sleep(100);

@@ -54,6 +54,16 @@ function sanitizeGraphName(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80) || "graph";
 }
 
+/**
+ * Whether the path {@link resolveDbPath} gives for `o` depends on the git branch checked out: git-branch isolation is on
+ * and nothing of higher priority names the graph.
+ */
+export function graphFollowsBranch(o: GraphLocationOptions = {}): boolean {
+  if (o.dbPath || (process.env.ENGRAM_DB ?? process.env.CODESAGE_DB) || o.graph) return false;
+  const isoEnv = process.env.ENGRAM_ISOLATION ?? process.env.CODESAGE_ISOLATION;
+  return (o.isolation ?? (isoEnv === "git-branch" ? "git-branch" : "single")) === "git-branch";
+}
+
 /** Resolve the graph DB path per the SPEC-245 priority order. */
 export function resolveDbPath(loc: string | GraphLocationOptions = {}): string {
   const o: GraphLocationOptions = typeof loc === "string" ? { dbPath: loc } : loc;
@@ -67,9 +77,7 @@ export function resolveDbPath(loc: string | GraphLocationOptions = {}): string {
   // 3. explicit graph name
   if (o.graph) return resolve(join(cwd, ".engram", `${sanitizeGraphName(o.graph)}.db`));
   // 4. git-branch isolation (opt-in; legacy CODESAGE_ISOLATION honored too)
-  const isoEnv = process.env.ENGRAM_ISOLATION ?? process.env.CODESAGE_ISOLATION;
-  const mode: IsolationMode = o.isolation ?? (isoEnv === "git-branch" ? "git-branch" : "single");
-  if (mode === "git-branch") {
+  if (graphFollowsBranch(o)) {
     const branchPath = gitBranchDbPath(cwd);
     if (branchPath) return branchPath; // else fall through to single default
   }

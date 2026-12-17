@@ -104,6 +104,12 @@ export interface SkippedLanguage {
   reason: string;
   /** How many files in this run were skipped for this reason. */
   files: number;
+  /**
+   * The directories (as graph ids name them, `""` for the root) the skipped files are in: what lets a query be
+   * told "possibly incomplete" only when its answer sits near them (`index-health.ts`). Written to the parse
+   * manifest; left out of the summary `egr index --json` prints, where it would only be bulk.
+   */
+  dirs?: string[];
 }
 
 /**

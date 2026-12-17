@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   ALL_PLATFORMS,
   GRAMMARS,
+  KNOWN_BROKEN_PREBUILDS,
   KNOWN_ISSUES,
   OTHER_NATIVE_DEPENDENCIES,
   compiledFromSourceOn,
@@ -286,5 +287,48 @@ describe("compiledFromSourceOn()", () => {
 
   it("returns nothing for linux-x64, the one fully-prebuilt platform", () => {
     expect(compiledFromSourceOn("linux-x64")).toEqual([]);
+  });
+});
+
+describe("Linux ARM64 without a compiler (dev-platform #656)", () => {
+  const pkgJson = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+    dependencies: Record<string, string>;
+    optionalDependencies: Record<string, string>;
+    allowScripts: Record<string, boolean>;
+  };
+
+  it("every package whose linux-arm64 binary is for another CPU is an optionalDependency, so npm leaves it out instead of failing the install", () => {
+    expect(KNOWN_BROKEN_PREBUILDS.length).toBeGreaterThan(0);
+    for (const b of KNOWN_BROKEN_PREBUILDS) {
+      expect(Object.keys(pkgJson.optionalDependencies), `${b.package} must be optional`).toContain(b.package);
+      expect(Object.keys(pkgJson.dependencies), `${b.package} must not also be a hard dependency`).not.toContain(b.package);
+    }
+  });
+
+  it("the tree-sitter core and the grammars whose arm64 binary is right stay hard dependencies", () => {
+    for (const pkg of ["tree-sitter", "tree-sitter-c", "tree-sitter-php", "tree-sitter-swift", "@tree-sitter-grammars/tree-sitter-kotlin"]) {
+      expect(Object.keys(pkgJson.dependencies), pkg).toContain(pkg);
+    }
+    // Rust is the one that was moved to optional and fixed by an upgrade: it is optional, but not on the broken list.
+    expect(Object.keys(pkgJson.optionalDependencies)).toContain("tree-sitter-rust");
+    expect(KNOWN_BROKEN_PREBUILDS.map((b) => b.package)).not.toContain("tree-sitter-rust");
+  });
+
+  it("every grammar package is in exactly one of dependencies and optionalDependencies, and has its install script allowed under the version that is pinned", () => {
+    for (const g of GRAMMARS) {
+      const inDeps = g.package in pkgJson.dependencies;
+      const inOptional = g.package in pkgJson.optionalDependencies;
+      expect(inDeps !== inOptional, `${g.package} is in ${inDeps && inOptional ? "both" : "neither"} of dependencies and optionalDependencies`).toBe(true);
+      const version = (pkgJson.dependencies[g.package] ?? pkgJson.optionalDependencies[g.package])!;
+      expect(pkgJson.allowScripts[`${g.package}@${version}`], `allowScripts has no "${g.package}@${version}": npm >= 11 would not build it`).toBe(true);
+    }
+  });
+
+  it("compiledFromSourceOn('linux-arm64') names the nine packages that compile there, plus Dart, and no more", () => {
+    const names = compiledFromSourceOn("linux-arm64").map((d) => d.package).sort();
+    expect(names).toEqual([...KNOWN_BROKEN_PREBUILDS.map((b) => b.package), "@vokturz/tree-sitter-dart"].sort());
+    expect(names).not.toContain("tree-sitter-rust");
+    // And nothing changes on a platform the list does not name.
+    expect(compiledFromSourceOn("darwin-arm64").map((d) => d.package)).toEqual(["@vokturz/tree-sitter-dart"]);
   });
 });

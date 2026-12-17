@@ -61,7 +61,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 
 import type { GraphConnection } from "../graph-db/connection.js";
-import { attemptNote, readIndexHealth, staleNote, type IndexHealth } from "./index-health.js";
+import { attemptNote, incompleteNote, readIndexHealth, staleNote, type IndexHealth } from "./index-health.js";
 import { MCP_INDEX_ROOT, readManifest, type ParseManifest } from "./parse-manifest.js";
 import { toPosixPath } from "./path-utils.js";
 import { isTestPath } from "./test-path.js";
@@ -766,7 +766,7 @@ export function formatExplore(r: ExploreResult): string {
   if (r.indexHealth?.staleFiles) lines.push(staleNote(r.indexHealth));
   if (r.indexHealth?.lastIndexAttempts?.length) lines.push(attemptNote(r.indexHealth));
   if (r.indexHealth?.unavailable) lines.push(`⚠ index health unknown: the parse-health manifest could not be read (${r.indexHealth.unavailable}) — this result is unannotated, not verified`);
-  else if (r.indexHealth?.possiblyIncomplete) lines.push(`⚠ possibly incomplete: ${r.indexHealth.blindspotsTotal ?? r.indexHealth.blindspots?.length ?? 0} file(s) near this result parsed partially/failed (see \`egr blindspots\`)`);
+  else if (r.indexHealth?.possiblyIncomplete) lines.push(incompleteNote(r.indexHealth));
   if (r.symbols.length > 0) {
     lines.push("", "Symbols (most relevant first):");
     for (const s of r.symbols) lines.push(`  ${s.name}  ${s.kind}  ${s.file}${s.line ? `:${s.line}` : ""}  ${s.role}${s.noise ? `  (pushed down: ${s.noise})` : ""}`);

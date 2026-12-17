@@ -410,5 +410,9 @@ export async function related(
       return { id, label, name: names.get(id) ?? id, rank: Number(r.rank) };
     })
     .filter((n) => n.id !== seedId) // the seed itself is not a "related" result
+    // Nodes of equal rank (the leaves of one function, say) came back in whatever order the engine produced them, which
+    // is not the same on every call. By rank, then id: "the first N" is the same N every time, which the MCP size limit
+    // (DEC-146) relies on when it keeps the top of this list whole and shows the next ones as locators.
+    .sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .slice(0, lim);
 }

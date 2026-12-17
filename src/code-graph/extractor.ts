@@ -1204,8 +1204,13 @@ export function extractProjectDetailed(files: ProjectFile[], opts: DetailedExtra
     }
     if (!isLanguageAvailable(language)) {
       const existing = skipped.get(language);
+      // The directory of the file as its graph id names it, the space `indexHealth` compares in
+      // (index-health.ts): a query whose result sits in one of these directories may be missing what
+      // the skipped files hold. Distinct, in first-seen order.
+      const skippedDir = posix.dirname(idOf(f)) === "." ? "" : posix.dirname(idOf(f));
       if (existing) {
         existing.files += 1;
+        if (!existing.dirs!.includes(skippedDir)) existing.dirs!.push(skippedDir);
       } else {
         // `languageFor` is the one call that can hand us the load error's
         // details; it is memoized, so this costs nothing after the first file.
@@ -1227,6 +1232,7 @@ export function extractProjectDetailed(files: ProjectFile[], opts: DetailedExtra
           package: pkg,
           reason,
           files: 1,
+          dirs: [skippedDir],
         });
       }
       continue;

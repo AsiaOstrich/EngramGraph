@@ -1,9 +1,11 @@
 // implements issue #63 (prebuilt ryujs-linux-arm64.node was an x86-64 binary)
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { GRAMMARS, KNOWN_BROKEN_PREBUILDS, OTHER_NATIVE_DEPENDENCIES } from "../language-support.js";
 
 /**
  * The prebuilt-architecture gate (issue #63): every `ryujs-<os>-<cpu>.node` the engine ships must be built for the
@@ -22,9 +24,42 @@ const REAL_PREBUILT = join(ROOT, "node_modules", "ryugraph", "prebuilt");
 let tree: string;
 let prebuilt: string;
 
-function gate(root: string) {
-  const r = spawnSync(process.execPath, [SCRIPT, "--root", root], { encoding: "utf8" });
+function gate(root: string, script: string = SCRIPT) {
+  const r = spawnSync(process.execPath, [script, "--root", root], { encoding: "utf8" });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
+}
+
+/** Every package the gate reads under `node_modules/<pkg>/prebuilds/` (the grammars and the tree-sitter core). */
+const GRAMMAR_PACKAGES = [...new Set([...GRAMMARS.map((g) => g.package), ...OTHER_NATIVE_DEPENDENCIES.filter((d) => d.package === "tree-sitter").map((d) => d.package)])];
+
+/** The real `.node` file of a grammar package for a platform. */
+function realGrammarFile(pkg: string, platform: string): string {
+  const dir = join(ROOT, "node_modules", ...pkg.split("/"), "prebuilds", platform);
+  return join(dir, readdirSync(dir).find((n) => n.endsWith(".node"))!);
+}
+
+/** Where a grammar file sits in the throwaway tree. */
+function treeGrammarFile(pkg: string, platform: string): string {
+  return join(grammarsRoot(), ...pkg.split("/"), "prebuilds", platform, readdirSync(join(ROOT, "node_modules", ...pkg.split("/"), "prebuilds", platform)).find((n) => n.endsWith(".node"))!);
+}
+
+function grammarsRoot(): string {
+  return join(tree, "node_modules");
+}
+
+/** Link every grammar package's real prebuilt files into the throwaway tree, file by file, so a test can replace one. */
+function linkGrammars() {
+  for (const pkg of GRAMMAR_PACKAGES) {
+    const realPrebuilds = join(ROOT, "node_modules", ...pkg.split("/"), "prebuilds");
+    const treePrebuilds = join(grammarsRoot(), ...pkg.split("/"), "prebuilds");
+    rmSync(treePrebuilds, { recursive: true, force: true });
+    for (const platform of readdirSync(realPrebuilds)) {
+      mkdirSync(join(treePrebuilds, platform), { recursive: true });
+      for (const f of readdirSync(join(realPrebuilds, platform))) {
+        symlinkSync(join(realPrebuilds, platform, f), join(treePrebuilds, platform, f));
+      }
+    }
+  }
 }
 
 /** The first 64 bytes of an ELF64 file for `machine` (62 = x86-64, 183 = aarch64), little-endian, plus a tag so two stubs differ. */
@@ -44,6 +79,7 @@ function resetTree() {
   for (const f of readdirSync(REAL_PREBUILT).filter((n) => n.endsWith(".node"))) {
     symlinkSync(join(REAL_PREBUILT, f), join(prebuilt, f));
   }
+  linkGrammars();
 }
 
 beforeAll(() => {
@@ -149,6 +185,104 @@ describe("prebuilt architecture gate (issue #63)", () => {
 
     resetTree();
     expect(gate(tree).status, "restored").toBe(0);
+  });
+
+  it("[prebuilt-arch-grammars-clean-with-known-wrong] the real grammar packages pass with exactly the listed files wrong: the gate reports each one as known-wrong, and nothing else", () => {
+    resetTree();
+    const r = gate(tree);
+    expect(r.status, r.out).toBe(0);
+    const reported = [...r.out.matchAll(/^KNOWN-WRONG (\S+) (\S+)\//gm)].map((m) => `${m[1]}@${m[2]}`).sort();
+    expect(reported).toEqual(KNOWN_BROKEN_PREBUILDS.map((b) => `${b.package}@${b.platform}`).sort());
+    expect(r.out).not.toMatch(/^BAD /m);
+    // The ruler read real headers, tree-sitter core included.
+    expect(r.out).toMatch(/grammars: checked \d+ files in \d+ packages: ok; 9 known-wrong/);
+  });
+
+  it("[prebuilt-arch-red-grammar-new-wrong] a grammar package whose linux-arm64 file is x86-64 and is NOT on the known-wrong list turns the gate red, and restoring it turns it green", () => {
+    resetTree();
+    const file = treeGrammarFile("tree-sitter-c", "linux-arm64"); // a package with a correct arm64 file
+    unlinkSync(file);
+    writeFileSync(file, elfStub(62, "x86-under-arm64-name"));
+    const red = gate(tree);
+    expect(red.status, red.out).toBe(1);
+    expect(red.out).toContain("VIOLATION tree-sitter-c linux-arm64/");
+    expect(red.out).toContain("CPU 是 x64");
+    expect(red.out).toContain("KNOWN_BROKEN_PREBUILDS");
+
+    unlinkSync(file);
+    symlinkSync(realGrammarFile("tree-sitter-c", "linux-arm64"), file);
+    expect(gate(tree).status, "restored").toBe(0);
+  });
+
+  it("[prebuilt-arch-red-grammar-wrong-format] the grammar files are held to their directory's OS too: an ELF file under darwin-arm64", () => {
+    resetTree();
+    const file = treeGrammarFile("tree-sitter-swift", "darwin-arm64");
+    unlinkSync(file);
+    writeFileSync(file, elfStub(183, "elf-under-darwin"));
+    const red = gate(tree);
+    expect(red.status, red.out).toBe(1);
+    expect(red.out).toContain("VIOLATION tree-sitter-swift darwin-arm64/");
+    expect(red.out).toContain("實際檔頭是 elf");
+  });
+
+  /** A copy of the gate and of the registry it reads, whose known-wrong list a test can edit, run against `tree`. */
+  function gateWithEditedList(edit: (registry: string) => string): { status: number | null; out: string } {
+    const copy = mkdtempSync(join(tmpdir(), "egr-prebuilt-arch-copy-"));
+    try {
+      mkdirSync(join(copy, "scripts"));
+      copyFileSync(SCRIPT, join(copy, "scripts", "check-prebuilt-arch.mjs"));
+      const registry = readFileSync(join(ROOT, "language-support.js"), "utf8");
+      const edited = edit(registry);
+      expect(edited, "the edit did not change the registry copy, so this test would measure nothing").not.toBe(registry);
+      writeFileSync(join(copy, "language-support.js"), edited);
+      return gate(tree, join(copy, "scripts", "check-prebuilt-arch.mjs"));
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  }
+
+  it("[prebuilt-arch-red-list-too-short] a wrong file that the known-wrong list does not name turns the gate red (the list left one out)", () => {
+    resetTree();
+    const red = gateWithEditedList((r) => r.replace('    "tree-sitter-bash",\n', ""));
+    expect(red.status, red.out).toBe(1);
+    expect(red.out).toContain("VIOLATION tree-sitter-bash linux-arm64/");
+    expect(red.out).not.toContain("VIOLATION tree-sitter-python");
+  });
+
+  it("[prebuilt-arch-red-list-too-long] a package on the known-wrong list whose file is correct turns the gate red and says to delete it: the list may only shrink", () => {
+    resetTree();
+    const red = gateWithEditedList((r) => r.replace('    "tree-sitter-bash",\n', '    "tree-sitter-bash",\n    "tree-sitter-c",\n'));
+    expect(red.status, red.out).toBe(1);
+    expect(red.out).toContain("VIOLATION tree-sitter-c linux-arm64/");
+    expect(red.out).toContain("已經對了");
+    expect(red.out).toContain("刪掉");
+  });
+
+  it("[prebuilt-arch-red-list-entry-fixed-upstream] when a listed package's file has been fixed (an aarch64 file under its arm64 name), the gate goes red until the entry is deleted", () => {
+    resetTree();
+    const file = treeGrammarFile("tree-sitter-python", "linux-arm64");
+    unlinkSync(file);
+    writeFileSync(file, elfStub(183, "fixed-upstream"));
+    const red = gate(tree);
+    expect(red.status, red.out).toBe(1);
+    expect(red.out).toContain("VIOLATION tree-sitter-python linux-arm64/");
+    expect(red.out).toContain("已經對了");
+  });
+
+  it("[prebuilt-arch-red-list-entry-unmeasurable] a listed platform that the installed package does not have is a violation, not a pass", () => {
+    resetTree();
+    rmSync(join(grammarsRoot(), "tree-sitter-bash", "prebuilds", "linux-arm64"), { recursive: true, force: true });
+    const red = gate(tree);
+    expect(red.status, red.out).toBe(1);
+    expect(red.out).toContain("tree-sitter-bash@linux-arm64 量不到");
+  });
+
+  it("[prebuilt-arch-grammar-package-missing-is-unmeasurable] a registered grammar package that is not installed exits 2, not 0", () => {
+    resetTree();
+    rmSync(join(grammarsRoot(), "tree-sitter-go"), { recursive: true, force: true });
+    const r = gate(tree);
+    expect(r.status, r.out).toBe(2);
+    expect(r.out).toContain("tree-sitter-go");
   });
 
   it("[prebuilt-arch-unmeasurable-is-not-a-pass] no engine installed, or no .node files in it, exits 2 — not 0", () => {

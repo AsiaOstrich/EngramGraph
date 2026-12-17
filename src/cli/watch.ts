@@ -47,10 +47,23 @@
  * next run indexes everything that changed since the last good one. Any other failure is logged and the watcher keeps
  * watching: the next change tries again.
  *
+ * ## When the files can no longer be watched
+ *
+ * A watcher that is still running but no longer sees changes is worse than none: the graph goes out of date while the
+ * terminal says it is being kept up to date. So a failure of the file watcher ends this one (DEC-151 D1): it says what
+ * failed, what to do about it and which command indexes by hand, lets an index run in flight finish, and exits 1.
+ *
+ * ## A branch switch
+ *
+ * With one graph for all branches a checkout is a burst of file changes like any other: one debounce, one run. With
+ * `--isolation git-branch` the graph is another file after the switch, and a switch that changes no source file
+ * (`git switch -c new`) would leave the new branch without a graph. There the repository's `HEAD` is watched too, and
+ * a run follows when the branch's graph is no longer the one indexed last.
+ *
  * ## Known limits
  *
- * - `fs.watch` with `recursive` (macOS, Windows; Linux since Node 20). An editor that saves by writing a temp file
- *   and renaming it is seen as a change to the final name on all three.
+ * - How the tree is watched differs by platform, see `watch-tree.ts`. An editor that saves by writing a temp file and
+ *   renaming it is seen as a change to the final name on all of them.
  * - Every run hashes every file (that is what makes the incremental index correct). On a very large tree a run costs
  *   what reading the tree costs, not what the change costs.
  * - The graph's own files (`<graph>.db`, `.wal`, the parse-health manifest, the incremental state) never start a run,
@@ -66,7 +79,8 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 
 import { compileExcludes, type ExcludeMatcher } from "./exclude.js";
 import { CODE_EXTS } from "./run.js";
-import { SKIP_DIRS } from "./walk.js";
+import { isLinkedWorktree, SKIP_DIRS } from "./walk.js";
+import { watchTree, type TreeWatch } from "./watch-tree.js";
 import { statePathForManifest } from "../code-graph/incremental.js";
 import { manifestPathForDb } from "../code-graph/parse-manifest.js";
 import { isLockContention } from "../graph-db/lease.js";
@@ -75,6 +89,18 @@ export const DEFAULT_DEBOUNCE_MS = 500;
 /** Back-off after a refused index run: 0.5 s, doubling, never more than this. */
 const MAX_LOCK_BACKOFF_MS = 15_000;
 const FIRST_LOCK_BACKOFF_MS = 500;
+
+/**
+ * The end of every "index done" and "index failed" line: when it ended (local time), how long the run took (waiting for a
+ * locked graph included) and how long after the first change of the batch that was. With the file count and the result,
+ * which the line already has, this is the record DEC-151 asks for: how soon an edit can be queried, read from the log.
+ */
+function timing(startedAt: number, changedAt?: number): string {
+  const now = Date.now();
+  const at = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace("T", " ");
+  const s = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+  return ` [${at}, took ${s(now - startedAt)}${changedAt === undefined ? "" : `, ${s(now - changedAt)} after the change`}]`;
+}
 
 /**
  * `--debounce <ms>`: a whole number of milliseconds (at most six digits), or the default when the flag is absent.
@@ -149,6 +175,45 @@ export function isRelevantChange(relPath: string, opts: RelevanceOptions): boole
   return opts.docs && ext === ".md";
 }
 
+/**
+ * Whether the index walks into this directory: not a skipped one, not excluded, not a linked git worktree (a copy of code
+ * that is already indexed, `walk.ts`). `relDir` is relative to the watched directory, with `/` between segments.
+ */
+function indexEnters(dir: string, relDir: string, exclude: ExcludeMatcher | undefined): boolean {
+  const name = basename(relDir);
+  if (SKIP_DIRS.has(name) || exclude?.matches(relDir, name, true)) return false;
+  return !isLinkedWorktree(join(dir, relDir));
+}
+
+/**
+ * Whether the path lies in a linked git worktree inside the watched directory. The system's recursive watch reports edits
+ * made there too, and each would start an index run that has nothing to do: several agents, each working in its own worktree
+ * under the repository, would keep the main graph's watcher hashing every file all day.
+ */
+function isInLinkedWorktree(dir: string, relPath: string): boolean {
+  const segments = relPath.replace(/\\/g, "/").split("/");
+  for (let i = 1; i < segments.length; i += 1) if (isLinkedWorktree(join(dir, ...segments.slice(0, i)))) return true;
+  return false;
+}
+
+/** What to do about a file watcher that failed, by the system's error code. */
+function watchFailureAdvice(err: Error): string {
+  const code = (err as NodeJS.ErrnoException).code;
+  if (code === "ENOSPC") {
+    return (
+      "the system's limit on watched directories is used up (not the disk); " +
+      "on Linux raise it with `sudo sysctl fs.inotify.max_user_watches=524288`, or watch less with --exclude. "
+    );
+  }
+  if (code === "EMFILE" || code === "ENFILE") {
+    return (
+      "too many files or watchers are open; close other programs that watch files, or raise the limit " +
+      "(`ulimit -n`; on Linux also `sudo sysctl fs.inotify.max_user_instances=1024`). "
+    );
+  }
+  return "";
+}
+
 /** The same question `egr index` asks while walking: is any directory on the way, or the file itself, excluded. */
 function isExcluded(matcher: ExcludeMatcher, segments: readonly string[]): boolean {
   for (let i = 0; i < segments.length; i += 1) {
@@ -172,6 +237,11 @@ export interface WatchOptions {
    * even when it lies inside `dir`. Left out, nothing is excluded on this ground (the unit tests that need no graph).
    */
   dbPath?: string;
+  /**
+   * Only with one graph per git branch: the repository's git directory (where `HEAD` is) and how to ask which graph
+   * belongs to the branch checked out now. Left out, branch switches are seen only through the files they change.
+   */
+  branchGraph?: { gitDir: string; currentDbPath: () => string };
   /** Status lines (stdout). */
   log?: (line: string) => void;
   /** Failures (stderr). */
@@ -214,7 +284,7 @@ export function startWatch(opts: WatchOptions): Watcher {
     own: opts.dbPath !== undefined ? { dir: canonicalPath(dir), files: graphOwnFiles(opts.dbPath) } : undefined,
   };
   // Fail now, with `--exclude`'s own message, on a malformed pattern rather than on the first change.
-  if (opts.exclude?.length) compileExcludes(opts.exclude);
+  const exclude = opts.exclude?.length ? compileExcludes(opts.exclude) : undefined;
   // The longest a steady stream of saves can postpone an index run.
   const maxWaitMs = Math.max(5_000, opts.debounceMs * 4);
 
@@ -223,6 +293,7 @@ export function startWatch(opts: WatchOptions): Watcher {
   let timer: NodeJS.Timeout | undefined;
   let running = false;
   let stopping = false;
+  let exitCode = 0; // 1 once the files can no longer be watched
   let child: ChildProcess | undefined;
   let wake: (() => void) | undefined; // ends a back-off sleep early (on stop)
   let finish!: (code: number) => void;
@@ -299,40 +370,82 @@ export function startWatch(opts: WatchOptions): Watcher {
     if (running || stopping || pending.size === 0) return; // a run in flight reschedules itself when it ends
     running = true;
     const batch = [...pending];
+    const changedAt = firstPendingAt;
+    const startedAt = Date.now();
     pending.clear();
     firstPendingAt = 0;
     const reason = batch.length === 1 ? batch[0]! : `${batch.length} changed paths`;
     const r = await runIndex(reason);
     running = false;
-    if (r.ok) log(`[watch] index done (${reason}): ${r.summary}`);
-    else logError(`[watch] index failed (${reason}); watching on: ${r.stderr.trim().split("\n").slice(-3).join(" | ")}`);
-    if (stopping) finish(0);
+    if (r.ok) log(`[watch] index done (${reason}): ${r.summary}${timing(startedAt, changedAt)}`);
+    else logError(`[watch] index failed (${reason}); watching on: ${r.stderr.trim().split("\n").slice(-3).join(" | ")}${timing(startedAt, changedAt)}`);
+    if (stopping) finish(exitCode);
     else if (pending.size > 0) schedule(); // changes came in while it ran
   };
 
-  const onEvent = (filename: string | null): void => {
-    // A platform that cannot name the file gives no way to tell a source edit from the graph's own write; ignoring it
-    // is what keeps the watcher from indexing its own output forever. (macOS, Windows and Linux all name it.)
-    if (filename === null || filename === "") return;
-    if (!isRelevantChange(filename, relevance)) return;
+  const changed = (path: string): void => {
     if (pending.size === 0) firstPendingAt = Date.now();
-    pending.add(filename.replace(/\\/g, "/"));
+    pending.add(path);
     schedule();
   };
 
-  let fsw: FSWatcher;
+  const onEvent = (filename: string): void => {
+    if (!isRelevantChange(filename, relevance) || isInLinkedWorktree(dir, filename)) return;
+    changed(filename.replace(/\\/g, "/"));
+  };
+
+  // The path as the user typed it (`.`, `src`, an absolute path), so a command that is printed can be pasted and run from
+  // where `egr watch` was started; the folder's bare name is a different directory from there.
+  const typed = /\s/.test(opts.dir) ? `"${opts.dir}"` : opts.dir;
+  const byHand = `egr index ${typed} --incremental`;
+
+  let tree: TreeWatch | undefined;
+  let head: FSWatcher | undefined;
+  const closeWatches = (): void => {
+    tree?.close();
+    head?.close();
+  };
+
+  /** The files can no longer be watched: say so and end, instead of running on without seeing anything. */
+  const onBlind = (err: Error): void => {
+    if (stopping) return;
+    stopping = true;
+    exitCode = 1;
+    closeWatches();
+    if (timer) clearTimeout(timer);
+    logError(
+      `[watch] stopped: the file watcher failed (${err.message}), so changes are no longer seen. ` +
+        `${watchFailureAdvice(err)}Until egr watch runs again, index by hand: ${byHand}`,
+    );
+    wake?.();
+    if (!running) finish(exitCode);
+  };
+
   try {
-    fsw = fsWatch(dir, { recursive: true }, (_event, filename) => onEvent(filename === null ? null : String(filename)));
+    tree = watchTree({ dir, enters: (rel) => indexEnters(dir, rel, exclude), onChange: onEvent, onBlind });
+    if (opts.branchGraph) {
+      const { gitDir, currentDbPath } = opts.branchGraph;
+      let indexed = opts.dbPath;
+      head = fsWatch(gitDir, (_event, filename) => {
+        if (stopping || String(filename) !== "HEAD") return;
+        const now = currentDbPath();
+        if (now === indexed) return;
+        indexed = now;
+        changed("git HEAD");
+      });
+      head.on("error", onBlind);
+    }
   } catch (err) {
-    throw new Error(`cannot watch ${opts.dir}: ${err instanceof Error ? err.message : String(err)}`);
+    closeWatches();
+    const reason = err instanceof Error ? err : new Error(String(err));
+    throw new Error(`cannot watch ${opts.dir}: ${reason.message}. ${watchFailureAdvice(reason)}To index by hand: ${byHand}`);
   }
-  fsw.on("error", (err) => logError(`[watch] the file watcher reported an error: ${err.message}`));
 
   let signals = 0;
   const stop = (): void => {
     signals += 1;
     stopping = true;
-    fsw.close();
+    closeWatches();
     if (timer) clearTimeout(timer);
     wake?.();
     if (signals > 1) {
@@ -341,27 +454,25 @@ export function startWatch(opts: WatchOptions): Watcher {
       return;
     }
     if (running) log("[watch] stopping: letting the index run in progress finish (stop again to kill it)");
-    else finish(0);
+    else finish(exitCode);
   };
 
-  // The path as the user typed it (`.`, `src`, an absolute path), so the line can be pasted and run from where `egr watch`
-  // was started; the folder's bare name (what this printed before) is a different directory from there.
-  const typed = /\s/.test(opts.dir) ? `"${opts.dir}"` : opts.dir;
-  log(`[watch] watching ${dir} (debounce ${opts.debounceMs} ms); catching up first with: egr index ${typed} --incremental`);
+  log(`[watch] watching ${dir} (debounce ${opts.debounceMs} ms); catching up first with: ${byHand}`);
   void (async () => {
     running = true;
+    const startedAt = Date.now();
     const first = await runIndex("initial");
     running = false;
     if (!first.ok) {
       logError(`[watch] the initial index failed, not watching: ${first.stderr.trim().split("\n").slice(-3).join(" | ")}`);
-      fsw.close();
+      closeWatches();
       finish(1);
       return;
     }
-    log(`[watch] index done (initial): ${first.summary}`);
+    log(`[watch] index done (initial): ${first.summary}${timing(startedAt)}`);
+    if (stopping) return finish(exitCode);
     log("[watch] ready");
-    if (stopping) finish(0);
-    else if (pending.size > 0) schedule(); // changes made while it caught up
+    if (pending.size > 0) schedule(); // changes made while it caught up
   })();
 
   return { done, stop };

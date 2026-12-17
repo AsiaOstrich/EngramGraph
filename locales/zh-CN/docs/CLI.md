@@ -51,7 +51,8 @@ egr <command> [args] [options]
 - 代码扩展名：`.ts .tsx .js .jsx .mts .cts .mjs .cjs .cs .py .go .java
   .kt .kts .rs .cpp .cc .cxx .hpp .h .hh .rb .php .dart`（排除 `.d.ts`）。
 - 跳过的目录：`node_modules`、`dist`、`.engram`、`.git`、`coverage`、`bin`、
-  `obj`、`__pycache__`、`.venv`、`venv`、`vendor`、`target`、`build`。
+  `obj`、`__pycache__`、`.venv`、`venv`、`vendor`、`target`、`build`、
+  `htmlcov`、`.mypy_cache`、`.pytest_cache`、`.ruff_cache`。
   这份清单是固定的：**不会**读 `.gitignore`。以其他名称存放的生成物或第三方目录
   （例如 `packages/`）会和其他目录一样被索引。
 - `--clean`：索引前先清空图谱数据。索引本是 upsert（MERGE）：它会移除自上次索引此目录以来被删除、
@@ -259,9 +260,11 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
 # [watch] watching /work/proj (debounce 500 ms); catching up first with: egr index . --incremental
 # [watch] index done (initial): incremental: indexed in full — no parse-health manifest yet (first index of this graph); 210 file(s) parsed, state saved for the next run
 # [watch] ready
-# [watch] index done (src/model.ts): incremental: 1 file(s) parsed (1 changed, 0 new), 209 reused unchanged, 0 removed; graph updated: 0 node(s) and 0 edge(s) removed, 0 node(s) added, 3 edge(s) written
+# [watch] index done (src/model.ts): incremental: 1 file(s) parsed (1 changed, 0 new), 209 reused unchanged, 0 removed; graph updated: 0 node(s) and 0 edge(s) removed, 0 node(s) added, 3 edge(s) written [2026-12-17 16:20:31, took 0.9 s, 1.4 s after the change]
 ```
 
+- **一行记录说了什么。** 改了什么、`egr index` 打印的摘要，方括号里是这次运行的结束时间、花了多久（等待被锁住的图谱也算），
+  以及距离第一个变动多久。要留记录：`egr watch . >> watch.log 2>&1`。
 - **什么会触发一次运行。** 变动的文件是 `egr index` 会读的：有源代码扩展名的文件、**没有**扩展名的文件
   （有 shebang 的 shell 脚本是按内容索引的），以及 `.md`（只在加 `--docs` 时）。不会触发的：index 从不遍历的目录下的一切
   （`node_modules`、`.git`、`.engram`、`dist` 等；见 `egr --help`），所以图谱自己的文件不会触发自己；
@@ -279,6 +282,21 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   （每次最多间隔 15 秒）再试，试到成功为止。不会有东西丢失：下一次成功的运行会索引自上次成功以来的所有变动。
   运行因其他原因失败时，会打印在 stderr（`[watch] index failed (…); watching on: …`），监看继续；下一次变动再试。
   如果**第一次**补齐就失败，`egr watch` 以 `1` 退出（写不进去的图谱不值得监看）。
+- **文件无法再被监看时，它会停下并说明**（以 `1` 退出），不会什么都看不到还继续运行：
+  `[watch] stopped: the file watcher failed (…), so changes are no longer seen. …`，接着说明要调高或关掉什么，
+  以及手动索引的命令（`egr index <dir> --incremental`）。一开始就无法监看时，消息是 `egr: cannot watch <dir>: …`，不会索引任何东西。
+  - **Linux** 是逐个目录监看，需要的监看数等于 `egr index` 会遍历的目录数（`node_modules`、`.git` 与 `--exclude` 排除的目录不占用）。
+    上限是 `fs.inotify.max_user_watches`，由同一个用户的所有程序共用；用完时错误消息写的是 `ENOSPC`，在这里不是指磁盘满了。
+    运行中新建的目录也算：无法监看它时，`egr watch` 就在那时停下。
+  - **macOS 与 Windows** 用一个系统监看覆盖整棵目录树。
+  - 0.17 以前，监看错误只记一行就继续运行；在 Linux 上，一开始就不够用的上限完全不会被发现
+    （30 个目录、上限 20 个监看的实测：有 21 个目录的修改从未被看到）。
+- **切换分支。** 所有分支共用一张图谱时（默认），checkout 就是一批文件变动：一次去抖动，然后一次运行处理全部
+  （超过 5 秒的 checkout 可能需要第二次）。使用 `--isolation git-branch` 时，新分支是另一张图谱；仓库的 `HEAD` 也在监看之列，
+  所以没有改到任何文件的切换（`git switch -c new`）也会更新那张图谱。
+- **工作树（worktree）。** 修改 `<dir>` 里的 git 链接工作树不会触发运行：`egr index` 不走进去，因为那是已经索引过的代码的副本。
+  要跟随某个工作树，就在它里面运行 `egr watch`；图谱位置用默认值时，每个工作树各有一张图谱（启动时所在目录的 `.engram/graph.db`）。
+- **它只跟随当前的工作目录**，不处理更早的提交。要读历史的是 `egr cochange`（哪些文件常一起改）与 `egr refs check`（哪个提交移除了某个名称）。
 - **停止**（Ctrl-C，或在有 SIGTERM 的平台上用 SIGTERM）时会让进行中的运行先完成（并说明这件事），然后以 `0` 退出；
   再发一次信号则杀掉该次运行并以 `1` 退出。终端的 Ctrl-C 会发给前台进程组里的每个进程，所以每次运行都在自己的进程组里启动：
   只有监看器听得到它，它等着的那次运行不会被打断。（在 macOS 上实测：第一次补齐索引进行中，对整个进程组发 SIGINT。

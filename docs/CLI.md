@@ -77,7 +77,8 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
 - Code extensions: `.ts .tsx .js .jsx .mts .cts .mjs .cjs .cs .py .go .java
   .kt .kts .rs .cpp .cc .cxx .hpp .h .hh .rb .php .dart` (`.d.ts` excluded).
 - Skipped directories: `node_modules`, `dist`, `.engram`, `.git`, `coverage`,
-  `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `vendor`, `target`, `build`.
+  `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `vendor`, `target`, `build`,
+  `htmlcov`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`.
   This list is fixed: `.gitignore` is **not** read. A generated or vendored
   directory under another name (e.g. `packages/`) is indexed like any other.
 - `--clean`: drop the graph's data before indexing. Indexing is otherwise an
@@ -477,9 +478,12 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
 # [watch] watching /work/proj (debounce 500 ms); catching up first with: egr index . --incremental
 # [watch] index done (initial): incremental: indexed in full — no parse-health manifest yet (first index of this graph); 210 file(s) parsed, state saved for the next run
 # [watch] ready
-# [watch] index done (src/model.ts): incremental: 1 file(s) parsed (1 changed, 0 new), 209 reused unchanged, 0 removed; graph updated: 0 node(s) and 0 edge(s) removed, 0 node(s) added, 3 edge(s) written
+# [watch] index done (src/model.ts): incremental: 1 file(s) parsed (1 changed, 0 new), 209 reused unchanged, 0 removed; graph updated: 0 node(s) and 0 edge(s) removed, 0 node(s) added, 3 edge(s) written [2026-12-17 16:20:31, took 0.9 s, 1.4 s after the change]
 ```
 
+- **What a line says.** What changed, the summary `egr index` printed, and in brackets when
+  the run ended, how long it took (waiting for a locked graph included) and how long that was
+  after the first change. To keep a record: `egr watch . >> watch.log 2>&1`.
 - **What starts a run.** A change to a file `egr index` would read: a source
   extension, a file with **no** extension (a shell script with a shebang is
   indexed by its content), and `.md` only with `--docs`. Not: anything under a
@@ -509,6 +513,32 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   …`) and the watcher keeps watching; the next change tries again. If the
   **first** catch-up fails, `egr watch` exits `1` (a graph it cannot write is not
   worth watching).
+- **When the files can no longer be watched, it stops and says so** (exit `1`),
+  instead of running on without seeing anything: `[watch] stopped: the file watcher
+  failed (…), so changes are no longer seen. …`, what to raise or close, and the
+  command that indexes by hand (`egr index <dir> --incremental`). When it is so from
+  the start, the message is `egr: cannot watch <dir>: …` and nothing is indexed.
+  - **Linux** watches one directory at a time, so it needs as many watches as there
+    are directories `egr index` walks (`node_modules`, `.git` and whatever `--exclude`
+    leaves out cost none). The limit is `fs.inotify.max_user_watches`, shared by all
+    programs of the user; when it is used up the error says `ENOSPC`, which here does
+    not mean the disk. A directory created while it runs counts too: if it cannot be
+    watched, `egr watch` stops then.
+  - **macOS and Windows** watch the whole tree with one system watch.
+  - Until 0.17 an error was logged and the watcher went on, and on Linux a limit that
+    was too low at the start was not noticed at all (measured with 30 directories and a
+    limit of 20 watches: edits in 21 directories were never seen).
+- **Branch switches.** With one graph for all branches (the default) a checkout is a
+  burst of file changes: one debounce, then one run for all of it (a checkout that
+  takes longer than 5 s can need a second one). With `--isolation git-branch` the new
+  branch has another graph; the repository's `HEAD` is watched as well, so that graph
+  is brought up to date even when the switch changed no file (`git switch -c new`).
+- **Worktrees.** Edits in a linked git worktree inside `<dir>` start no run: `egr
+  index` does not walk into it, because it is a copy of code that is already indexed.
+  To follow a worktree, run `egr watch` in it; with the default graph location each
+  worktree has a graph of its own (`.engram/graph.db` in the directory you start it in).
+- **It follows the working directory only**, not earlier commits. `egr cochange` (which
+  files change together) and `egr refs check` (which commit removed a name) read history.
 - **Stopping** (Ctrl-C, or SIGTERM where the platform has one) lets a run in
   progress finish (it says so), then exits `0`; a second signal kills the run and
   exits `1`. A terminal's Ctrl-C goes to every process in the foreground process
@@ -526,6 +556,7 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   watcher retries by itself and carries on once that run ends. How long that
   takes is about how long that one index run takes, plus a retry gap of at most 15 seconds.
   What happens when the pipe is closed, and with `detached` and Ctrl-C, is not tested on Windows.
+- **Is a language missing from the graph?** When the machine that indexed had no grammar for a language, `egr index` ends with `skipped: N <Language> file(s) — … these files are NOT in the graph …` and what to install, and says nothing about a language the project has no file in. The same fact is kept in the parse manifest, so later answers carry it: `egr blindspots` (and the MCP tool, `skippedLanguages`) says "none among the N files that were read — but the graph is not the whole project" instead of "all parsed cleanly", and a query whose answer sits in or under a directory that holds such files says `⚠ possibly incomplete: TypeScript files near this result are not in the graph …` (`indexHealth.possiblyIncomplete` with `missingLanguagesNear`, and `indexHealth.skippedLanguages` for the whole graph). `egr index --json` carries `code.skippedLanguages` (`language`, `label`, `package`, `reason`, `files`); the exit status is the same as without it, `0`. Installing the toolchain and running `egr index <dir>` again (also `--incremental`, also `--changed-from`) brings the files in and removes the record.
 - **Is the index behind right now?** Every answer that reads the parse-health
   manifest — the text of `callers`, `callees`, `implementers`, `implemented-by`,
   `explore`, and `indexHealth` in `explore --json` and in the MCP tools
@@ -1007,6 +1038,8 @@ with whether its native module loaded (and the reason if it did not), which
 native dependencies this platform had to compile from source, whether any
 command will need network access **on this machine**, and the MCP registration
 command.
+
+**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64`.
 
 The network line is worked out from what is on disk, not from a fixed list.
 `god-nodes`, `communities` and `related` need ryugraph's ALGO extension; it
