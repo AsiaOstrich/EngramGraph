@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0-beta.1] - 2026-12-18
+
+*Preview on the `next` dist-tag. New since 0.17.0: egr installs on Linux ARM64 without a compiler and says which languages it does not have; MCP answers that are lists have a hard size limit and say whether they are complete; `egr watch` stops with exit 1 when it can no longer watch the files, and on Linux it watches directories only. Security: control characters in project names and text no longer reach the terminal. Behavior changes: the MCP `related` tool answers an object (`{ seedId, nodes, budget }`) where it answered a bare array; `egr index` and `egr watch` no longer walk `htmlcov`, `.mypy_cache`, `.pytest_cache` and `.ruff_cache`.*
+
 ### Added
 
 - **Linux ARM64 without a compiler now installs, and says which languages it does not have** (dev-platform #656; planned for 0.18). Nine grammar packages ship an x86-64 file under the name `linux-arm64` (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`; read from the ELF headers of the pinned versions). npm tried to compile them, and without Python 3, `make` and a C++ compiler the whole `npm install engramgraph` failed, so egr was not installed at all (for example on `node:22-trixie-slim` on an Apple Silicon Mac). Those nine, and `rust` (see Changed), are now `optionalDependencies`, as `@vokturz/tree-sitter-dart` already was; the core, `c`, `php`, `swift` and `kotlin` stay hard dependencies. Measured in a `linux/arm64` `node:22-trixie-slim` container: with no compiler `npm install` exits 0 and Rust, C, PHP, Swift and Kotlin work; after `apt-get install -y python3 make g++` all 16 languages are available. The missing languages are never skipped silently:
