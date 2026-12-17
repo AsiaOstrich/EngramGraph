@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-17
+
+> **Stable Release**: the same content as 0.17.0-beta.2 below, which passed the Windows release verification (run 49966395683, installing 0.17.0-beta.2 from npm) and the same checklist on macOS arm64. New since 0.16.0 (details under 0.17.0-beta.1): `explore` says who is affected if you change a symbol, tests included; `egr diff-impact` and `egr affected-tests`; `egr setup claude-code`; `egr index` records how each run ended and writes the graph in batches. egr now runs on Linux ARM64, where installing needs Python 3 and a C/C++ toolchain. Behavior changes: a full index now removes what a file no longer holds; `explore` asks Claude Code to load it from the first turn (`ENGRAM_MCP_ALWAYS_LOAD=none` turns that off); `affected-tests --depth` defaults to 10; the ALGO extension ships inside `ryugraph`.
+
 ## [0.17.0-beta.2] - 2026-12-17
 
 *Preview on the `next` dist-tag. No change to the code egr runs since 0.17.0-beta.1: one release check, corrected documentation, and newer build tools.*
