@@ -68,6 +68,12 @@ export function gitBranchEngramDir(cwd: string): string | null {
   return join(resolve(cwd, gitDir), "engram");
 }
 
+/** The directory that holds this checkout's `HEAD` (a linked worktree has its own), or null if not a repo. */
+export function gitHeadDir(cwd: string): string | null {
+  const gitDir = git(cwd, ["rev-parse", "--git-dir"]);
+  return gitDir ? resolve(cwd, gitDir) : null;
+}
+
 /**
  * Current branch name, or null if not a repo / detached HEAD.
  *

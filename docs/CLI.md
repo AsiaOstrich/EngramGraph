@@ -477,9 +477,12 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
 # [watch] watching /work/proj (debounce 500 ms); catching up first with: egr index . --incremental
 # [watch] index done (initial): incremental: indexed in full — no parse-health manifest yet (first index of this graph); 210 file(s) parsed, state saved for the next run
 # [watch] ready
-# [watch] index done (src/model.ts): incremental: 1 file(s) parsed (1 changed, 0 new), 209 reused unchanged, 0 removed; graph updated: 0 node(s) and 0 edge(s) removed, 0 node(s) added, 3 edge(s) written
+# [watch] index done (src/model.ts): incremental: 1 file(s) parsed (1 changed, 0 new), 209 reused unchanged, 0 removed; graph updated: 0 node(s) and 0 edge(s) removed, 0 node(s) added, 3 edge(s) written [2026-12-17 16:20:31, took 0.9 s, 1.4 s after the change]
 ```
 
+- **What a line says.** What changed, the summary `egr index` printed, and in brackets when
+  the run ended, how long it took (waiting for a locked graph included) and how long that was
+  after the first change. To keep a record: `egr watch . >> watch.log 2>&1`.
 - **What starts a run.** A change to a file `egr index` would read: a source
   extension, a file with **no** extension (a shell script with a shebang is
   indexed by its content), and `.md` only with `--docs`. Not: anything under a
@@ -509,6 +512,32 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   …`) and the watcher keeps watching; the next change tries again. If the
   **first** catch-up fails, `egr watch` exits `1` (a graph it cannot write is not
   worth watching).
+- **When the files can no longer be watched, it stops and says so** (exit `1`),
+  instead of running on without seeing anything: `[watch] stopped: the file watcher
+  failed (…), so changes are no longer seen. …`, what to raise or close, and the
+  command that indexes by hand (`egr index <dir> --incremental`). When it is so from
+  the start, the message is `egr: cannot watch <dir>: …` and nothing is indexed.
+  - **Linux** watches one directory at a time, so it needs as many watches as there
+    are directories `egr index` walks (`node_modules`, `.git` and whatever `--exclude`
+    leaves out cost none). The limit is `fs.inotify.max_user_watches`, shared by all
+    programs of the user; when it is used up the error says `ENOSPC`, which here does
+    not mean the disk. A directory created while it runs counts too: if it cannot be
+    watched, `egr watch` stops then.
+  - **macOS and Windows** watch the whole tree with one system watch.
+  - Until 0.17 an error was logged and the watcher went on, and on Linux a limit that
+    was too low at the start was not noticed at all (measured with 30 directories and a
+    limit of 20 watches: edits in 21 directories were never seen).
+- **Branch switches.** With one graph for all branches (the default) a checkout is a
+  burst of file changes: one debounce, then one run for all of it (a checkout that
+  takes longer than 5 s can need a second one). With `--isolation git-branch` the new
+  branch has another graph; the repository's `HEAD` is watched as well, so that graph
+  is brought up to date even when the switch changed no file (`git switch -c new`).
+- **Worktrees.** Edits in a linked git worktree inside `<dir>` start no run: `egr
+  index` does not walk into it, because it is a copy of code that is already indexed.
+  To follow a worktree, run `egr watch` in it; with the default graph location each
+  worktree has a graph of its own (`.engram/graph.db` in the directory you start it in).
+- **It follows the working directory only**, not earlier commits. `egr cochange` (which
+  files change together) and `egr refs check` (which commit removed a name) read history.
 - **Stopping** (Ctrl-C, or SIGTERM where the platform has one) lets a run in
   progress finish (it says so), then exits `0`; a second signal kills the run and
   exits `1`. A terminal's Ctrl-C goes to every process in the foreground process

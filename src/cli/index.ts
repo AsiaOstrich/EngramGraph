@@ -11,7 +11,7 @@ import { createServer as createHttpServer } from "node:http";
 import { Readable } from "node:stream";
 
 import pkg from "../../package.json" with { type: "json" };
-import { openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
+import { graphFollowsBranch, openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
 import { TOOLCHAIN_FIX } from "../../language-support.js";
@@ -28,6 +28,7 @@ import { callResolutionHint, knowledgeNamingHint } from "./index-hints.js";
 import { READ_ONLY_COMMANDS } from "./read-only-commands.js";
 import { exitAfterFlush } from "./flush-output.js";
 import { SKIP_DIRS } from "./walk.js";
+import { gitHeadDir } from "../graph-db/git-branch.js";
 import { isLockContention } from "../graph-db/lease.js";
 import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS, DEFAULT_COCHANGE_MAX_FILES, DEFAULT_COCHANGE_LIMIT } from "../cochange/index.js";
 import { checkpointOrWarn } from "../graph-db/checkpoint.js";
@@ -419,12 +420,14 @@ Incremental index: egr index <dir> --incremental [--changed-from <git-ref>]
 
 Watch: egr watch <dir> [--debounce <ms>]
   Prints "[watch] ready" once the first catch-up index is done, then one
-  "[watch] index done (...)" line per run. A change counts when it is to a file
-  "egr index" would read (a source extension, no extension at all, or .md with
-  --docs) outside the directories index never walks and outside --exclude; the
-  graph's own files never start a run. A run that finds the graph locked by
+  "[watch] index done (...)" line per run, with its time and how long it took. A
+  change counts when it is to a file "egr index" would read (a source extension, no
+  extension at all, or .md with --docs) outside the directories index never walks and
+  outside --exclude; the graph's own files never start a run. A run that finds the graph locked by
   another process is retried after 0.5 s, 1 s, 2 s ... up to 15 s, with a log line
   each time. A run that fails for any other reason is logged and watching goes on.
+  When the files can no longer be watched (the system's limit is used up) it says so,
+  names the command that indexes by hand, and exits 1.
   Stopping (Ctrl-C, or SIGTERM where the platform has one) lets a run in progress
   finish; a second signal kills it. The graph's own files never start a run.
   A file that is new since the index is not seen by the "changed since" hint
@@ -658,6 +661,7 @@ async function main(): Promise<void> {
   if (cmd === "watch") {
     if (!a1) throw new Error("watch requires a <dir>");
     const debounceMs = parseDebounceMs(values.debounce);
+    const gitDir = graphFollowsBranch(loc) ? gitHeadDir(process.cwd()) : null;
     const w = startWatch({
       dir: a1,
       debounceMs,
@@ -666,6 +670,7 @@ async function main(): Promise<void> {
       graph: values.graph,
       isolation: values.isolation,
       dbPath: resolveDbPath(loc),
+      branchGraph: gitDir !== null ? { gitDir, currentDbPath: () => resolveDbPath(loc) } : undefined,
     });
     process.on("SIGINT", () => w.stop());
     process.on("SIGTERM", () => w.stop());
