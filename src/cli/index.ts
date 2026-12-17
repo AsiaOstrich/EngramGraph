@@ -36,6 +36,7 @@ import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
 import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
+import { escapeTerminalOutput } from "./safe-output.js";
 import { runSetup } from "./setup-command.js";
 import { runPostEditHook } from "./post-edit-hook.js";
 import type { GraphConnection } from "../graph-db/connection.js";
@@ -584,6 +585,10 @@ async function main(): Promise<void> {
   // checkpoint and the exit status come after the printing. See closed-output.ts. Not for the commands that talk to a
   // client or keep running for a reader, where a vanished reader means stop.
   if (cmd !== "mcp" && cmd !== "serve" && cmd !== "watch") ignoreClosedOutput();
+  // Names and text that come from the indexed project are printed for a person, and a person's terminal acts on control
+  // characters: they are written out (`\x1b`) at the stream, for every command at once. See safe-output.ts. Not for the two
+  // commands that speak a protocol on stdout.
+  if (cmd !== "mcp" && cmd !== "serve") escapeTerminalOutput();
 
   if (values.version) return void process.stdout.write(VERSION + "\n");
   if (values.help || !cmd) return void process.stdout.write(HELP + "\n");
