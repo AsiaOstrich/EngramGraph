@@ -349,18 +349,32 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
             locator: locatorOf(n),
             rank: n.distance ?? 0,
           });
+          const lean = {
+            symbol: clip(result.symbol, 40),
+            direction: result.direction,
+            depth: result.depth,
+            mergedDefinitions: result.mergedDefinitions,
+            callers: [],
+            callees: [],
+            symbolFound: true,
+            ...(leanHealth(health) ? { indexHealth: leanHealth(health) } : {}),
+          };
+          // A name that tens of functions share has tens of definitions, and that list alone can be as long as the limit: in a
+          // cut answer it is a few places to pick a `file` from, and `definitionsNotShown` says how many are missing.
+          const withDefinitions = (shown: number): Record<string, unknown> => {
+            const { callers, callees, ...question } = lean;
+            return {
+              ...question,
+              definitionsLocators: result.definitions.slice(0, shown).map((d) => locatorOf({ id: d.id, file: d.file, line: d.startLine })),
+              definitionsNotShown: Math.max(0, result.definitions.length - shown),
+              callers,
+              callees,
+            };
+          };
           const callChainPlan: BudgetAnswerOptions = {
             base: health ? { ...found, indexHealth: health } : found,
-            lean: {
-              symbol: clip(result.symbol, 40),
-              direction: result.direction,
-              depth: result.depth,
-              mergedDefinitions: result.mergedDefinitions,
-              callers: [],
-              callees: [],
-              symbolFound: true,
-              ...(leanHealth(health) ? { indexHealth: leanHealth(health) } : {}),
-            },
+            shorter: [withDefinitions(20), withDefinitions(5)],
+            lean,
             lists: [
               { field: "callers", entries: [...callerNodes].sort(nearer).map(entry) },
               { field: "callees", entries: [...calleeNodes].sort(nearer).map(entry) },

@@ -29,13 +29,18 @@
  * the same {@link renderJson} that prints the answer measures it, so the frame, the indentation and the `budget` field
  * itself are inside the limit. Nothing about the size is read from a number the server keeps about itself.
  *
- * ## A limit that cannot hold the frame
+ * ## The fields around the lists
+ *
+ * When everything fits whole, the answer has the whole frame of the tool (every field it has). When something has to be
+ * cut, the frame may use at most {@link FRAME_SHARE_WHEN_CUT} of the limit: the frames of the tool are tried richest first
+ * and the first one that small is used, down to the lean one (what identifies the question and the index-health flags).
+ * Without that share the frame ate the answer: `call_chain` lists every definition of the name it was asked about, and for
+ * names that tens of functions share (measured on one multi-repo graph) that list took 64% to 91% of the limit, so one
+ * answer held none of 286 callers whole and one as a locator. A frame that is not the whole one is a cut, so `truncated` is then `true` whatever the lists hold.
  *
  * Below {@link MIN_MAX_TOKENS} the limit is raised to it, not refused (the same as `explore`'s `maxChars`; an answer that
- * says `budget` needs about 30 tokens by itself). Up from there the answer is always one of three frames, richest first:
- * the whole frame of the tool (every field it has), a lean one (what identifies the question and the index-health flags),
- * and `{ budget }` alone. The first one in which the answer fits wins, so a limit too small for even the identifying fields
- * still gives a complete `budget`, with `kept: 0` and the count in `dropped`: that is an answer, not an error.
+ * says `budget` needs about 30 tokens by itself). When not even the lean frame fits, the answer is `{ budget }` alone, with
+ * `kept: 0` and the count in `dropped`: that is an answer, not an error.
  */
 
 /** Characters per token: the approximation the tool descriptions state. */
@@ -68,6 +73,9 @@ export function locatorOf(where: { id: string; file?: string | null; line?: numb
  * fit, this share is not used: whole entries take everything the locators leave.)
  */
 export const FULL_SHARE_WHEN_LOCATORS_DO_NOT_ALL_FIT = 0.75;
+
+/** What the fields around the lists may use of the limit when the answer has to be cut (see "The fields around the lists"). */
+export const FRAME_SHARE_WHEN_CUT = 0.25;
 
 export interface Budget {
   /** True when anything was reduced to a locator or not shown. */
@@ -117,10 +125,13 @@ export interface BudgetPlan {
   /** The lists of the answer; entries are consumed by `rank`, then in the order of the lists, then in the order of the list. */
   lists: BudgetList[];
   /**
-   * The answer made of `parts` (one per list, by `field`) and `budget`. Called with `level` 0 for the whole frame of the
-   * tool and with 1 for the lean frame. The key order of level 0 with no limit is the key order the tool always had.
+   * The answer made of `parts` (one per list, by `field`) and `budget`, in frame `level`: 0 is the whole frame of the tool,
+   * and each next one is smaller, down to `levels - 1`, the lean one. The key order of level 0 with no limit is the key
+   * order the tool always had.
    */
-  assemble(level: 0 | 1, parts: Record<string, ListParts>, budget: Budget): Record<string, unknown>;
+  assemble(level: number, parts: Record<string, ListParts>, budget: Budget): Record<string, unknown>;
+  /** How many frames `assemble` knows. */
+  levels: number;
   /** The limit the caller asked for; undefined means no limit (nothing is cut, `budget.truncated` is false). */
   maxTokens: number | undefined;
 }
@@ -180,7 +191,7 @@ export function applyBudget(plan: BudgetPlan): Record<string, unknown> {
   });
 
   // `k` entries whole, then `m` entries as locators, then the rest only counted.
-  const build = (level: 0 | 1, k: number, m: number): Record<string, unknown> => {
+  const build = (level: number, k: number, m: number): Record<string, unknown> => {
     const parts: Record<string, ListParts> = {};
     lists.forEach((l, li) => {
       const part: ListParts = { full: [], locators: [] };
@@ -191,15 +202,20 @@ export function applyBudget(plan: BudgetPlan): Record<string, unknown> {
       });
       parts[l.field] = part;
     });
-    // the lean frame is itself a cut: fields of the whole frame are not in the answer, so it never says `false`
-    return plan.assemble(level, parts, { truncated: k < total || level === 1, kept: k, locatorsOnly: m, dropped: total - k - m });
+    // a smaller frame is itself a cut: fields of the whole frame are not in the answer, so it never says `false`
+    return plan.assemble(level, parts, { truncated: k < total || level > 0, kept: k, locatorsOnly: m, dropped: total - k - m });
   };
-  const sizeOf = (level: 0 | 1, k: number, m: number): number => renderJson(build(level, k, m)).length;
+  const sizeOf = (level: number, k: number, m: number): number => renderJson(build(level, k, m)).length;
 
-  // The richest frame in which the answer, with no entry at all, still fits.
-  const level = ([0, 1] as const).find((lv) => sizeOf(lv, 0, 0) <= limit);
+  // Everything whole, in the whole frame: nothing is reduced, nothing is kept back.
+  if (sizeOf(0, total, 0) <= limit) return build(0, total, 0);
+
+  // Something has to be cut: the richest frame that leaves the lists their share, else the lean one.
+  const lean = plan.levels - 1;
+  let level = 0;
+  while (level < lean && sizeOf(level, 0, 0) > limit * FRAME_SHARE_WHEN_CUT) level++;
   // not even the lean frame fits: the answer is `{ budget }` alone, and it says the frame was cut too
-  if (level === undefined) return { budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: total } };
+  if (sizeOf(level, 0, 0) > limit) return { budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: total } };
 
   // The sizes below only grow with the count, so a bisection finds the last count that fits (0 is checked by the caller).
   const largest = (hi: number, fits: (n: number) => boolean): number => {
@@ -212,7 +228,7 @@ export function applyBudget(plan: BudgetPlan): Record<string, unknown> {
     return lo;
   };
 
-  // 1. everything whole: nothing is reduced, nothing is kept back.
+  // 1. everything whole, in the smaller frame.
   if (sizeOf(level, total, 0) <= limit) return build(level, total, 0);
 
   // 2. the locators of everything fit: the most whole entries such that all the rest are locators and the answer fits.
@@ -245,19 +261,23 @@ function rebuild(base: Record<string, unknown>, parts: Record<string, ListParts>
 /**
  * The answer of a tool, with `budget` and, when `maxTokens` is given, cut to it. `base` is the answer the tool gave before
  * this limit existed (its lists in place, in the key order it always had), `lean` the frame that is used when `base` cannot
- * fit with no entry at all (same list fields, nothing but what identifies the question and the index-health flags).
+ * leave room for the lists (same list fields, nothing but what identifies the question and the index-health flags), `shorter`
+ * the frames between the two, richest first.
  */
 export interface BudgetAnswerOptions {
   base: Record<string, unknown>;
+  shorter?: Array<Record<string, unknown>>;
   lean: Record<string, unknown>;
   lists: BudgetList[];
   maxTokens: number | undefined;
 }
 
 export function budgetAnswer(opts: BudgetAnswerOptions): Record<string, unknown> {
+  const frames = [opts.base, ...(opts.shorter ?? []), opts.lean];
   return applyBudget({
     lists: opts.lists,
     maxTokens: opts.maxTokens,
-    assemble: (level, parts, budget) => ({ ...rebuild(level === 0 ? opts.base : opts.lean, parts), budget }),
+    levels: frames.length,
+    assemble: (level, parts, budget) => ({ ...rebuild(frames[level]!, parts), budget }),
   });
 }

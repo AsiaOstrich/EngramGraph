@@ -1,7 +1,7 @@
 //
 // DEC-146 L1 + L2: the six MCP tools that answer with a list (call_chain, impact_analysis, related, implementers,
 // implemented_specs, blindspots) take `maxTokens`, keep the top of their own order whole, demote the next ones to
-// `{ id, file, line }` locators, count what no longer fits, and say in `budget` whether the answer was cut.
+// `file:line` locators, count what no longer fits, and say in `budget` whether the answer was cut.
 //
 // Every test below goes in through the MCP protocol (a real `Client` talking to `createMcpServer`) and reads the text a
 // caller reads. Sizes are measured here, from that text, with the rule the tool descriptions state (characters / 4);
@@ -523,6 +523,53 @@ if (WRITE_BASELINE) {
       // and with both directions the nearer ones of either list come before the farther ones of the other
       const both = await call(client, "call_chain", { symbol: "hub", direction: "both", depth: 1, maxTokens: 300 });
       expect((both.json.budget as Budget).truncated).toBe(true);
+    });
+
+    it("call_chain on a name that many functions share: the list of definitions does not eat the answer, the callers do get the limit", async () => {
+      const DEFS = 60;
+      const own = mkdtempSync(join(tmpdir(), "egr-mcp-defs-"));
+      const conn = GraphConnection.open(join(own, "g.db"));
+      await initSchema(conn);
+      const server = createMcpServer(conn, {});
+      const c = new Client({ name: "budget-defs", version: "0.0.0" });
+      const [ct, st] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(st), c.connect(ct)]);
+      try {
+        const files = Array.from({ length: DEFS }, (_, i) => ({
+          path: `packages/service-${i}/src/start.ts`,
+          source: `export function boot() { return ${i}; }\nexport function callerOfBootWithADescriptiveName${i}() { return boot(); }\n`,
+        }));
+        await call(c, "index_code", { files });
+        const args = { symbol: "boot", direction: "callers", depth: 1 };
+        const whole = await call(c, "call_chain", args);
+        expect((whole.json.definitions as unknown[]).length).toBe(DEFS);
+        expect((whole.json.callers as unknown[]).length).toBe(DEFS);
+
+        for (const maxTokens of [1000, 2000, 4000]) {
+          const r = await call(c, "call_chain", { ...args, maxTokens });
+          const b = r.json.budget as Budget;
+          expect(tokensOf(r.text)).toBeLessThanOrEqual(maxTokens);
+          expect(b.truncated).toBe(true);
+          expect(b.kept + b.locatorsOnly + b.dropped).toBe(DEFS);
+          expect(b.kept).toBeGreaterThan(0);
+          // everything that is not about the callers is at most a quarter of the limit
+          const { callers: _callers, callersLocators: _locators, ...frame } = r.json;
+          expect(renderJson(frame).length).toBeLessThanOrEqual(maxTokens * 4 * 0.25 + 100); // 100: the counts in `budget`, the two keys
+          // the definitions are places to choose a `file` from, and the answer says how many it left out
+          expect(r.json.definitions).toBeUndefined();
+          const shown = r.json.definitionsLocators as string[];
+          expect(shown.length).toBeGreaterThan(0);
+          expect(shown[0]).toMatch(/^packages\/service-\d+\/src\/start\.ts:1$/);
+          expect(r.json.definitionsNotShown).toBe(DEFS - shown.length);
+          expect(r.json.mergedDefinitions).toBe(DEFS);
+        }
+        // a limit that holds the whole answer still gives the whole list of definitions
+        const roomy = await call(c, "call_chain", { ...args, maxTokens: tokensOf(whole.text) + 50 });
+        expect((roomy.json.definitions as unknown[]).length).toBe(DEFS);
+        expect((roomy.json.budget as Budget).truncated).toBe(false);
+      } finally {
+        rmSync(own, { recursive: true, force: true });
+      }
     });
 
     it("the shared description of maxTokens is at most 350 characters, says it is an approximation, and is in all six tools", async () => {
