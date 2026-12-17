@@ -42,6 +42,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the incremental-equals-rebuild step replays the last commits
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -134,6 +136,11 @@ jobs:
           cp extension/algo/build/libalgo.ryu_extension "$HOME/.ryu/extension/25.9.0/linux_amd64/algo/"
 
       - run: npm run build
+      # An incremental index must equal a rebuild, or a user reads a stale graph and nothing says so. The last ten commits of
+      # this repository are replayed and both graphs are compared row by row (about 45 s on a laptop). The self-test comes
+      # first: it has an arm whose incremental index is skipped on purpose, and the comparison has to notice.
+      - run: npm run check:incremental-rebuild:self-test
+      - run: npm run check:incremental-rebuild
       - run: npm run test:coverage
 
   # IS THIS STABLE VERSION THE SAME CONTENT THAT PASSED THE WINDOWS CHECKLIST?
