@@ -88,17 +88,25 @@ EngramGraph 有**兩個**互相獨立的原生相依，而它們的失敗方式�
 | macOS x64（Intel）| ✅ 已預建 | ⚠️ Dart 需編譯 | 同上 |
 | Windows x64 | ✅ 已預建 | ⚠️ Dart 需編譯 | 同上——但請看 [Windows](#windows啟用-dart-文法)，那裡有兩個讓這件事比聽起來難的陷阱 |
 | Windows ARM64 | ❌ **無預建** | ⚠️ Dart 需編譯 | 連圖譜資料庫都需要工具鏈；未經測試 |
-| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已預建（0.17 起）| ⚠️ Dart 與另外 10 個需編譯 | **需要 Python 3 與 C/C++ 工具鏈**；沒有的話 `npm install` 會失敗（見[下方](#linux-arm64-需要編譯工具)）。有的話全部能用。已在 Debian 13 的 `linux/arm64` 容器實測：安裝、`index`、`callers`、`doctor`，以及擋掉下載站後的 `god-nodes`、`communities`、`related` |
+| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已預建（0.17 起）| ⚠️ Dart 與另外 9 個需編譯 | **沒有編譯器也裝得起來，但少十種語言**（TypeScript 與 TSX、JavaScript、Python、Go、Java、C#、C/C++、Ruby、Bash、Dart）：`egr index` 與 `egr doctor` 會點名缺哪些（見[下方](#linux-arm64-缺少的語言)）。在 `npm install` **之前**先裝好 Python 3、`make` 與 C++ 編譯器，全部語言都能用。Rust、C、PHP、Swift、Kotlin 有沒有編譯器都能用。已在 Debian 13 的 `linux/arm64` 容器實測：安裝、`index`、`callers`、`doctor`，以及擋掉下載站後的 `god-nodes`、`communities`、`related` |
 | Linux x64 或 ARM64，glibc < 2.38（Ubuntu 22.04 LTS 為 2.35、Debian 12「bookworm」為 2.36）| ❌ **上游有問題** | ✅ 16 個全部已預建 | `ryugraph` 的二進位檔需要 glibc **2.38 或更新**（實測：其 Linux x64 與 arm64 二進位檔中最高的 `GLIBC_` 符號版本都是 `GLIBC_2.38`；Debian 12 的 `linux/arm64` 容器載入不了 arm64 那個），比這些仍常見的 LTS 發行版更新。用 `ldd --version` 檢查你的版本 |
 
-**Linux x64 是唯一完全不需要編譯器就能安裝的平台。** 其他每個平台上，`npm install` 至少會編譯 Dart 文法（[`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只發布 `linux-x64` 的預建二進位檔）。該文法是**選用相依（optional dependency）**：編譯失敗時 npm 會繼續、安裝會成功，而 `egr` 會在你索引時告訴你 Dart 不可用。安裝期也會有一則前置提示先講清楚這件事，不必等編譯器的錯誤刷過去才知道。
+**Linux x64 是唯一每種語言都不需要編譯器就能安裝的平台。** 其他每個平台上，`npm install` 至少會嘗試編譯 Dart 文法（Linux ARM64 還要多嘗試九個）（[`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只發布 `linux-x64` 的預建二進位檔）。該文法是**選用相依（optional dependency）**：編譯失敗時 npm 會繼續、安裝會成功，而 `egr` 會在你索引時告訴你 Dart 不可用。安裝期也會有一則前置提示先講清楚這件事，不必等編譯器的錯誤刷過去才知道。
 
 > **為什麼偏偏是 Dart。** 本專案其他每個文法都出貨六種平台/架構的二進位檔（Linux ARM64 那份常常是錯的，見下一節）。Dart 是例外，因為它是 npm 上唯一與本專案鎖定的 `tree-sitter` 核心 ABI 相容的 Dart 文法——另外兩個**確實**出貨完整預建檔的候選，載入時正常，接著在 `Parser.setLanguage` 裡拋錯。四個候選的比較紀錄在 `src/code-graph/grammars.d.ts`。這是一個已知不理想的取捨，之所以保留是因為其他選項更糟；若日後出現維護較好的套件，值得重新評估。
 
 
-#### Linux ARM64 需要編譯工具
+#### Linux ARM64 缺少的語言
 
-有 10 個文法套件把 x86-64 的檔命名成 `linux-arm64` 出貨：`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`rust`、`typescript`（2026-12-17 讀 egr 鎖定版本的 ELF 檔頭）。這種檔載入不了，npm 會改從原始碼編譯，需要 Python 3、`make` 與 C++ 編譯器。沒有的話，`npm install` 會停在 `npm error path …/tree-sitter-bash`（或另外九個之一），egr 不會裝好。`node:22-trixie` 映像已經有這些工具；`node:22-trixie-slim` 請先執行 `apt-get update && apt-get install -y python3 make g++`。
+有 9 個文法套件把 x86-64 的檔命名成 `linux-arm64` 出貨：`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`（2026-12-17 讀 egr 鎖定版本的 ELF 檔頭；`rust` 在 0.23.3 之前也一樣，egr 從 0.18 起鎖 0.23.3）。這種檔載入不了，npm 會嘗試從原始碼編譯，需要 Python 3、`make` 與 C++ 編譯器。
+
+**從 0.18 起，這九個是選用相依。** 沒有編譯工具時，npm 會把它們留在外面，`npm install` 仍然成功（實測：在沒有編譯器的 `linux/arm64` `node:22-trixie-slim` 容器裡結束碼 0），egr 用剩下的語言照常運作：Rust、C、PHP、Swift、Kotlin。對缺的語言它不會沉默：
+
+- `egr index` 結尾會對專案裡**有檔案**的每個缺少的語言印出 `skipped: N TypeScript file(s) — … these files are NOT in the graph …`，並說要裝什麼。專案裡一個檔都沒有的語言不會被提到。結束碼（0）與 `--json` 輸出格式不變。
+- `egr doctor` 把每個缺少的語言列在 `problems:` 底下並附修法。它仍然以 0 結束，請讀那份清單。
+- `egr blindspots` 會說明少了什麼，而不是「全部解析乾淨」；答案落在被略過的檔案旁邊的查詢，會說 `possibly incomplete`（MCP 是 `indexHealth.possiblyIncomplete`）。
+
+要補上這些語言：裝好 Python 3、`make` 與 C++ 編譯器，重新安裝 `engramgraph`，再執行一次 `egr index <dir>`。在 `node:22-trixie-slim` 上要先執行 `apt-get update && apt-get install -y python3 make g++`（完整的 `node:22-trixie` 映像已經有）。實測：先裝好這些套件再安裝，`egr doctor` 回報 16 種語言全部可用，安裝約一分鐘。
 
 上表的 Linux ARM64 那一列會影響 **Apple Silicon Mac 上的 Docker Desktop**（預設用 `linux/arm64`）與
 **AWS Graviton／其他 ARM64 Linux 主機**。在 ryugraph `25.9.1-asiaostrich.3`（engramgraph 自 0.17 起相依的版本）之前，
@@ -184,7 +192,7 @@ Linux 上的原生二進位檔載入失敗，會透過 Node 的 `dlopen` 呈現�
 | `gyp ERR! find VS - missing any VC++ toolset`（Windows）| 沒有可用的 MSVC 編譯器。兩種不同成因會產生這一模一樣的行——見 [Windows：啟用 Dart 文法](#windows啟用-dart-文法)。注意這**不是致命錯誤**：它只讓你失去 Dart |
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** 不認得 Visual Studio 2026。請改把 C++ 工作負載裝進 **Build Tools 2022**，或把 node-gyp 升到 12.x |
 | Windows/macOS 上一整面 `node-gyp` 輸出、最後是 `npm error code 1` | Dart 文法編譯失敗。沒有 C/C++ 工具鏈時這是預期結果，而且可以承受——其他語言全部照常運作 |
-| 索引時出現 `Dart support is not enabled in this installation` | 同一件事的另一端。`egr` 是正常的，只是這台機器沒有建置 Dart 文法 |
+| 索引時出現 `<語言> support is not enabled in this installation`（例如 `Dart`，或沒有編譯器的 Linux ARM64 上的 `TypeScript`）| 同一件事的另一端。`egr` 是正常的，只是這台機器沒有安裝那個語言的文法，那些檔案不在圖譜裡。`egr doctor` 會把它列在 `problems:` 並附修法 |
 | `... the installed ryugraph has no ALGO extension at extensions/<platform>-<arch>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`、`communities`、`related` 需要 ryugraph 的 ALGO 擴充。它放在 `ryugraph` 套件裡，每個平台一個檔，在 `extensions/<platform>-<arch>/`，所以一般安裝不需連網。出現這則訊息代表裝到的 `ryugraph` 比 `25.9.1-asiaostrich.4` 舊、沒有那個檔——最常見的原因是公司內部 npm 鏡像提供的是舊版本。請讓鏡像提供 `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` 或更新的版本，再重新安裝 `engramgraph`。只有你的平台沒有預編擴充時，egr 才會從 `extension.ryugraph.io` 下載，失敗時會印出離線建置步驟。若寫的是 `Could not reach extension.ryugraph.io`，代表該主機 5 秒內沒有回應，egr 因此沒有嘗試下載（那會多等約 75 秒）；同一則訊息裡有離線建置步驟，而 `~/.ryu` 裡已有的擴充會直接使用、不會先問該主機 |
 
 若你遇到的問題不在上表範圍內，請先查

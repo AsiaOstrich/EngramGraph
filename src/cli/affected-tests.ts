@@ -74,7 +74,7 @@ import type { DroppedCalls } from "../code-graph/extractor.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import type { ParseManifest } from "../code-graph/parse-manifest.js";
-import { attemptNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
+import { attemptNote, incompleteNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
 import { diffImpact, groupDefinitions, locate, type DiffImpactResult } from "./diff-impact.js";
 import { clearableNonSourceFiles } from "./non-source-mentions.js";
 import { isTraceableFile, traceOutsideLines, type UsingFunction } from "./top-level-uses.js";
@@ -478,7 +478,7 @@ export function formatAffectedTests(r: AffectedTestsResult): string {
   else if (h) {
     if (h.staleFiles) lines.push("", staleNote(h));
     if (h.lastIndexAttempts?.length) lines.push(attemptNote(h));
-    if (h.possiblyIncomplete) lines.push(`⚠ possibly incomplete: ${h.blindspotsTotal ?? h.blindspots?.length ?? 0} file(s) near this result parsed partially/failed (see \`egr blindspots\`)`);
+    if (h.possiblyIncomplete) lines.push(incompleteNote(h));
   }
   lines.push("", r.note, r.testJudgment);
   return lines.join("\n");

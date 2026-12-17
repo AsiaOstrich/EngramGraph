@@ -84,7 +84,18 @@ type LoadResult = LoadedGrammar | FailedGrammar;
 /** Memoized per language — a load is attempted at most once per process. */
 const cache = new Map<SupportedLanguage, LoadResult>();
 
-function describe(err: unknown): string {
+function describe(err: unknown, grammarPackage?: string): string {
+  if (
+    err instanceof Error &&
+    grammarPackage !== undefined &&
+    (err as NodeJS.ErrnoException).code === "MODULE_NOT_FOUND" &&
+    err.message.includes(`'${grammarPackage}'`)
+  ) {
+    // The package itself is absent, not a broken binary inside it. That is what npm leaves behind when an
+    // optional grammar's native build fails during `npm install`: it removes the package and carries on.
+    // Said in those words because "Cannot find module" alone reads as a bug in egr.
+    return "not installed: npm leaves an optional package out when its native build fails, and here it failed or this platform has no usable binary for it";
+  }
   if (err instanceof Error) {
     // Native loader errors are long and path-heavy; the first line carries the
     // signal ("Cannot find module", "was compiled against a different Node
@@ -141,7 +152,7 @@ function load(language: SupportedLanguage): LoadResult {
       error: new GrammarUnavailableError(
         language,
         grammar.package,
-        describe(err),
+        describe(err, grammar.package),
       ),
     };
   }

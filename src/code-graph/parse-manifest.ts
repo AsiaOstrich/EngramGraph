@@ -44,6 +44,7 @@ import { createRequire } from "node:module";
 import { renameSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 
 import type { FileParseHealth } from "./parse-health.js";
+import type { SkippedLanguage } from "./types.js";
 import type { DroppedCalls } from "./extractor.js";
 import { graphVersionAfterWrite } from "./egr-version.js";
 
@@ -177,6 +178,15 @@ export interface ManifestRun {
    * in the MCP `index_code` record: "not recorded", which is NOT "none" — a reader that needs it must say so.
    */
   droppedCalls?: DroppedCalls;
+  /**
+   * The languages this root's last index run could not parse because their grammar is not installed on the machine
+   * that ran it, with how many files that left out of the graph and in which directories. Kept apart from `files`
+   * on purpose: a skipped file is not a parse failure (see {@link SkippedLanguage}), and the fix is a toolchain, not
+   * a look at the source. It is what makes a query's `indexHealth` say "possibly incomplete" near those files, and
+   * what `egr blindspots` and `egr doctor` read. Absent when nothing was skipped, and in a section an older egr wrote:
+   * "not recorded", which is NOT "none".
+   */
+  skippedLanguages?: SkippedLanguage[];
 }
 
 /**
@@ -254,6 +264,7 @@ export function upsertRun(
   rootLabel?: string,
   startedAt?: string,
   droppedCalls?: DroppedCalls,
+  skippedLanguages?: readonly SkippedLanguage[],
 ): ParseManifest {
   const runs = { ...(prev?.runs ?? {}) };
   runs[root] = {
@@ -264,6 +275,7 @@ export function upsertRun(
     ...(incrementalToken ? { incrementalToken } : {}),
     ...(rootLabel ? { rootLabel } : {}),
     ...(droppedCalls ? { droppedCalls } : {}),
+    ...(skippedLanguages && skippedLanguages.length > 0 ? { skippedLanguages: skippedLanguages.map((l) => ({ ...l, dirs: [...(l.dirs ?? [])] })) } : {}),
   };
   return {
     egrVersion,
@@ -294,6 +306,26 @@ export function allFiles(manifest: ParseManifest): FileParseHealth[] {
   // on every query) — the same "observability must not break the real op"
   // rule cmdIndex follows for manifest writes.
   return Object.values(manifest.runs ?? {}).flatMap((r) => r.files ?? []);
+}
+
+/**
+ * The languages skipped for want of a grammar, over every root's section, one entry per language: files added up,
+ * directories joined. `[]` when no section recorded any (which includes sections an older egr wrote).
+ */
+export function allSkippedLanguages(manifest: ParseManifest): SkippedLanguage[] {
+  const byLanguage = new Map<string, SkippedLanguage>();
+  for (const run of Object.values(manifest.runs ?? {})) {
+    for (const l of run.skippedLanguages ?? []) {
+      const have = byLanguage.get(l.language);
+      if (!have) {
+        byLanguage.set(l.language, { ...l, dirs: [...(l.dirs ?? [])] });
+        continue;
+      }
+      have.files += l.files;
+      for (const d of l.dirs ?? []) if (!have.dirs!.includes(d)) have.dirs!.push(d);
+    }
+  }
+  return [...byLanguage.values()];
 }
 
 /**

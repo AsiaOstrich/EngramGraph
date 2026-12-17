@@ -135,6 +135,7 @@ const READ_ONLY_INSTRUCTIONS =
 const INDEX_HEALTH_NOTE =
   "The answer may carry `indexHealth`. `indexHealth.staleFiles` is how many indexed files were changed on disk after the last index (or are gone), counted for the whole graph, not for this answer: the answer may describe their old content, so re-run `egr index <dir> --incremental` (or keep `egr watch <dir>` running) before relying on it. " +
   "`indexHealth.lastIndexAttempts` lists roots whose last `egr index` run failed or started and never ended; each carries the command to run (`fix`). " +
+  "`indexHealth.skippedLanguages` lists languages whose files are NOT in the graph because the machine that indexed had no grammar for them; when this answer is near such files, `possiblyIncomplete` is true and `missingLanguagesNear` names the languages (`skippedLanguagesFix` says what to do). " +
   "To judge whether the answer is complete read `indexHealth.possiblyIncomplete`, not whether `indexHealth` is present.";
 
 /**
@@ -145,6 +146,7 @@ function leanHealth(h: IndexHealth | null | undefined): Record<string, unknown> 
   if (!h) return undefined;
   const lean = {
     ...(h.possiblyIncomplete ? { possiblyIncomplete: true } : {}),
+    ...(h.missingLanguagesNear ? { missingLanguagesNear: h.missingLanguagesNear } : {}),
     ...(h.unavailable !== undefined ? { unavailable: clip(h.unavailable, 80) } : {}),
     ...(h.staleFiles ? { staleFiles: h.staleFiles } : {}),
   };
@@ -253,10 +255,13 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         // graph it describes. Known limitation: successive index_code batches
         // replace this one section (one MCP "project" tracked at a time).
         // Best-effort — a manifest-write failure must not fail the index.
-        const { parseHealth, ...res } = await source.use((conn) => indexProject(conn, files));
+        const { parseHealth, ...indexed } = await source.use((conn) => indexProject(conn, files));
+        // The skipped directories go to the manifest (a query near them says "possibly incomplete"); the tool result keeps
+        // the shape it had, as the CLI summary does.
+        const res = { ...indexed, skippedLanguages: indexed.skippedLanguages.map(({ dirs: _dirs, ...rest }) => rest) };
         if (manifestPath) {
           try {
-            const next = upsertRun(readManifest(manifestPath), MCP_INDEX_ROOT, new Date().toISOString(), parseHealth, EGR_VERSION);
+            const next = upsertRun(readManifest(manifestPath), MCP_INDEX_ROOT, new Date().toISOString(), parseHealth, EGR_VERSION, undefined, undefined, undefined, undefined, undefined, indexed.skippedLanguages);
             writeManifest(manifestPath, next);
           } catch {
             // observability write failure must not undo a successful index
@@ -627,6 +632,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       title: "Blindspots (where the graph may be incomplete)",
       description:
         "Files that parsed partially or failed outright, from the parse-health manifest — the places the graph may be missing nodes/edges. Use this after a query returns `indexHealth.possiblyIncomplete` to find out WHAT is missing. " +
+        "`skippedLanguages` lists the languages whose files are not in the graph at all (no grammar installed on the machine that indexed), with how many files and what to do; they are in neither `partial` nor `failed`. " +
         "Failed files first, then by number of error nodes. " +
         MAX_TOKENS_NOTE,
       inputSchema: { maxTokens: maxTokensInput },
@@ -648,7 +654,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         const spots = cmdBlindspots(manifestPath);
         const blindspotsPlan: BudgetAnswerOptions = {
           base: { ...spots, manifestPresent: existsSync(manifestPath) },
-          lean: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], manifestPresent: existsSync(manifestPath) },
+          lean: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], ...(spots.skippedLanguages ? { skippedLanguages: spots.skippedLanguages } : {}), manifestPresent: existsSync(manifestPath) },
           lists: [{ field: "blindspots", entries: spots.blindspots.map((b) => ({ key: `id:${b.path}`, full: b, locator: locatorOf({ id: b.path, file: b.path }) })) }],
           maxTokens,
         };

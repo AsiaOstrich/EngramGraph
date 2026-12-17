@@ -526,6 +526,7 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   watcher retries by itself and carries on once that run ends. How long that
   takes is about how long that one index run takes, plus a retry gap of at most 15 seconds.
   What happens when the pipe is closed, and with `detached` and Ctrl-C, is not tested on Windows.
+- **Is a language missing from the graph?** When the machine that indexed had no grammar for a language, `egr index` ends with `skipped: N <Language> file(s) — … these files are NOT in the graph …` and what to install, and says nothing about a language the project has no file in. The same fact is kept in the parse manifest, so later answers carry it: `egr blindspots` (and the MCP tool, `skippedLanguages`) says "none among the N files that were read — but the graph is not the whole project" instead of "all parsed cleanly", and a query whose answer sits in or under a directory that holds such files says `⚠ possibly incomplete: TypeScript files near this result are not in the graph …` (`indexHealth.possiblyIncomplete` with `missingLanguagesNear`, and `indexHealth.skippedLanguages` for the whole graph). `egr index --json` carries `code.skippedLanguages` (`language`, `label`, `package`, `reason`, `files`); the exit status is the same as without it, `0`. Installing the toolchain and running `egr index <dir>` again (also `--incremental`, also `--changed-from`) brings the files in and removes the record.
 - **Is the index behind right now?** Every answer that reads the parse-health
   manifest — the text of `callers`, `callees`, `implementers`, `implemented-by`,
   `explore`, and `indexHealth` in `explore --json` and in the MCP tools
@@ -1007,6 +1008,8 @@ with whether its native module loaded (and the reason if it did not), which
 native dependencies this platform had to compile from source, whether any
 command will need network access **on this machine**, and the MCP registration
 command.
+
+**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64`.
 
 The network line is worked out from what is on disk, not from a fixed list.
 `god-nodes`, `communities` and `related` need ryugraph's ALGO extension; it

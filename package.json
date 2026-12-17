@@ -76,22 +76,22 @@
     "hono": "^4.13.1",
     "ryugraph": "npm:@asiaostrich/ryugraph@25.9.1-asiaostrich.4",
     "tree-sitter": "0.22.4",
-    "tree-sitter-bash": "0.23.3",
     "tree-sitter-c": "0.23.6",
+    "tree-sitter-php": "0.23.12",
+    "tree-sitter-swift": "0.7.1"
+  },
+  "optionalDependencies": {
+    "@vokturz/tree-sitter-dart": "1.0.0",
+    "tree-sitter-bash": "0.23.3",
     "tree-sitter-c-sharp": "0.23.1",
     "tree-sitter-cpp": "0.23.4",
     "tree-sitter-go": "0.23.4",
     "tree-sitter-java": "0.23.5",
     "tree-sitter-javascript": "0.23.1",
-    "tree-sitter-php": "0.23.12",
     "tree-sitter-python": "0.23.4",
     "tree-sitter-ruby": "0.23.1",
-    "tree-sitter-rust": "0.23.1",
-    "tree-sitter-swift": "0.7.1",
+    "tree-sitter-rust": "0.23.3",
     "tree-sitter-typescript": "0.23.2"
-  },
-  "optionalDependencies": {
-    "@vokturz/tree-sitter-dart": "1.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -110,7 +110,6 @@
     "tree-sitter-java@0.23.5": true,
     "tree-sitter-javascript@0.23.1": true,
     "tree-sitter-python@0.23.4": true,
-    "tree-sitter-rust@0.23.1": true,
     "tree-sitter-typescript@0.23.2": true,
     "@tree-sitter-grammars/tree-sitter-kotlin@1.1.0": true,
     "tree-sitter-ruby@0.23.1": true,
@@ -119,6 +118,7 @@
     "esbuild@0.27.7": true,
     "tree-sitter-c@0.23.6": true,
     "tree-sitter-swift@0.7.1": true,
-    "tree-sitter-bash@0.23.3": true
+    "tree-sitter-bash@0.23.3": true,
+    "tree-sitter-rust@0.23.3": true
   }
 }

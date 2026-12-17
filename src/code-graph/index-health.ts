@@ -52,7 +52,8 @@
 
 import { statSync, existsSync } from "node:fs";
 
-import { allFiles, isHealthy, readManifest, type IndexAttempt, type ParseManifest } from "./parse-manifest.js";
+import { TOOLCHAIN_FIX } from "../../language-support.js";
+import { allFiles, allSkippedLanguages, isHealthy, readManifest, type IndexAttempt, type ParseManifest } from "./parse-manifest.js";
 import { scanStaleFiles, type StaleScan } from "./stale-files.js";
 
 /**
@@ -123,6 +124,22 @@ export interface IndexHealth {
   /** Up to 20 of those files, as graph ids. Present iff `staleFiles`. The count is the number to report. */
   staleSample?: string[];
   /**
+   * The languages the last index run of some root could not read because their grammar is not installed on the
+   * machine that ran it — the files are NOT in the graph, which is not the same as "parsed and found nothing". The
+   * whole graph, not scoped to the answer (like `staleFiles`). Absent when none were skipped. Language and count only,
+   * because this travels with every answer: on a machine with ten grammars missing the package, the reason and the fix
+   * of each made it longer than most answers. `egr blindspots` and `egr doctor` have those.
+   */
+  skippedLanguages?: Array<{ language: string; label: string; files: number }>;
+  /** What to do about `skippedLanguages`: one sentence, the same for all of them. Present iff `skippedLanguages`. */
+  skippedLanguagesFix?: string;
+  /**
+   * The labels of the skipped languages that have files in the directories this result touches. Present iff the
+   * result is near files that are not in the graph; then `possiblyIncomplete` is true too (and `blindspots` /
+   * `blindspotsTotal` stay about parse failures only, absent when there are none).
+   */
+  missingLanguagesNear?: string[];
+  /**
    * The roots whose LAST `egr index` run failed, or started and never ended (DEC-108 D1). Absent when every recorded
    * last run succeeded, and when there is no record (a graph an earlier egr indexed): that is "nothing to report",
    * not a claim that the run succeeded. States the fact and what to run; says nothing about whether the graph is old.
@@ -156,7 +173,8 @@ export function computeIndexHealth(manifest: ParseManifest | null, resultFiles: 
   const unhealthy = files.filter((f) => !isHealthy(f));
   const staleCount = stale?.count ?? 0;
   const attempts = attemptProblems(manifest);
-  if (unhealthy.length === 0 && staleCount === 0 && attempts.length === 0) return null; // healthy, current graph → no field, no noise
+  const skipped = allSkippedLanguages(manifest);
+  if (unhealthy.length === 0 && staleCount === 0 && attempts.length === 0 && skipped.length === 0) return null; // healthy, current graph → no field, no noise
 
   let partial = 0;
   let failed = 0;
@@ -174,12 +192,49 @@ export function computeIndexHealth(manifest: ParseManifest | null, resultFiles: 
       health.blindspots = touched.slice(0, MAX_BLINDSPOTS_LISTED).map((u) => u.id ?? u.path);
     }
   }
+  if (skipped.length > 0) {
+    health.skippedLanguages = skipped.map((l) => ({ language: l.language, label: l.label, files: l.files }));
+    health.skippedLanguagesFix = `${TOOLCHAIN_FIX}, then \`egr index <dir>\` again`;
+    // Same coarse rule as the blindspots above, over the directories the skipped files are in. A result with no
+    // files (`resultFiles` empty) is not near anything, so only the graph-wide list above is said.
+    if (resultFiles.length > 0) {
+      const resultDirs = [...new Set(resultFiles.map(dirOf))];
+      const near = skipped.filter((l) => (l.dirs ?? []).some((d) => resultDirs.some((rd) => sameSubtree(d, rd))));
+      if (near.length > 0) {
+        health.possiblyIncomplete = true;
+        health.missingLanguagesNear = near.map((l) => l.label);
+      }
+    }
+  }
   if (stale && staleCount > 0) {
     health.staleFiles = staleCount;
     health.staleSample = stale.sample;
   }
   if (attempts.length > 0) health.lastIndexAttempts = attempts;
   return health;
+}
+
+/**
+ * The line(s) that say a result may be missing something, for text output: files near it that parsed partially or
+ * failed, and files near it in a language this installation has no grammar for. Empty when the result is not
+ * `possiblyIncomplete`. One function for every text surface, so the reasons cannot be said differently in two places
+ * (they were four copies of the first sentence).
+ */
+export function incompleteNote(h: IndexHealth | null | undefined): string {
+  if (!h?.possiblyIncomplete) return "";
+  const lines: string[] = [];
+  if (h.blindspotsTotal !== undefined || (h.blindspots?.length ?? 0) > 0) {
+    lines.push(`⚠ possibly incomplete: ${h.blindspotsTotal ?? h.blindspots?.length ?? 0} file(s) near this result parsed partially/failed (see \`egr blindspots\`)`);
+  }
+  if (h.missingLanguagesNear && h.missingLanguagesNear.length > 0) {
+    const near = new Set(h.missingLanguagesNear);
+    const detail = (h.skippedLanguages ?? []).filter((l) => near.has(l.label)).map((l) => `${l.files} ${l.label}`);
+    lines.push(
+      `⚠ possibly incomplete: ${h.missingLanguagesNear.join(", ")} files near this result are not in the graph — this installation has no grammar for ` +
+        `${h.missingLanguagesNear.length === 1 ? "it" : "them"}${detail.length ? ` (${detail.join(", ")} file(s) left out in all)` : ""}; ${TOOLCHAIN_FIX}, then \`egr index <dir>\` again (see \`egr doctor\`)`,
+    );
+  }
+  return lines.join("\n");
 }
 
 /** True when a process with this id exists. EPERM means it exists and belongs to someone else. */

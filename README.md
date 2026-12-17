@@ -102,11 +102,11 @@ Prebuilt coverage as of `engramgraph@0.9.1`:
 | macOS x64 (Intel) | ✅ prebuilt | ⚠️ Dart compiles | Same as above |
 | Windows x64 | ✅ prebuilt | ⚠️ Dart compiles | Same as above — see [Windows](#windows-enabling-the-dart-grammar) for the two traps that make this harder than it sounds |
 | Windows ARM64 | ❌ **no prebuilt** | ⚠️ Dart compiles | Needs a toolchain even for the graph database; untested |
-| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (since 0.17) | ⚠️ Dart and 10 more compile | **Needs Python 3 and a C/C++ toolchain**; without them `npm install` fails (see [below](#linux-arm64-needs-a-toolchain)). With them, everything works. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers`, `doctor`, and `god-nodes`, `communities` and `related` with the download host blocked |
+| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (since 0.17) | ⚠️ Dart and 9 more compile | **Installs without a compiler, but without ten languages** (TypeScript and TSX, JavaScript, Python, Go, Java, C#, C/C++, Ruby, Bash, Dart): `egr index` and `egr doctor` name each one that is missing (see [below](#linux-arm64-and-the-missing-languages)). With Python 3, `make` and a C++ compiler installed **before** `npm install`, every language works. Rust, C, PHP, Swift and Kotlin work either way. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers`, `doctor`, and `god-nodes`, `communities` and `related` with the download host blocked |
 | Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
-**Linux x64 is the only platform that installs with no compiler at all.** Everywhere
-else, `npm install` compiles at least the Dart grammar
+**Linux x64 is the only platform where every language installs with no compiler.** Everywhere
+else, `npm install` tries to compile at least the Dart grammar (on Linux ARM64, nine more)
 ([`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart)
 publishes a prebuilt binary for `linux-x64` only). That grammar is an
 **optional dependency**: if the build fails, npm continues, the install succeeds, and
@@ -121,15 +121,30 @@ front, before the compiler output scrolls past.
 > comparison. It is a known-bad trade, kept because the alternatives are worse, and
 > worth revisiting if a better-maintained package appears.
 
-#### Linux ARM64 needs a toolchain
+#### Linux ARM64 and the missing languages
 
-Ten of the grammar packages ship an x86-64 file under the name `linux-arm64`: `bash`, `c-sharp`,
-`cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `rust` and `typescript` (read from the ELF headers
-of the versions egr pins, 2026-12-17). The file does not load, so npm compiles the grammar from source.
-That needs Python 3, `make` and a C++ compiler. Without them `npm install` stops with
-`npm error path …/tree-sitter-bash` (or another of the ten) and egr is not installed. The
-`node:22-trixie` image has what it needs. On `node:22-trixie-slim` run
-`apt-get update && apt-get install -y python3 make g++` first.
+Nine of the grammar packages ship an x86-64 file under the name `linux-arm64`: `bash`, `c-sharp`,
+`cpp`, `go`, `java`, `javascript`, `python`, `ruby` and `typescript` (read from the ELF headers
+of the versions egr pins, 2026-12-17; `rust` had the same defect until 0.23.3, which egr pins from 0.18).
+The file does not load, so npm tries to compile the grammar from source. That needs Python 3, `make`
+and a C++ compiler.
+
+**From 0.18 those nine are optional dependencies.** Without a toolchain npm leaves them out and
+`npm install` still succeeds (measured: exit 0 in a `linux/arm64` `node:22-trixie-slim` container with no
+compiler), and egr works with what is left: Rust, C, PHP, Swift and Kotlin. It does not stay quiet about
+the rest:
+
+- `egr index` ends with `skipped: N TypeScript file(s) — … these files are NOT in the graph …` for each
+  missing language the project has files in, and what to install. A language the project has no file in is
+  not mentioned. The exit status (0) and the `--json` output keep their shape.
+- `egr doctor` lists every missing language under `problems:` with the fix. It still exits 0: read the list.
+- `egr blindspots` says what was left out instead of "all parsed cleanly", and a query whose answer sits
+  next to the left-out files says `possibly incomplete` (`indexHealth.possiblyIncomplete` over MCP).
+
+To get those languages, install Python 3, `make` and a C++ compiler, reinstall `engramgraph`, and run
+`egr index <dir>` again. On `node:22-trixie-slim` that is
+`apt-get update && apt-get install -y python3 make g++` first (the full `node:22-trixie` image has them).
+Measured with those packages installed first: `egr doctor` reports all 16 languages available; the install took about a minute.
 
 The Linux ARM64 row affects **Docker Desktop on Apple Silicon Macs** (defaults to
 `linux/arm64`) and **AWS Graviton / other ARM64 Linux hosts**. Until ryugraph
@@ -260,7 +275,7 @@ text doesn't always describe the real cause:
 | `gyp ERR! find VS - missing any VC++ toolset` (Windows) | No usable MSVC compiler. Two different causes produce this identical line — see [Windows: enabling the Dart grammar](#windows-enabling-the-dart-grammar). Note this is **not fatal**: it only costs you Dart |
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** doesn't recognise Visual Studio 2026. Install the C++ workload into **Build Tools 2022**, or upgrade node-gyp to 12.x |
 | A wall of `node-gyp` output ending in `npm error code 1`, on Windows/macOS | The Dart grammar failed to compile. Expected without a C/C++ toolchain, and survivable — every other language still works |
-| `Dart support is not enabled in this installation` (at index time) | The above, seen from the other end. `egr` is working; the Dart grammar isn't built here |
+| `<Language> support is not enabled in this installation` (at index time; for example `Dart`, or `TypeScript` on Linux ARM64 without a compiler) | The above, seen from the other end. `egr` is working; that language's grammar isn't installed here, and its files are not in the graph. `egr doctor` lists it under `problems:` with the fix |
 | `... the installed ryugraph has no ALGO extension at extensions/<platform>-<arch>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`, `communities` and `related` need ryugraph's ALGO extension. It ships inside the `ryugraph` package, one file per platform in `extensions/<platform>-<arch>/`, so a normal install needs no network. This message means the `ryugraph` that is installed is older than `25.9.1-asiaostrich.4` and does not have the file — most often an internal npm mirror that serves an older version. Make the mirror serve `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` or newer, then reinstall `engramgraph`. Only when no extension exists for your platform does egr download it from `extension.ryugraph.io`; the error then prints the offline build steps. If it says `Could not reach extension.ryugraph.io`, the host did not answer within 5 seconds and egr did not try the download, which would have waited about 75 seconds; the offline build steps are in the same message, and an extension already in `~/.ryu` is used without asking the host |
 
 If you hit something not covered here, please check

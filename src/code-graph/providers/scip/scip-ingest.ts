@@ -94,7 +94,7 @@ import type Parser from "tree-sitter";
 
 import type { GraphEdge, GraphFragment, GraphNode } from "../../../graph-db/types.js";
 import type { SupportedLanguage } from "../../types.js";
-import { detectLanguage, languageFor, OWN_RECEIVERS, parserFor } from "../../extractor.js";
+import { detectLanguage, isLanguageAvailable, languageFor, OWN_RECEIVERS, parserFor } from "../../extractor.js";
 import { tagsQuerySourceFor } from "../../queries/index.js";
 import {
   findEnclosingFunction,
@@ -220,7 +220,13 @@ interface ResolvedDefinition {
 export function ingestScipIndex(index: ScipIndex, files: ScipSourceFile[]): ScipIngestResult {
   const fileByPath = new Map(files.map((f) => [f.relativePath, f]));
   const scopeByPath = new Map<string, FileScope>();
-  for (const f of files) scopeByPath.set(f.relativePath, buildFileScope(f));
+  for (const f of files) {
+    // A file whose grammar is not installed here has no tree-sitter scope (and no nodes in the graph for the overlay
+    // to attach to): its definitions count as unresolved below. Parsing it would throw and fail the whole overlay.
+    const language = f.language ?? detectLanguage(f.relativePath);
+    if (language && !isLanguageAvailable(language)) continue;
+    scopeByPath.set(f.relativePath, buildFileScope(f));
+  }
 
   // Pass 1: first Definition-role occurrence per symbol, restricted to
   // symbols whose descriptor classifies as function/class (skips locals,
