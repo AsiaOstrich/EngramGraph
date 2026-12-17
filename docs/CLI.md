@@ -77,7 +77,8 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
 - Code extensions: `.ts .tsx .js .jsx .mts .cts .mjs .cjs .cs .py .go .java
   .kt .kts .rs .cpp .cc .cxx .hpp .h .hh .rb .php .dart` (`.d.ts` excluded).
 - Skipped directories: `node_modules`, `dist`, `.engram`, `.git`, `coverage`,
-  `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `vendor`, `target`, `build`.
+  `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `vendor`, `target`, `build`,
+  `htmlcov`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`.
   This list is fixed: `.gitignore` is **not** read. A generated or vendored
   directory under another name (e.g. `packages/`) is indexed like any other.
 - `--clean`: drop the graph's data before indexing. Indexing is otherwise an

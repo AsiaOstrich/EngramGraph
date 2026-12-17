@@ -51,7 +51,8 @@ egr <command> [args] [options]
 - 程式碼副檔名：`.ts .tsx .js .jsx .mts .cts .mjs .cjs .cs .py .go .java
   .kt .kts .rs .cpp .cc .cxx .hpp .h .hh .rb .php .dart`（排除 `.d.ts`）。
 - 略過的目錄：`node_modules`、`dist`、`.engram`、`.git`、`coverage`、`bin`、
-  `obj`、`__pycache__`、`.venv`、`venv`、`vendor`、`target`、`build`。
+  `obj`、`__pycache__`、`.venv`、`venv`、`vendor`、`target`、`build`、
+  `htmlcov`、`.mypy_cache`、`.pytest_cache`、`.ruff_cache`。
   這份清單是固定的：**不會**讀 `.gitignore`。以其他名稱存放的產生物或第三方目錄
   （例如 `packages/`）會和其他目錄一樣被索引。
 - `--clean`：索引前先清空圖譜資料。索引本是 upsert（MERGE）：它會移除自上次索引此目錄以來被刪除、
