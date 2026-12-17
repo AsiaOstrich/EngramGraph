@@ -56,7 +56,7 @@ import type { GraphConnection } from "../graph-db/connection.js";
 import { fixedGraph, GraphBusyError, type GraphSource } from "../graph-db/lease.js";
 import {
   indexProject,
-  callChain,
+  callChainAt,
   implementers,
   implementedSpecs,
   readIndexHealth,
@@ -78,11 +78,14 @@ import { related } from "../structural-memory/index.js";
 import { checkRefs } from "../cli/refs-check.js";
 import { coChange, undeterminedMessage } from "../cochange/index.js";
 import { checkServerVersion } from "./installed-version.js";
+import type { IndexHealth } from "../code-graph/index-health.js";
+import { budgetAnswer, clip, locatorOf, MAX_TOKENS_NOTE, renderJson, type BudgetAnswerOptions, type BudgetEntry } from "./response-budget.js";
 
 const EGR_VERSION = (pkg as { version: string }).version;
 
+// `renderJson` is the function the size limit (`maxTokens`, response-budget.ts) measures with: the limit is on this text.
 const ok = (data: unknown) => ({
-  content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+  content: [{ type: "text" as const, text: renderJson(data) }],
 });
 const fail = (message: string) => ({
   content: [{ type: "text" as const, text: `error: ${message}` }],
@@ -135,6 +138,22 @@ const INDEX_HEALTH_NOTE =
   "To judge whether the answer is complete read `indexHealth.possiblyIncomplete`, not whether `indexHealth` is present.";
 
 /**
+ * The few `indexHealth` fields that still fit in the lean frame of a limited answer: whether the answer may be incomplete,
+ * why the health is not known, and how far the graph is behind its files. Everything else of `indexHealth` is the detail of those.
+ */
+function leanHealth(h: IndexHealth | null | undefined): Record<string, unknown> | undefined {
+  if (!h) return undefined;
+  const lean = {
+    ...(h.possiblyIncomplete ? { possiblyIncomplete: true } : {}),
+    ...(h.unavailable !== undefined ? { unavailable: clip(h.unavailable, 80) } : {}),
+    ...(h.staleFiles ? { staleFiles: h.staleFiles } : {}),
+  };
+  return Object.keys(lean).length > 0 ? lean : undefined;
+}
+
+const maxTokensInput = z.number().int().positive().optional();
+
+/**
  * What EVERY server tells a client at `initialize`, read-only or writable: which tool to start with for which kind of
  * question, and what to do when the index may be out of date. A tool description is read only when the tool is
  * considered; this is read once, up front, so a question that fits `explore` is not answered by grep because `explore`
@@ -152,7 +171,8 @@ const ROUTING_INSTRUCTIONS =
   "- Which files change together in git history: `cochange`.\n" +
   "The index is a snapshot and can be out of date or partly parsed. If an answer is empty or surprising, check before trusting it: " +
   "`doctor` says whether the index exists, is current, and belongs to this checkout; `blindspots` lists the files that did not parse fully, which makes answers near them possibly incomplete. " +
-  "A result that carries `possiblyIncomplete` or `truncated: true` says so itself — read that before relying on the list.";
+  "A result that carries `possiblyIncomplete` or `truncated: true` says so itself — read that before relying on the list. " +
+  "The list tools (`call_chain`, `impact_analysis`, `related`, `implementers`, `implemented_specs`, `blindspots`) carry `budget.truncated`: false is a complete list. For a popular function give `maxTokens`.";
 
 /**
  * The environment variable that lists the tools to load at the start of every conversation instead of on demand
@@ -280,17 +300,20 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         "A name several functions share is answered, not refused: the result lists every definition (`definitions`, with file and line) " +
         "and `mergedDefinitions` says how many the answer combines — more than 1 means the callers of different functions are in one list (overloads of one class appear as several entries with the same id and different lines). " +
         "Pass `file` (a path, or its trailing part if unique) to ask about the definition(s) in that file only; a file with no such definition is an error, not an empty list. " +
+        "With `maxTokens` the nearer ones (fewest calls away) come first, callers before callees at the same distance. " +
+        MAX_TOKENS_NOTE + " " +
         INDEX_HEALTH_NOTE,
       inputSchema: {
         symbol: z.string(),
         direction: z.enum(["callers", "callees", "both"]).optional(),
         depth: z.number().int().optional(),
         file: z.string().optional(),
+        maxTokens: maxTokensInput,
       },
       // Pure MATCH query — no writeFragment call anywhere in callChain/query.ts.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ symbol, direction, depth, file }) => {
+    async ({ symbol, direction, depth, file, maxTokens }) => {
       try {
         // `requireFunction` answers "is this symbol in the graph at all" before the
         // query does: an unknown name used to come back as `callers: []`, which is
@@ -299,7 +322,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         return await source.use(async (conn) => {
           const defFiles = await requireFunction(conn, symbol);
           // A `file` that holds no definition of the symbol throws (isError) rather than answering `callers: []`.
-          const result = await callChain(conn, symbol, direction ?? "both", depth ?? 1, file);
+          const { result, callerNodes, calleeNodes } = await callChainAt(conn, symbol, direction ?? "both", depth ?? 1, file, maxTokens !== undefined);
           // Coarse index-health (R2). The anchor set for the blindspot match is
           // the queried symbol's OWN definition file(s) PLUS the result files —
           // critically including the def file(s), because the flagship case is an
@@ -313,7 +336,39 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
           // the payload so a consumer reading `callers: []` can see which kind of
           // empty it is.
           const found = { ...result, symbolFound: true as const };
-          return ok(health ? { ...found, indexHealth: health } : found);
+          // Without a limit the lists are what the query gave (file, name, line, id: a total order). With one, the nearer entries
+          // come first (`distance`: fewest calls away; ties keep that order), so what stays whole is who calls it directly, not
+          // whoever sorts first by file name; across callers and callees the nearer comes first too. An entry is the same as
+          // another only when it has the same id at the same line (a function the query returns once, so in practice never
+          // twice): two functions that start on one line are two entries, because an answer that says `truncated: false`
+          // must hold both.
+          const nearer = (a: (typeof callerNodes)[number], b: (typeof callerNodes)[number]): number => (a.distance ?? 0) - (b.distance ?? 0);
+          const entry = (n: (typeof callerNodes)[number]): BudgetEntry => ({
+            key: `${n.id}@${n.line ?? ""}`,
+            full: { id: n.id, name: n.name, file: n.file },
+            locator: locatorOf(n),
+            rank: n.distance ?? 0,
+          });
+          const callChainPlan: BudgetAnswerOptions = {
+            base: health ? { ...found, indexHealth: health } : found,
+            lean: {
+              symbol: clip(result.symbol, 40),
+              direction: result.direction,
+              depth: result.depth,
+              mergedDefinitions: result.mergedDefinitions,
+              callers: [],
+              callees: [],
+              symbolFound: true,
+              ...(leanHealth(health) ? { indexHealth: leanHealth(health) } : {}),
+            },
+            lists: [
+              { field: "callers", entries: [...callerNodes].sort(nearer).map(entry) },
+              { field: "callees", entries: [...calleeNodes].sort(nearer).map(entry) },
+            ],
+            maxTokens,
+          };
+          const callChainAnswer = budgetAnswer(callChainPlan);
+          return ok(callChainAnswer);
         });
       } catch (e) {
         return failFrom(e);
@@ -326,24 +381,32 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     {
       title: "Impact analysis",
       description:
-        "Decisions in the impact chain of a spec (cross-domain: which decisions affect this spec), via IMPACTS + multi-hop SUPERSEDES.",
+        "Decisions in the impact chain of a spec (cross-domain: which decisions affect this spec), via IMPACTS + multi-hop SUPERSEDES. " +
+        MAX_TOKENS_NOTE,
       inputSchema: {
         nodeId: z.string(),
         maxHops: z.number().int().optional(),
+        maxTokens: maxTokensInput,
       },
       // Pure MATCH query (knowledge-graph/index.ts's impactAnalysis).
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ nodeId, maxHops }) => {
+    async ({ nodeId, maxHops, maxTokens }) => {
       try {
         // An id that is not a spec in the graph is "unknown", not "no decisions
         // affect it" — both used to come back as `decisions: []` (XSPEC-457 R4).
-        return ok(
-          await source.use(async (conn) => {
-            await requireSpec(conn, nodeId);
-            return impactAnalysis(conn, nodeId, maxHops ?? 3);
-          }),
-        );
+        const impact = await source.use(async (conn) => {
+          await requireSpec(conn, nodeId);
+          return impactAnalysis(conn, nodeId, maxHops ?? 3);
+        });
+        const impactPlan: BudgetAnswerOptions = {
+          base: { ...impact },
+          lean: { nodeId: clip(impact.nodeId, 60), decisions: [] },
+          lists: [{ field: "decisions", entries: impact.decisions.map((d) => ({ key: `id:${d.id}`, full: d, locator: d.id })) }],
+          maxTokens,
+        };
+        const impactAnswer = budgetAnswer(impactPlan);
+        return ok(impactAnswer);
       } catch (e) {
         return failFrom(e);
       }
@@ -391,18 +454,28 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       description:
         "Files that declare `// implements <specId>` and the functions they define — 'which code implements this spec?'. Reads IMPLEMENTS(Module→Spec) + DEFINES. " +
         "To find the code behind a topic when you have no spec id, call `explore`. " +
+        MAX_TOKENS_NOTE + " " +
         INDEX_HEALTH_NOTE,
       inputSchema: {
         specId: z.string(),
+        maxTokens: maxTokensInput,
       },
       // Pure MATCH query (code-graph/query.ts's implementers).
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ specId }) => {
+    async ({ specId, maxTokens }) => {
       try {
         const result = await source.use((conn) => implementers(conn, specId));
         const health = readIndexHealth(manifestPath, result.modules.map((m) => m.module));
-        return ok(health ? { ...result, indexHealth: health } : result);
+        const implementersPlan: BudgetAnswerOptions = {
+          base: health ? { ...result, indexHealth: health } : { ...result },
+          lean: { spec: clip(result.spec, 60), modules: [], origin: result.origin, ...(leanHealth(health) ? { indexHealth: leanHealth(health) } : {}) },
+          // a module is a file: it is its own file locator, and the graph holds no line for it
+          lists: [{ field: "modules", entries: result.modules.map((m) => ({ key: `id:${m.module}`, full: m, locator: locatorOf({ id: m.module, file: m.module }) })) }],
+          maxTokens,
+        };
+        const implementersAnswer = budgetAnswer(implementersPlan);
+        return ok(implementersAnswer);
       } catch (e) {
         return failFrom(e);
       }
@@ -415,19 +488,28 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       title: "Implemented specs (code → spec)",
       description:
         "Specs a file declares it implements — 'which spec governs this code?'. moduleId is the file's indexed path. Reads IMPLEMENTS(Module→Spec). " +
+        MAX_TOKENS_NOTE + " " +
         INDEX_HEALTH_NOTE,
       inputSchema: {
         moduleId: z.string(),
+        maxTokens: maxTokensInput,
       },
       // Pure MATCH query (code-graph/query.ts's implementedSpecs).
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ moduleId }) => {
+    async ({ moduleId, maxTokens }) => {
       try {
         const result = await source.use((conn) => implementedSpecs(conn, moduleId));
         // The queried file itself is the relevant "result file" here.
         const health = readIndexHealth(manifestPath, [result.module]);
-        return ok(health ? { ...result, indexHealth: health } : result);
+        const implementedSpecsPlan: BudgetAnswerOptions = {
+          base: health ? { ...result, indexHealth: health } : { ...result },
+          lean: { module: clip(result.module, 60), specs: [], moduleFound: result.moduleFound, ...(leanHealth(health) ? { indexHealth: leanHealth(health) } : {}) },
+          lists: [{ field: "specs", entries: result.specs.map((sp) => ({ key: `id:${sp.id}`, full: sp, locator: sp.id })) }],
+          maxTokens,
+        };
+        const implementedSpecsAnswer = budgetAnswer(implementedSpecsPlan);
+        return ok(implementedSpecsAnswer);
       } catch (e) {
         return failFrom(e);
       }
@@ -440,11 +522,14 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       title: "Related nodes",
       description:
         "Nodes structurally important around a seed id (seeded PageRank over all edge types) — crosses Function/Spec/Module/Decision. 'what's connected to X?'. " +
-        "Needs a node id: to find the area of code a question is about, use `explore`.",
+        "Needs a node id: to find the area of code a question is about, use `explore`. " +
+        "The answer is `{ seedId, nodes, budget }`, the nodes in order of rank (nodes of equal rank by id). " +
+        MAX_TOKENS_NOTE,
       inputSchema: {
         seedId: z.string(),
         depth: z.number().int().optional(),
         limit: z.number().int().optional(),
+        maxTokens: maxTokensInput,
       },
       // readOnlyHint is FALSE, deliberately, despite this tool reading like a
       // query: ranking installs the algo extension and builds a projected
@@ -455,9 +540,18 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       // would be called on ids that exist and could only fail there.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ seedId, depth, limit }) => {
+    async ({ seedId, depth, limit, maxTokens }) => {
       try {
-        return ok(await source.use((conn) => related(conn, seedId, depth ?? 2, limit ?? 10)));
+        const nodes = await source.use((conn) => related(conn, seedId, depth ?? 2, limit ?? 10));
+        const relatedPlan: BudgetAnswerOptions = {
+          // Used to be the bare array of nodes: a field next to them (`budget`) needs an object.
+          base: { seedId, nodes },
+          lean: { seedId: clip(seedId, 60), nodes: [] },
+          lists: [{ field: "nodes", entries: nodes.map((n) => ({ key: `id:${n.id}`, full: n, locator: n.id })) }],
+          maxTokens,
+        };
+        const relatedAnswer = budgetAnswer(relatedPlan);
+        return ok(relatedAnswer);
       } catch (e) {
         return failFrom(e);
       }
@@ -518,12 +612,14 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     {
       title: "Blindspots (where the graph may be incomplete)",
       description:
-        "Files that parsed partially or failed outright, from the parse-health manifest — the places the graph may be missing nodes/edges. Use this after a query returns `indexHealth.possiblyIncomplete` to find out WHAT is missing.",
-      inputSchema: {},
+        "Files that parsed partially or failed outright, from the parse-health manifest — the places the graph may be missing nodes/edges. Use this after a query returns `indexHealth.possiblyIncomplete` to find out WHAT is missing. " +
+        "Failed files first, then by number of error nodes. " +
+        MAX_TOKENS_NOTE,
+      inputSchema: { maxTokens: maxTokensInput },
       // Reads a JSON manifest file off disk; never opens the graph connection at all.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async () => {
+    async ({ maxTokens }) => {
       try {
         if (!manifestPath) {
           return fail(
@@ -535,7 +631,15 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         // indexed": cmdBlindspots returns all-zeros for both, and an agent
         // reading `blindspots: []` would otherwise conclude the graph is clean
         // when in fact nothing has ever been measured (XSPEC-373).
-        return ok({ ...cmdBlindspots(manifestPath), manifestPresent: existsSync(manifestPath) });
+        const spots = cmdBlindspots(manifestPath);
+        const blindspotsPlan: BudgetAnswerOptions = {
+          base: { ...spots, manifestPresent: existsSync(manifestPath) },
+          lean: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], manifestPresent: existsSync(manifestPath) },
+          lists: [{ field: "blindspots", entries: spots.blindspots.map((b) => ({ key: `id:${b.path}`, full: b, locator: locatorOf({ id: b.path, file: b.path }) })) }],
+          maxTokens,
+        };
+        const blindspotsAnswer = budgetAnswer(blindspotsPlan);
+        return ok(blindspotsAnswer);
       } catch (e) {
         return failFrom(e);
       }

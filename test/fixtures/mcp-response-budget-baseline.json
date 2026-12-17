@@ -1,0 +1,3697 @@
+{
+ "call_chain_callers": {
+  "symbol": "hub",
+  "direction": "callers",
+  "depth": 2,
+  "definitions": [
+   {
+    "id": "hub.ts#hub",
+    "file": "hub.ts",
+    "startLine": 2
+   }
+  ],
+  "mergedDefinitions": 1,
+  "callers": [
+   {
+    "id": "c0.ts#callerOfTheHubFunctionWithADescriptiveName0",
+    "name": "callerOfTheHubFunctionWithADescriptiveName0",
+    "file": "c0.ts"
+   },
+   {
+    "id": "c1.ts#callerOfTheHubFunctionWithADescriptiveName1",
+    "name": "callerOfTheHubFunctionWithADescriptiveName1",
+    "file": "c1.ts"
+   },
+   {
+    "id": "c10.ts#callerOfTheHubFunctionWithADescriptiveName10",
+    "name": "callerOfTheHubFunctionWithADescriptiveName10",
+    "file": "c10.ts"
+   },
+   {
+    "id": "c11.ts#callerOfTheHubFunctionWithADescriptiveName11",
+    "name": "callerOfTheHubFunctionWithADescriptiveName11",
+    "file": "c11.ts"
+   },
+   {
+    "id": "c12.ts#callerOfTheHubFunctionWithADescriptiveName12",
+    "name": "callerOfTheHubFunctionWithADescriptiveName12",
+    "file": "c12.ts"
+   },
+   {
+    "id": "c13.ts#callerOfTheHubFunctionWithADescriptiveName13",
+    "name": "callerOfTheHubFunctionWithADescriptiveName13",
+    "file": "c13.ts"
+   },
+   {
+    "id": "c14.ts#callerOfTheHubFunctionWithADescriptiveName14",
+    "name": "callerOfTheHubFunctionWithADescriptiveName14",
+    "file": "c14.ts"
+   },
+   {
+    "id": "c15.ts#callerOfTheHubFunctionWithADescriptiveName15",
+    "name": "callerOfTheHubFunctionWithADescriptiveName15",
+    "file": "c15.ts"
+   },
+   {
+    "id": "c16.ts#callerOfTheHubFunctionWithADescriptiveName16",
+    "name": "callerOfTheHubFunctionWithADescriptiveName16",
+    "file": "c16.ts"
+   },
+   {
+    "id": "c17.ts#callerOfTheHubFunctionWithADescriptiveName17",
+    "name": "callerOfTheHubFunctionWithADescriptiveName17",
+    "file": "c17.ts"
+   },
+   {
+    "id": "c18.ts#callerOfTheHubFunctionWithADescriptiveName18",
+    "name": "callerOfTheHubFunctionWithADescriptiveName18",
+    "file": "c18.ts"
+   },
+   {
+    "id": "c19.ts#callerOfTheHubFunctionWithADescriptiveName19",
+    "name": "callerOfTheHubFunctionWithADescriptiveName19",
+    "file": "c19.ts"
+   },
+   {
+    "id": "c2.ts#callerOfTheHubFunctionWithADescriptiveName2",
+    "name": "callerOfTheHubFunctionWithADescriptiveName2",
+    "file": "c2.ts"
+   },
+   {
+    "id": "c20.ts#callerOfTheHubFunctionWithADescriptiveName20",
+    "name": "callerOfTheHubFunctionWithADescriptiveName20",
+    "file": "c20.ts"
+   },
+   {
+    "id": "c21.ts#callerOfTheHubFunctionWithADescriptiveName21",
+    "name": "callerOfTheHubFunctionWithADescriptiveName21",
+    "file": "c21.ts"
+   },
+   {
+    "id": "c22.ts#callerOfTheHubFunctionWithADescriptiveName22",
+    "name": "callerOfTheHubFunctionWithADescriptiveName22",
+    "file": "c22.ts"
+   },
+   {
+    "id": "c23.ts#callerOfTheHubFunctionWithADescriptiveName23",
+    "name": "callerOfTheHubFunctionWithADescriptiveName23",
+    "file": "c23.ts"
+   },
+   {
+    "id": "c24.ts#callerOfTheHubFunctionWithADescriptiveName24",
+    "name": "callerOfTheHubFunctionWithADescriptiveName24",
+    "file": "c24.ts"
+   },
+   {
+    "id": "c25.ts#callerOfTheHubFunctionWithADescriptiveName25",
+    "name": "callerOfTheHubFunctionWithADescriptiveName25",
+    "file": "c25.ts"
+   },
+   {
+    "id": "c26.ts#callerOfTheHubFunctionWithADescriptiveName26",
+    "name": "callerOfTheHubFunctionWithADescriptiveName26",
+    "file": "c26.ts"
+   },
+   {
+    "id": "c27.ts#callerOfTheHubFunctionWithADescriptiveName27",
+    "name": "callerOfTheHubFunctionWithADescriptiveName27",
+    "file": "c27.ts"
+   },
+   {
+    "id": "c28.ts#callerOfTheHubFunctionWithADescriptiveName28",
+    "name": "callerOfTheHubFunctionWithADescriptiveName28",
+    "file": "c28.ts"
+   },
+   {
+    "id": "c29.ts#callerOfTheHubFunctionWithADescriptiveName29",
+    "name": "callerOfTheHubFunctionWithADescriptiveName29",
+    "file": "c29.ts"
+   },
+   {
+    "id": "c3.ts#callerOfTheHubFunctionWithADescriptiveName3",
+    "name": "callerOfTheHubFunctionWithADescriptiveName3",
+    "file": "c3.ts"
+   },
+   {
+    "id": "c30.ts#callerOfTheHubFunctionWithADescriptiveName30",
+    "name": "callerOfTheHubFunctionWithADescriptiveName30",
+    "file": "c30.ts"
+   },
+   {
+    "id": "c31.ts#callerOfTheHubFunctionWithADescriptiveName31",
+    "name": "callerOfTheHubFunctionWithADescriptiveName31",
+    "file": "c31.ts"
+   },
+   {
+    "id": "c32.ts#callerOfTheHubFunctionWithADescriptiveName32",
+    "name": "callerOfTheHubFunctionWithADescriptiveName32",
+    "file": "c32.ts"
+   },
+   {
+    "id": "c33.ts#callerOfTheHubFunctionWithADescriptiveName33",
+    "name": "callerOfTheHubFunctionWithADescriptiveName33",
+    "file": "c33.ts"
+   },
+   {
+    "id": "c34.ts#callerOfTheHubFunctionWithADescriptiveName34",
+    "name": "callerOfTheHubFunctionWithADescriptiveName34",
+    "file": "c34.ts"
+   },
+   {
+    "id": "c35.ts#callerOfTheHubFunctionWithADescriptiveName35",
+    "name": "callerOfTheHubFunctionWithADescriptiveName35",
+    "file": "c35.ts"
+   },
+   {
+    "id": "c36.ts#callerOfTheHubFunctionWithADescriptiveName36",
+    "name": "callerOfTheHubFunctionWithADescriptiveName36",
+    "file": "c36.ts"
+   },
+   {
+    "id": "c37.ts#callerOfTheHubFunctionWithADescriptiveName37",
+    "name": "callerOfTheHubFunctionWithADescriptiveName37",
+    "file": "c37.ts"
+   },
+   {
+    "id": "c38.ts#callerOfTheHubFunctionWithADescriptiveName38",
+    "name": "callerOfTheHubFunctionWithADescriptiveName38",
+    "file": "c38.ts"
+   },
+   {
+    "id": "c39.ts#callerOfTheHubFunctionWithADescriptiveName39",
+    "name": "callerOfTheHubFunctionWithADescriptiveName39",
+    "file": "c39.ts"
+   },
+   {
+    "id": "c4.ts#callerOfTheHubFunctionWithADescriptiveName4",
+    "name": "callerOfTheHubFunctionWithADescriptiveName4",
+    "file": "c4.ts"
+   },
+   {
+    "id": "c40.ts#callerOfTheHubFunctionWithADescriptiveName40",
+    "name": "callerOfTheHubFunctionWithADescriptiveName40",
+    "file": "c40.ts"
+   },
+   {
+    "id": "c41.ts#callerOfTheHubFunctionWithADescriptiveName41",
+    "name": "callerOfTheHubFunctionWithADescriptiveName41",
+    "file": "c41.ts"
+   },
+   {
+    "id": "c42.ts#callerOfTheHubFunctionWithADescriptiveName42",
+    "name": "callerOfTheHubFunctionWithADescriptiveName42",
+    "file": "c42.ts"
+   },
+   {
+    "id": "c43.ts#callerOfTheHubFunctionWithADescriptiveName43",
+    "name": "callerOfTheHubFunctionWithADescriptiveName43",
+    "file": "c43.ts"
+   },
+   {
+    "id": "c44.ts#callerOfTheHubFunctionWithADescriptiveName44",
+    "name": "callerOfTheHubFunctionWithADescriptiveName44",
+    "file": "c44.ts"
+   },
+   {
+    "id": "c45.ts#callerOfTheHubFunctionWithADescriptiveName45",
+    "name": "callerOfTheHubFunctionWithADescriptiveName45",
+    "file": "c45.ts"
+   },
+   {
+    "id": "c46.ts#callerOfTheHubFunctionWithADescriptiveName46",
+    "name": "callerOfTheHubFunctionWithADescriptiveName46",
+    "file": "c46.ts"
+   },
+   {
+    "id": "c47.ts#callerOfTheHubFunctionWithADescriptiveName47",
+    "name": "callerOfTheHubFunctionWithADescriptiveName47",
+    "file": "c47.ts"
+   },
+   {
+    "id": "c48.ts#callerOfTheHubFunctionWithADescriptiveName48",
+    "name": "callerOfTheHubFunctionWithADescriptiveName48",
+    "file": "c48.ts"
+   },
+   {
+    "id": "c49.ts#callerOfTheHubFunctionWithADescriptiveName49",
+    "name": "callerOfTheHubFunctionWithADescriptiveName49",
+    "file": "c49.ts"
+   },
+   {
+    "id": "c5.ts#callerOfTheHubFunctionWithADescriptiveName5",
+    "name": "callerOfTheHubFunctionWithADescriptiveName5",
+    "file": "c5.ts"
+   },
+   {
+    "id": "c50.ts#callerOfTheHubFunctionWithADescriptiveName50",
+    "name": "callerOfTheHubFunctionWithADescriptiveName50",
+    "file": "c50.ts"
+   },
+   {
+    "id": "c51.ts#callerOfTheHubFunctionWithADescriptiveName51",
+    "name": "callerOfTheHubFunctionWithADescriptiveName51",
+    "file": "c51.ts"
+   },
+   {
+    "id": "c52.ts#callerOfTheHubFunctionWithADescriptiveName52",
+    "name": "callerOfTheHubFunctionWithADescriptiveName52",
+    "file": "c52.ts"
+   },
+   {
+    "id": "c53.ts#callerOfTheHubFunctionWithADescriptiveName53",
+    "name": "callerOfTheHubFunctionWithADescriptiveName53",
+    "file": "c53.ts"
+   },
+   {
+    "id": "c54.ts#callerOfTheHubFunctionWithADescriptiveName54",
+    "name": "callerOfTheHubFunctionWithADescriptiveName54",
+    "file": "c54.ts"
+   },
+   {
+    "id": "c55.ts#callerOfTheHubFunctionWithADescriptiveName55",
+    "name": "callerOfTheHubFunctionWithADescriptiveName55",
+    "file": "c55.ts"
+   },
+   {
+    "id": "c56.ts#callerOfTheHubFunctionWithADescriptiveName56",
+    "name": "callerOfTheHubFunctionWithADescriptiveName56",
+    "file": "c56.ts"
+   },
+   {
+    "id": "c57.ts#callerOfTheHubFunctionWithADescriptiveName57",
+    "name": "callerOfTheHubFunctionWithADescriptiveName57",
+    "file": "c57.ts"
+   },
+   {
+    "id": "c58.ts#callerOfTheHubFunctionWithADescriptiveName58",
+    "name": "callerOfTheHubFunctionWithADescriptiveName58",
+    "file": "c58.ts"
+   },
+   {
+    "id": "c59.ts#callerOfTheHubFunctionWithADescriptiveName59",
+    "name": "callerOfTheHubFunctionWithADescriptiveName59",
+    "file": "c59.ts"
+   },
+   {
+    "id": "c6.ts#callerOfTheHubFunctionWithADescriptiveName6",
+    "name": "callerOfTheHubFunctionWithADescriptiveName6",
+    "file": "c6.ts"
+   },
+   {
+    "id": "c7.ts#callerOfTheHubFunctionWithADescriptiveName7",
+    "name": "callerOfTheHubFunctionWithADescriptiveName7",
+    "file": "c7.ts"
+   },
+   {
+    "id": "c8.ts#callerOfTheHubFunctionWithADescriptiveName8",
+    "name": "callerOfTheHubFunctionWithADescriptiveName8",
+    "file": "c8.ts"
+   },
+   {
+    "id": "c9.ts#callerOfTheHubFunctionWithADescriptiveName9",
+    "name": "callerOfTheHubFunctionWithADescriptiveName9",
+    "file": "c9.ts"
+   },
+   {
+    "id": "dup.ts#dupA",
+    "name": "dupA",
+    "file": "dup.ts"
+   },
+   {
+    "id": "dup.ts#dupB",
+    "name": "dupB",
+    "file": "dup.ts"
+   },
+   {
+    "id": "u0.ts#upstreamOfTheCallerWithADescriptiveName0",
+    "name": "upstreamOfTheCallerWithADescriptiveName0",
+    "file": "u0.ts"
+   },
+   {
+    "id": "u1.ts#upstreamOfTheCallerWithADescriptiveName1",
+    "name": "upstreamOfTheCallerWithADescriptiveName1",
+    "file": "u1.ts"
+   },
+   {
+    "id": "u10.ts#upstreamOfTheCallerWithADescriptiveName10",
+    "name": "upstreamOfTheCallerWithADescriptiveName10",
+    "file": "u10.ts"
+   },
+   {
+    "id": "u11.ts#upstreamOfTheCallerWithADescriptiveName11",
+    "name": "upstreamOfTheCallerWithADescriptiveName11",
+    "file": "u11.ts"
+   },
+   {
+    "id": "u12.ts#upstreamOfTheCallerWithADescriptiveName12",
+    "name": "upstreamOfTheCallerWithADescriptiveName12",
+    "file": "u12.ts"
+   },
+   {
+    "id": "u13.ts#upstreamOfTheCallerWithADescriptiveName13",
+    "name": "upstreamOfTheCallerWithADescriptiveName13",
+    "file": "u13.ts"
+   },
+   {
+    "id": "u14.ts#upstreamOfTheCallerWithADescriptiveName14",
+    "name": "upstreamOfTheCallerWithADescriptiveName14",
+    "file": "u14.ts"
+   },
+   {
+    "id": "u15.ts#upstreamOfTheCallerWithADescriptiveName15",
+    "name": "upstreamOfTheCallerWithADescriptiveName15",
+    "file": "u15.ts"
+   },
+   {
+    "id": "u16.ts#upstreamOfTheCallerWithADescriptiveName16",
+    "name": "upstreamOfTheCallerWithADescriptiveName16",
+    "file": "u16.ts"
+   },
+   {
+    "id": "u17.ts#upstreamOfTheCallerWithADescriptiveName17",
+    "name": "upstreamOfTheCallerWithADescriptiveName17",
+    "file": "u17.ts"
+   },
+   {
+    "id": "u18.ts#upstreamOfTheCallerWithADescriptiveName18",
+    "name": "upstreamOfTheCallerWithADescriptiveName18",
+    "file": "u18.ts"
+   },
+   {
+    "id": "u19.ts#upstreamOfTheCallerWithADescriptiveName19",
+    "name": "upstreamOfTheCallerWithADescriptiveName19",
+    "file": "u19.ts"
+   },
+   {
+    "id": "u2.ts#upstreamOfTheCallerWithADescriptiveName2",
+    "name": "upstreamOfTheCallerWithADescriptiveName2",
+    "file": "u2.ts"
+   },
+   {
+    "id": "u20.ts#upstreamOfTheCallerWithADescriptiveName20",
+    "name": "upstreamOfTheCallerWithADescriptiveName20",
+    "file": "u20.ts"
+   },
+   {
+    "id": "u21.ts#upstreamOfTheCallerWithADescriptiveName21",
+    "name": "upstreamOfTheCallerWithADescriptiveName21",
+    "file": "u21.ts"
+   },
+   {
+    "id": "u22.ts#upstreamOfTheCallerWithADescriptiveName22",
+    "name": "upstreamOfTheCallerWithADescriptiveName22",
+    "file": "u22.ts"
+   },
+   {
+    "id": "u23.ts#upstreamOfTheCallerWithADescriptiveName23",
+    "name": "upstreamOfTheCallerWithADescriptiveName23",
+    "file": "u23.ts"
+   },
+   {
+    "id": "u24.ts#upstreamOfTheCallerWithADescriptiveName24",
+    "name": "upstreamOfTheCallerWithADescriptiveName24",
+    "file": "u24.ts"
+   },
+   {
+    "id": "u25.ts#upstreamOfTheCallerWithADescriptiveName25",
+    "name": "upstreamOfTheCallerWithADescriptiveName25",
+    "file": "u25.ts"
+   },
+   {
+    "id": "u26.ts#upstreamOfTheCallerWithADescriptiveName26",
+    "name": "upstreamOfTheCallerWithADescriptiveName26",
+    "file": "u26.ts"
+   },
+   {
+    "id": "u27.ts#upstreamOfTheCallerWithADescriptiveName27",
+    "name": "upstreamOfTheCallerWithADescriptiveName27",
+    "file": "u27.ts"
+   },
+   {
+    "id": "u28.ts#upstreamOfTheCallerWithADescriptiveName28",
+    "name": "upstreamOfTheCallerWithADescriptiveName28",
+    "file": "u28.ts"
+   },
+   {
+    "id": "u29.ts#upstreamOfTheCallerWithADescriptiveName29",
+    "name": "upstreamOfTheCallerWithADescriptiveName29",
+    "file": "u29.ts"
+   },
+   {
+    "id": "u3.ts#upstreamOfTheCallerWithADescriptiveName3",
+    "name": "upstreamOfTheCallerWithADescriptiveName3",
+    "file": "u3.ts"
+   },
+   {
+    "id": "u30.ts#upstreamOfTheCallerWithADescriptiveName30",
+    "name": "upstreamOfTheCallerWithADescriptiveName30",
+    "file": "u30.ts"
+   },
+   {
+    "id": "u31.ts#upstreamOfTheCallerWithADescriptiveName31",
+    "name": "upstreamOfTheCallerWithADescriptiveName31",
+    "file": "u31.ts"
+   },
+   {
+    "id": "u32.ts#upstreamOfTheCallerWithADescriptiveName32",
+    "name": "upstreamOfTheCallerWithADescriptiveName32",
+    "file": "u32.ts"
+   },
+   {
+    "id": "u33.ts#upstreamOfTheCallerWithADescriptiveName33",
+    "name": "upstreamOfTheCallerWithADescriptiveName33",
+    "file": "u33.ts"
+   },
+   {
+    "id": "u34.ts#upstreamOfTheCallerWithADescriptiveName34",
+    "name": "upstreamOfTheCallerWithADescriptiveName34",
+    "file": "u34.ts"
+   },
+   {
+    "id": "u35.ts#upstreamOfTheCallerWithADescriptiveName35",
+    "name": "upstreamOfTheCallerWithADescriptiveName35",
+    "file": "u35.ts"
+   },
+   {
+    "id": "u36.ts#upstreamOfTheCallerWithADescriptiveName36",
+    "name": "upstreamOfTheCallerWithADescriptiveName36",
+    "file": "u36.ts"
+   },
+   {
+    "id": "u37.ts#upstreamOfTheCallerWithADescriptiveName37",
+    "name": "upstreamOfTheCallerWithADescriptiveName37",
+    "file": "u37.ts"
+   },
+   {
+    "id": "u38.ts#upstreamOfTheCallerWithADescriptiveName38",
+    "name": "upstreamOfTheCallerWithADescriptiveName38",
+    "file": "u38.ts"
+   },
+   {
+    "id": "u39.ts#upstreamOfTheCallerWithADescriptiveName39",
+    "name": "upstreamOfTheCallerWithADescriptiveName39",
+    "file": "u39.ts"
+   },
+   {
+    "id": "u4.ts#upstreamOfTheCallerWithADescriptiveName4",
+    "name": "upstreamOfTheCallerWithADescriptiveName4",
+    "file": "u4.ts"
+   },
+   {
+    "id": "u40.ts#upstreamOfTheCallerWithADescriptiveName40",
+    "name": "upstreamOfTheCallerWithADescriptiveName40",
+    "file": "u40.ts"
+   },
+   {
+    "id": "u41.ts#upstreamOfTheCallerWithADescriptiveName41",
+    "name": "upstreamOfTheCallerWithADescriptiveName41",
+    "file": "u41.ts"
+   },
+   {
+    "id": "u42.ts#upstreamOfTheCallerWithADescriptiveName42",
+    "name": "upstreamOfTheCallerWithADescriptiveName42",
+    "file": "u42.ts"
+   },
+   {
+    "id": "u43.ts#upstreamOfTheCallerWithADescriptiveName43",
+    "name": "upstreamOfTheCallerWithADescriptiveName43",
+    "file": "u43.ts"
+   },
+   {
+    "id": "u44.ts#upstreamOfTheCallerWithADescriptiveName44",
+    "name": "upstreamOfTheCallerWithADescriptiveName44",
+    "file": "u44.ts"
+   },
+   {
+    "id": "u45.ts#upstreamOfTheCallerWithADescriptiveName45",
+    "name": "upstreamOfTheCallerWithADescriptiveName45",
+    "file": "u45.ts"
+   },
+   {
+    "id": "u46.ts#upstreamOfTheCallerWithADescriptiveName46",
+    "name": "upstreamOfTheCallerWithADescriptiveName46",
+    "file": "u46.ts"
+   },
+   {
+    "id": "u47.ts#upstreamOfTheCallerWithADescriptiveName47",
+    "name": "upstreamOfTheCallerWithADescriptiveName47",
+    "file": "u47.ts"
+   },
+   {
+    "id": "u48.ts#upstreamOfTheCallerWithADescriptiveName48",
+    "name": "upstreamOfTheCallerWithADescriptiveName48",
+    "file": "u48.ts"
+   },
+   {
+    "id": "u49.ts#upstreamOfTheCallerWithADescriptiveName49",
+    "name": "upstreamOfTheCallerWithADescriptiveName49",
+    "file": "u49.ts"
+   },
+   {
+    "id": "u5.ts#upstreamOfTheCallerWithADescriptiveName5",
+    "name": "upstreamOfTheCallerWithADescriptiveName5",
+    "file": "u5.ts"
+   },
+   {
+    "id": "u50.ts#upstreamOfTheCallerWithADescriptiveName50",
+    "name": "upstreamOfTheCallerWithADescriptiveName50",
+    "file": "u50.ts"
+   },
+   {
+    "id": "u51.ts#upstreamOfTheCallerWithADescriptiveName51",
+    "name": "upstreamOfTheCallerWithADescriptiveName51",
+    "file": "u51.ts"
+   },
+   {
+    "id": "u52.ts#upstreamOfTheCallerWithADescriptiveName52",
+    "name": "upstreamOfTheCallerWithADescriptiveName52",
+    "file": "u52.ts"
+   },
+   {
+    "id": "u53.ts#upstreamOfTheCallerWithADescriptiveName53",
+    "name": "upstreamOfTheCallerWithADescriptiveName53",
+    "file": "u53.ts"
+   },
+   {
+    "id": "u54.ts#upstreamOfTheCallerWithADescriptiveName54",
+    "name": "upstreamOfTheCallerWithADescriptiveName54",
+    "file": "u54.ts"
+   },
+   {
+    "id": "u55.ts#upstreamOfTheCallerWithADescriptiveName55",
+    "name": "upstreamOfTheCallerWithADescriptiveName55",
+    "file": "u55.ts"
+   },
+   {
+    "id": "u56.ts#upstreamOfTheCallerWithADescriptiveName56",
+    "name": "upstreamOfTheCallerWithADescriptiveName56",
+    "file": "u56.ts"
+   },
+   {
+    "id": "u57.ts#upstreamOfTheCallerWithADescriptiveName57",
+    "name": "upstreamOfTheCallerWithADescriptiveName57",
+    "file": "u57.ts"
+   },
+   {
+    "id": "u58.ts#upstreamOfTheCallerWithADescriptiveName58",
+    "name": "upstreamOfTheCallerWithADescriptiveName58",
+    "file": "u58.ts"
+   },
+   {
+    "id": "u59.ts#upstreamOfTheCallerWithADescriptiveName59",
+    "name": "upstreamOfTheCallerWithADescriptiveName59",
+    "file": "u59.ts"
+   },
+   {
+    "id": "u6.ts#upstreamOfTheCallerWithADescriptiveName6",
+    "name": "upstreamOfTheCallerWithADescriptiveName6",
+    "file": "u6.ts"
+   },
+   {
+    "id": "u7.ts#upstreamOfTheCallerWithADescriptiveName7",
+    "name": "upstreamOfTheCallerWithADescriptiveName7",
+    "file": "u7.ts"
+   },
+   {
+    "id": "u8.ts#upstreamOfTheCallerWithADescriptiveName8",
+    "name": "upstreamOfTheCallerWithADescriptiveName8",
+    "file": "u8.ts"
+   },
+   {
+    "id": "u9.ts#upstreamOfTheCallerWithADescriptiveName9",
+    "name": "upstreamOfTheCallerWithADescriptiveName9",
+    "file": "u9.ts"
+   }
+  ],
+  "callees": [],
+  "symbolFound": true,
+  "indexHealth": {
+   "filesIndexed": 254,
+   "partial": 45,
+   "failed": 0
+  }
+ },
+ "call_chain_callees": {
+  "symbol": "hub",
+  "direction": "callees",
+  "depth": 1,
+  "definitions": [
+   {
+    "id": "hub.ts#hub",
+    "file": "hub.ts",
+    "startLine": 2
+   }
+  ],
+  "mergedDefinitions": 1,
+  "callers": [],
+  "callees": [
+   {
+    "id": "leaves.ts#leaf0",
+    "name": "leaf0",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf1",
+    "name": "leaf1",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf10",
+    "name": "leaf10",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf11",
+    "name": "leaf11",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf12",
+    "name": "leaf12",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf13",
+    "name": "leaf13",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf14",
+    "name": "leaf14",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf15",
+    "name": "leaf15",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf16",
+    "name": "leaf16",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf17",
+    "name": "leaf17",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf18",
+    "name": "leaf18",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf19",
+    "name": "leaf19",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf2",
+    "name": "leaf2",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf20",
+    "name": "leaf20",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf21",
+    "name": "leaf21",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf22",
+    "name": "leaf22",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf23",
+    "name": "leaf23",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf24",
+    "name": "leaf24",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf25",
+    "name": "leaf25",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf26",
+    "name": "leaf26",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf27",
+    "name": "leaf27",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf28",
+    "name": "leaf28",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf29",
+    "name": "leaf29",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf3",
+    "name": "leaf3",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf4",
+    "name": "leaf4",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf5",
+    "name": "leaf5",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf6",
+    "name": "leaf6",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf7",
+    "name": "leaf7",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf8",
+    "name": "leaf8",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf9",
+    "name": "leaf9",
+    "file": "leaves.ts"
+   }
+  ],
+  "symbolFound": true,
+  "indexHealth": {
+   "filesIndexed": 254,
+   "partial": 45,
+   "failed": 0
+  }
+ },
+ "call_chain_both": {
+  "symbol": "hub",
+  "direction": "both",
+  "depth": 1,
+  "definitions": [
+   {
+    "id": "hub.ts#hub",
+    "file": "hub.ts",
+    "startLine": 2
+   }
+  ],
+  "mergedDefinitions": 1,
+  "callers": [
+   {
+    "id": "c0.ts#callerOfTheHubFunctionWithADescriptiveName0",
+    "name": "callerOfTheHubFunctionWithADescriptiveName0",
+    "file": "c0.ts"
+   },
+   {
+    "id": "c1.ts#callerOfTheHubFunctionWithADescriptiveName1",
+    "name": "callerOfTheHubFunctionWithADescriptiveName1",
+    "file": "c1.ts"
+   },
+   {
+    "id": "c10.ts#callerOfTheHubFunctionWithADescriptiveName10",
+    "name": "callerOfTheHubFunctionWithADescriptiveName10",
+    "file": "c10.ts"
+   },
+   {
+    "id": "c11.ts#callerOfTheHubFunctionWithADescriptiveName11",
+    "name": "callerOfTheHubFunctionWithADescriptiveName11",
+    "file": "c11.ts"
+   },
+   {
+    "id": "c12.ts#callerOfTheHubFunctionWithADescriptiveName12",
+    "name": "callerOfTheHubFunctionWithADescriptiveName12",
+    "file": "c12.ts"
+   },
+   {
+    "id": "c13.ts#callerOfTheHubFunctionWithADescriptiveName13",
+    "name": "callerOfTheHubFunctionWithADescriptiveName13",
+    "file": "c13.ts"
+   },
+   {
+    "id": "c14.ts#callerOfTheHubFunctionWithADescriptiveName14",
+    "name": "callerOfTheHubFunctionWithADescriptiveName14",
+    "file": "c14.ts"
+   },
+   {
+    "id": "c15.ts#callerOfTheHubFunctionWithADescriptiveName15",
+    "name": "callerOfTheHubFunctionWithADescriptiveName15",
+    "file": "c15.ts"
+   },
+   {
+    "id": "c16.ts#callerOfTheHubFunctionWithADescriptiveName16",
+    "name": "callerOfTheHubFunctionWithADescriptiveName16",
+    "file": "c16.ts"
+   },
+   {
+    "id": "c17.ts#callerOfTheHubFunctionWithADescriptiveName17",
+    "name": "callerOfTheHubFunctionWithADescriptiveName17",
+    "file": "c17.ts"
+   },
+   {
+    "id": "c18.ts#callerOfTheHubFunctionWithADescriptiveName18",
+    "name": "callerOfTheHubFunctionWithADescriptiveName18",
+    "file": "c18.ts"
+   },
+   {
+    "id": "c19.ts#callerOfTheHubFunctionWithADescriptiveName19",
+    "name": "callerOfTheHubFunctionWithADescriptiveName19",
+    "file": "c19.ts"
+   },
+   {
+    "id": "c2.ts#callerOfTheHubFunctionWithADescriptiveName2",
+    "name": "callerOfTheHubFunctionWithADescriptiveName2",
+    "file": "c2.ts"
+   },
+   {
+    "id": "c20.ts#callerOfTheHubFunctionWithADescriptiveName20",
+    "name": "callerOfTheHubFunctionWithADescriptiveName20",
+    "file": "c20.ts"
+   },
+   {
+    "id": "c21.ts#callerOfTheHubFunctionWithADescriptiveName21",
+    "name": "callerOfTheHubFunctionWithADescriptiveName21",
+    "file": "c21.ts"
+   },
+   {
+    "id": "c22.ts#callerOfTheHubFunctionWithADescriptiveName22",
+    "name": "callerOfTheHubFunctionWithADescriptiveName22",
+    "file": "c22.ts"
+   },
+   {
+    "id": "c23.ts#callerOfTheHubFunctionWithADescriptiveName23",
+    "name": "callerOfTheHubFunctionWithADescriptiveName23",
+    "file": "c23.ts"
+   },
+   {
+    "id": "c24.ts#callerOfTheHubFunctionWithADescriptiveName24",
+    "name": "callerOfTheHubFunctionWithADescriptiveName24",
+    "file": "c24.ts"
+   },
+   {
+    "id": "c25.ts#callerOfTheHubFunctionWithADescriptiveName25",
+    "name": "callerOfTheHubFunctionWithADescriptiveName25",
+    "file": "c25.ts"
+   },
+   {
+    "id": "c26.ts#callerOfTheHubFunctionWithADescriptiveName26",
+    "name": "callerOfTheHubFunctionWithADescriptiveName26",
+    "file": "c26.ts"
+   },
+   {
+    "id": "c27.ts#callerOfTheHubFunctionWithADescriptiveName27",
+    "name": "callerOfTheHubFunctionWithADescriptiveName27",
+    "file": "c27.ts"
+   },
+   {
+    "id": "c28.ts#callerOfTheHubFunctionWithADescriptiveName28",
+    "name": "callerOfTheHubFunctionWithADescriptiveName28",
+    "file": "c28.ts"
+   },
+   {
+    "id": "c29.ts#callerOfTheHubFunctionWithADescriptiveName29",
+    "name": "callerOfTheHubFunctionWithADescriptiveName29",
+    "file": "c29.ts"
+   },
+   {
+    "id": "c3.ts#callerOfTheHubFunctionWithADescriptiveName3",
+    "name": "callerOfTheHubFunctionWithADescriptiveName3",
+    "file": "c3.ts"
+   },
+   {
+    "id": "c30.ts#callerOfTheHubFunctionWithADescriptiveName30",
+    "name": "callerOfTheHubFunctionWithADescriptiveName30",
+    "file": "c30.ts"
+   },
+   {
+    "id": "c31.ts#callerOfTheHubFunctionWithADescriptiveName31",
+    "name": "callerOfTheHubFunctionWithADescriptiveName31",
+    "file": "c31.ts"
+   },
+   {
+    "id": "c32.ts#callerOfTheHubFunctionWithADescriptiveName32",
+    "name": "callerOfTheHubFunctionWithADescriptiveName32",
+    "file": "c32.ts"
+   },
+   {
+    "id": "c33.ts#callerOfTheHubFunctionWithADescriptiveName33",
+    "name": "callerOfTheHubFunctionWithADescriptiveName33",
+    "file": "c33.ts"
+   },
+   {
+    "id": "c34.ts#callerOfTheHubFunctionWithADescriptiveName34",
+    "name": "callerOfTheHubFunctionWithADescriptiveName34",
+    "file": "c34.ts"
+   },
+   {
+    "id": "c35.ts#callerOfTheHubFunctionWithADescriptiveName35",
+    "name": "callerOfTheHubFunctionWithADescriptiveName35",
+    "file": "c35.ts"
+   },
+   {
+    "id": "c36.ts#callerOfTheHubFunctionWithADescriptiveName36",
+    "name": "callerOfTheHubFunctionWithADescriptiveName36",
+    "file": "c36.ts"
+   },
+   {
+    "id": "c37.ts#callerOfTheHubFunctionWithADescriptiveName37",
+    "name": "callerOfTheHubFunctionWithADescriptiveName37",
+    "file": "c37.ts"
+   },
+   {
+    "id": "c38.ts#callerOfTheHubFunctionWithADescriptiveName38",
+    "name": "callerOfTheHubFunctionWithADescriptiveName38",
+    "file": "c38.ts"
+   },
+   {
+    "id": "c39.ts#callerOfTheHubFunctionWithADescriptiveName39",
+    "name": "callerOfTheHubFunctionWithADescriptiveName39",
+    "file": "c39.ts"
+   },
+   {
+    "id": "c4.ts#callerOfTheHubFunctionWithADescriptiveName4",
+    "name": "callerOfTheHubFunctionWithADescriptiveName4",
+    "file": "c4.ts"
+   },
+   {
+    "id": "c40.ts#callerOfTheHubFunctionWithADescriptiveName40",
+    "name": "callerOfTheHubFunctionWithADescriptiveName40",
+    "file": "c40.ts"
+   },
+   {
+    "id": "c41.ts#callerOfTheHubFunctionWithADescriptiveName41",
+    "name": "callerOfTheHubFunctionWithADescriptiveName41",
+    "file": "c41.ts"
+   },
+   {
+    "id": "c42.ts#callerOfTheHubFunctionWithADescriptiveName42",
+    "name": "callerOfTheHubFunctionWithADescriptiveName42",
+    "file": "c42.ts"
+   },
+   {
+    "id": "c43.ts#callerOfTheHubFunctionWithADescriptiveName43",
+    "name": "callerOfTheHubFunctionWithADescriptiveName43",
+    "file": "c43.ts"
+   },
+   {
+    "id": "c44.ts#callerOfTheHubFunctionWithADescriptiveName44",
+    "name": "callerOfTheHubFunctionWithADescriptiveName44",
+    "file": "c44.ts"
+   },
+   {
+    "id": "c45.ts#callerOfTheHubFunctionWithADescriptiveName45",
+    "name": "callerOfTheHubFunctionWithADescriptiveName45",
+    "file": "c45.ts"
+   },
+   {
+    "id": "c46.ts#callerOfTheHubFunctionWithADescriptiveName46",
+    "name": "callerOfTheHubFunctionWithADescriptiveName46",
+    "file": "c46.ts"
+   },
+   {
+    "id": "c47.ts#callerOfTheHubFunctionWithADescriptiveName47",
+    "name": "callerOfTheHubFunctionWithADescriptiveName47",
+    "file": "c47.ts"
+   },
+   {
+    "id": "c48.ts#callerOfTheHubFunctionWithADescriptiveName48",
+    "name": "callerOfTheHubFunctionWithADescriptiveName48",
+    "file": "c48.ts"
+   },
+   {
+    "id": "c49.ts#callerOfTheHubFunctionWithADescriptiveName49",
+    "name": "callerOfTheHubFunctionWithADescriptiveName49",
+    "file": "c49.ts"
+   },
+   {
+    "id": "c5.ts#callerOfTheHubFunctionWithADescriptiveName5",
+    "name": "callerOfTheHubFunctionWithADescriptiveName5",
+    "file": "c5.ts"
+   },
+   {
+    "id": "c50.ts#callerOfTheHubFunctionWithADescriptiveName50",
+    "name": "callerOfTheHubFunctionWithADescriptiveName50",
+    "file": "c50.ts"
+   },
+   {
+    "id": "c51.ts#callerOfTheHubFunctionWithADescriptiveName51",
+    "name": "callerOfTheHubFunctionWithADescriptiveName51",
+    "file": "c51.ts"
+   },
+   {
+    "id": "c52.ts#callerOfTheHubFunctionWithADescriptiveName52",
+    "name": "callerOfTheHubFunctionWithADescriptiveName52",
+    "file": "c52.ts"
+   },
+   {
+    "id": "c53.ts#callerOfTheHubFunctionWithADescriptiveName53",
+    "name": "callerOfTheHubFunctionWithADescriptiveName53",
+    "file": "c53.ts"
+   },
+   {
+    "id": "c54.ts#callerOfTheHubFunctionWithADescriptiveName54",
+    "name": "callerOfTheHubFunctionWithADescriptiveName54",
+    "file": "c54.ts"
+   },
+   {
+    "id": "c55.ts#callerOfTheHubFunctionWithADescriptiveName55",
+    "name": "callerOfTheHubFunctionWithADescriptiveName55",
+    "file": "c55.ts"
+   },
+   {
+    "id": "c56.ts#callerOfTheHubFunctionWithADescriptiveName56",
+    "name": "callerOfTheHubFunctionWithADescriptiveName56",
+    "file": "c56.ts"
+   },
+   {
+    "id": "c57.ts#callerOfTheHubFunctionWithADescriptiveName57",
+    "name": "callerOfTheHubFunctionWithADescriptiveName57",
+    "file": "c57.ts"
+   },
+   {
+    "id": "c58.ts#callerOfTheHubFunctionWithADescriptiveName58",
+    "name": "callerOfTheHubFunctionWithADescriptiveName58",
+    "file": "c58.ts"
+   },
+   {
+    "id": "c59.ts#callerOfTheHubFunctionWithADescriptiveName59",
+    "name": "callerOfTheHubFunctionWithADescriptiveName59",
+    "file": "c59.ts"
+   },
+   {
+    "id": "c6.ts#callerOfTheHubFunctionWithADescriptiveName6",
+    "name": "callerOfTheHubFunctionWithADescriptiveName6",
+    "file": "c6.ts"
+   },
+   {
+    "id": "c7.ts#callerOfTheHubFunctionWithADescriptiveName7",
+    "name": "callerOfTheHubFunctionWithADescriptiveName7",
+    "file": "c7.ts"
+   },
+   {
+    "id": "c8.ts#callerOfTheHubFunctionWithADescriptiveName8",
+    "name": "callerOfTheHubFunctionWithADescriptiveName8",
+    "file": "c8.ts"
+   },
+   {
+    "id": "c9.ts#callerOfTheHubFunctionWithADescriptiveName9",
+    "name": "callerOfTheHubFunctionWithADescriptiveName9",
+    "file": "c9.ts"
+   },
+   {
+    "id": "dup.ts#dupA",
+    "name": "dupA",
+    "file": "dup.ts"
+   },
+   {
+    "id": "dup.ts#dupB",
+    "name": "dupB",
+    "file": "dup.ts"
+   }
+  ],
+  "callees": [
+   {
+    "id": "leaves.ts#leaf0",
+    "name": "leaf0",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf1",
+    "name": "leaf1",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf10",
+    "name": "leaf10",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf11",
+    "name": "leaf11",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf12",
+    "name": "leaf12",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf13",
+    "name": "leaf13",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf14",
+    "name": "leaf14",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf15",
+    "name": "leaf15",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf16",
+    "name": "leaf16",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf17",
+    "name": "leaf17",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf18",
+    "name": "leaf18",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf19",
+    "name": "leaf19",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf2",
+    "name": "leaf2",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf20",
+    "name": "leaf20",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf21",
+    "name": "leaf21",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf22",
+    "name": "leaf22",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf23",
+    "name": "leaf23",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf24",
+    "name": "leaf24",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf25",
+    "name": "leaf25",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf26",
+    "name": "leaf26",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf27",
+    "name": "leaf27",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf28",
+    "name": "leaf28",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf29",
+    "name": "leaf29",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf3",
+    "name": "leaf3",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf4",
+    "name": "leaf4",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf5",
+    "name": "leaf5",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf6",
+    "name": "leaf6",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf7",
+    "name": "leaf7",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf8",
+    "name": "leaf8",
+    "file": "leaves.ts"
+   },
+   {
+    "id": "leaves.ts#leaf9",
+    "name": "leaf9",
+    "file": "leaves.ts"
+   }
+  ],
+  "symbolFound": true,
+  "indexHealth": {
+   "filesIndexed": 254,
+   "partial": 45,
+   "failed": 0
+  }
+ },
+ "impact_analysis": {
+  "nodeId": "SPEC-H",
+  "decisions": [
+   {
+    "id": "DEC-H0",
+    "title": "Decision 0 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H1",
+    "title": "Decision 1 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H2",
+    "title": "Decision 2 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H3",
+    "title": "Decision 3 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H4",
+    "title": "Decision 4 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H5",
+    "title": "Decision 5 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H6",
+    "title": "Decision 6 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H7",
+    "title": "Decision 7 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H8",
+    "title": "Decision 8 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H9",
+    "title": "Decision 9 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H10",
+    "title": "Decision 10 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H11",
+    "title": "Decision 11 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H12",
+    "title": "Decision 12 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H13",
+    "title": "Decision 13 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H14",
+    "title": "Decision 14 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H15",
+    "title": "Decision 15 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H16",
+    "title": "Decision 16 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H17",
+    "title": "Decision 17 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H18",
+    "title": "Decision 18 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H19",
+    "title": "Decision 19 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H20",
+    "title": "Decision 20 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H21",
+    "title": "Decision 21 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H22",
+    "title": "Decision 22 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H23",
+    "title": "Decision 23 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H24",
+    "title": "Decision 24 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H25",
+    "title": "Decision 25 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H26",
+    "title": "Decision 26 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H27",
+    "title": "Decision 27 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H28",
+    "title": "Decision 28 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H29",
+    "title": "Decision 29 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H30",
+    "title": "Decision 30 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H31",
+    "title": "Decision 31 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H32",
+    "title": "Decision 32 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H33",
+    "title": "Decision 33 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H34",
+    "title": "Decision 34 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H35",
+    "title": "Decision 35 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H36",
+    "title": "Decision 36 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H37",
+    "title": "Decision 37 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H38",
+    "title": "Decision 38 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H39",
+    "title": "Decision 39 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H40",
+    "title": "Decision 40 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H41",
+    "title": "Decision 41 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H42",
+    "title": "Decision 42 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H43",
+    "title": "Decision 43 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H44",
+    "title": "Decision 44 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H45",
+    "title": "Decision 45 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H46",
+    "title": "Decision 46 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H47",
+    "title": "Decision 47 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H48",
+    "title": "Decision 48 about the contract the hub function keeps",
+    "via": "direct"
+   },
+   {
+    "id": "DEC-H49",
+    "title": "Decision 49 about the contract the hub function keeps",
+    "via": "direct"
+   }
+  ]
+ },
+ "implementers": {
+  "spec": "XSPEC-H",
+  "title": null,
+  "modules": [
+   {
+    "module": "impl0.ts",
+    "functions": [
+     "impl0a",
+     "impl0b"
+    ]
+   },
+   {
+    "module": "impl1.ts",
+    "functions": [
+     "impl1a",
+     "impl1b"
+    ]
+   },
+   {
+    "module": "impl10.ts",
+    "functions": [
+     "impl10a",
+     "impl10b"
+    ]
+   },
+   {
+    "module": "impl11.ts",
+    "functions": [
+     "impl11a",
+     "impl11b"
+    ]
+   },
+   {
+    "module": "impl12.ts",
+    "functions": [
+     "impl12a",
+     "impl12b"
+    ]
+   },
+   {
+    "module": "impl13.ts",
+    "functions": [
+     "impl13a",
+     "impl13b"
+    ]
+   },
+   {
+    "module": "impl14.ts",
+    "functions": [
+     "impl14a",
+     "impl14b"
+    ]
+   },
+   {
+    "module": "impl15.ts",
+    "functions": [
+     "impl15a",
+     "impl15b"
+    ]
+   },
+   {
+    "module": "impl16.ts",
+    "functions": [
+     "impl16a",
+     "impl16b"
+    ]
+   },
+   {
+    "module": "impl17.ts",
+    "functions": [
+     "impl17a",
+     "impl17b"
+    ]
+   },
+   {
+    "module": "impl18.ts",
+    "functions": [
+     "impl18a",
+     "impl18b"
+    ]
+   },
+   {
+    "module": "impl19.ts",
+    "functions": [
+     "impl19a",
+     "impl19b"
+    ]
+   },
+   {
+    "module": "impl2.ts",
+    "functions": [
+     "impl2a",
+     "impl2b"
+    ]
+   },
+   {
+    "module": "impl20.ts",
+    "functions": [
+     "impl20a",
+     "impl20b"
+    ]
+   },
+   {
+    "module": "impl21.ts",
+    "functions": [
+     "impl21a",
+     "impl21b"
+    ]
+   },
+   {
+    "module": "impl22.ts",
+    "functions": [
+     "impl22a",
+     "impl22b"
+    ]
+   },
+   {
+    "module": "impl23.ts",
+    "functions": [
+     "impl23a",
+     "impl23b"
+    ]
+   },
+   {
+    "module": "impl24.ts",
+    "functions": [
+     "impl24a",
+     "impl24b"
+    ]
+   },
+   {
+    "module": "impl25.ts",
+    "functions": [
+     "impl25a",
+     "impl25b"
+    ]
+   },
+   {
+    "module": "impl26.ts",
+    "functions": [
+     "impl26a",
+     "impl26b"
+    ]
+   },
+   {
+    "module": "impl27.ts",
+    "functions": [
+     "impl27a",
+     "impl27b"
+    ]
+   },
+   {
+    "module": "impl28.ts",
+    "functions": [
+     "impl28a",
+     "impl28b"
+    ]
+   },
+   {
+    "module": "impl29.ts",
+    "functions": [
+     "impl29a",
+     "impl29b"
+    ]
+   },
+   {
+    "module": "impl3.ts",
+    "functions": [
+     "impl3a",
+     "impl3b"
+    ]
+   },
+   {
+    "module": "impl30.ts",
+    "functions": [
+     "impl30a",
+     "impl30b"
+    ]
+   },
+   {
+    "module": "impl31.ts",
+    "functions": [
+     "impl31a",
+     "impl31b"
+    ]
+   },
+   {
+    "module": "impl32.ts",
+    "functions": [
+     "impl32a",
+     "impl32b"
+    ]
+   },
+   {
+    "module": "impl33.ts",
+    "functions": [
+     "impl33a",
+     "impl33b"
+    ]
+   },
+   {
+    "module": "impl34.ts",
+    "functions": [
+     "impl34a",
+     "impl34b"
+    ]
+   },
+   {
+    "module": "impl35.ts",
+    "functions": [
+     "impl35a",
+     "impl35b"
+    ]
+   },
+   {
+    "module": "impl36.ts",
+    "functions": [
+     "impl36a",
+     "impl36b"
+    ]
+   },
+   {
+    "module": "impl37.ts",
+    "functions": [
+     "impl37a",
+     "impl37b"
+    ]
+   },
+   {
+    "module": "impl38.ts",
+    "functions": [
+     "impl38a",
+     "impl38b"
+    ]
+   },
+   {
+    "module": "impl39.ts",
+    "functions": [
+     "impl39a",
+     "impl39b"
+    ]
+   },
+   {
+    "module": "impl4.ts",
+    "functions": [
+     "impl4a",
+     "impl4b"
+    ]
+   },
+   {
+    "module": "impl5.ts",
+    "functions": [
+     "impl5a",
+     "impl5b"
+    ]
+   },
+   {
+    "module": "impl6.ts",
+    "functions": [
+     "impl6a",
+     "impl6b"
+    ]
+   },
+   {
+    "module": "impl7.ts",
+    "functions": [
+     "impl7a",
+     "impl7b"
+    ]
+   },
+   {
+    "module": "impl8.ts",
+    "functions": [
+     "impl8a",
+     "impl8b"
+    ]
+   },
+   {
+    "module": "impl9.ts",
+    "functions": [
+     "impl9a",
+     "impl9b"
+    ]
+   }
+  ],
+  "origin": "annotated",
+  "indexHealth": {
+   "filesIndexed": 254,
+   "partial": 45,
+   "failed": 0
+  }
+ },
+ "implemented_specs": {
+  "module": "multi.ts",
+  "specs": [
+   {
+    "id": "XSPEC-M0",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M1",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M10",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M11",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M12",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M13",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M14",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M15",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M16",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M17",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M18",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M19",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M2",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M20",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M21",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M22",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M23",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M24",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M25",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M26",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M27",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M28",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M29",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M3",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M30",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M31",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M32",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M33",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M34",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M35",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M36",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M37",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M38",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M39",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M4",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M40",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M41",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M42",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M43",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M44",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M45",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M46",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M47",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M48",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M49",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M5",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M50",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M51",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M52",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M53",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M54",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M55",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M56",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M57",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M58",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M59",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M6",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M60",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M61",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M62",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M63",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M64",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M65",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M66",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M67",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M68",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M69",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M7",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M8",
+    "title": null
+   },
+   {
+    "id": "XSPEC-M9",
+    "title": null
+   }
+  ],
+  "moduleFound": true,
+  "indexHealth": {
+   "filesIndexed": 254,
+   "partial": 45,
+   "failed": 0
+  }
+ },
+ "blindspots": {
+  "filesIndexed": 254,
+  "partial": 45,
+  "failed": 0,
+  "blindspots": [
+   {
+    "path": "pkg/bad44.ts",
+    "language": "typescript",
+    "errorNodes": 45,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad43.ts",
+    "language": "typescript",
+    "errorNodes": 44,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad42.ts",
+    "language": "typescript",
+    "errorNodes": 43,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad41.ts",
+    "language": "typescript",
+    "errorNodes": 42,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad40.ts",
+    "language": "typescript",
+    "errorNodes": 41,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad39.ts",
+    "language": "typescript",
+    "errorNodes": 40,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad38.ts",
+    "language": "typescript",
+    "errorNodes": 39,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad37.ts",
+    "language": "typescript",
+    "errorNodes": 38,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad36.ts",
+    "language": "typescript",
+    "errorNodes": 37,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad35.ts",
+    "language": "typescript",
+    "errorNodes": 36,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad34.ts",
+    "language": "typescript",
+    "errorNodes": 35,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad33.ts",
+    "language": "typescript",
+    "errorNodes": 34,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad32.ts",
+    "language": "typescript",
+    "errorNodes": 33,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad31.ts",
+    "language": "typescript",
+    "errorNodes": 32,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad30.ts",
+    "language": "typescript",
+    "errorNodes": 31,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad29.ts",
+    "language": "typescript",
+    "errorNodes": 30,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad28.ts",
+    "language": "typescript",
+    "errorNodes": 29,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad27.ts",
+    "language": "typescript",
+    "errorNodes": 28,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad26.ts",
+    "language": "typescript",
+    "errorNodes": 27,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad25.ts",
+    "language": "typescript",
+    "errorNodes": 26,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad24.ts",
+    "language": "typescript",
+    "errorNodes": 25,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad23.ts",
+    "language": "typescript",
+    "errorNodes": 24,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad22.ts",
+    "language": "typescript",
+    "errorNodes": 23,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad21.ts",
+    "language": "typescript",
+    "errorNodes": 22,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad20.ts",
+    "language": "typescript",
+    "errorNodes": 21,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad19.ts",
+    "language": "typescript",
+    "errorNodes": 20,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad18.ts",
+    "language": "typescript",
+    "errorNodes": 19,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad17.ts",
+    "language": "typescript",
+    "errorNodes": 18,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad16.ts",
+    "language": "typescript",
+    "errorNodes": 17,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad15.ts",
+    "language": "typescript",
+    "errorNodes": 16,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad14.ts",
+    "language": "typescript",
+    "errorNodes": 15,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad13.ts",
+    "language": "typescript",
+    "errorNodes": 14,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad12.ts",
+    "language": "typescript",
+    "errorNodes": 13,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad11.ts",
+    "language": "typescript",
+    "errorNodes": 12,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad10.ts",
+    "language": "typescript",
+    "errorNodes": 11,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad9.ts",
+    "language": "typescript",
+    "errorNodes": 10,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad8.ts",
+    "language": "typescript",
+    "errorNodes": 9,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad7.ts",
+    "language": "typescript",
+    "errorNodes": 8,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad6.ts",
+    "language": "typescript",
+    "errorNodes": 7,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad5.ts",
+    "language": "typescript",
+    "errorNodes": 6,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad4.ts",
+    "language": "typescript",
+    "errorNodes": 5,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad3.ts",
+    "language": "typescript",
+    "errorNodes": 4,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad2.ts",
+    "language": "typescript",
+    "errorNodes": 3,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad1.ts",
+    "language": "typescript",
+    "errorNodes": 2,
+    "failed": false
+   },
+   {
+    "path": "pkg/bad0.ts",
+    "language": "typescript",
+    "errorNodes": 1,
+    "failed": false
+   }
+  ],
+  "manifestPresent": true
+ },
+ "related": [
+  {
+   "id": "leaves.ts#leaf0",
+   "label": "Function",
+   "name": "leaf0",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf1",
+   "label": "Function",
+   "name": "leaf1",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf2",
+   "label": "Function",
+   "name": "leaf2",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf3",
+   "label": "Function",
+   "name": "leaf3",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf4",
+   "label": "Function",
+   "name": "leaf4",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf5",
+   "label": "Function",
+   "name": "leaf5",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf6",
+   "label": "Function",
+   "name": "leaf6",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf7",
+   "label": "Function",
+   "name": "leaf7",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf8",
+   "label": "Function",
+   "name": "leaf8",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf9",
+   "label": "Function",
+   "name": "leaf9",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf10",
+   "label": "Function",
+   "name": "leaf10",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf11",
+   "label": "Function",
+   "name": "leaf11",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf12",
+   "label": "Function",
+   "name": "leaf12",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf13",
+   "label": "Function",
+   "name": "leaf13",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf14",
+   "label": "Function",
+   "name": "leaf14",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf15",
+   "label": "Function",
+   "name": "leaf15",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf16",
+   "label": "Function",
+   "name": "leaf16",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf17",
+   "label": "Function",
+   "name": "leaf17",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf18",
+   "label": "Function",
+   "name": "leaf18",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf19",
+   "label": "Function",
+   "name": "leaf19",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf20",
+   "label": "Function",
+   "name": "leaf20",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf21",
+   "label": "Function",
+   "name": "leaf21",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf22",
+   "label": "Function",
+   "name": "leaf22",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf23",
+   "label": "Function",
+   "name": "leaf23",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf24",
+   "label": "Function",
+   "name": "leaf24",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf25",
+   "label": "Function",
+   "name": "leaf25",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf26",
+   "label": "Function",
+   "name": "leaf26",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf27",
+   "label": "Function",
+   "name": "leaf27",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf28",
+   "label": "Function",
+   "name": "leaf28",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "leaves.ts#leaf29",
+   "label": "Function",
+   "name": "leaf29",
+   "rank": 0.003507560763888891
+  },
+  {
+   "id": "c0.ts#callerOfTheHubFunctionWithADescriptiveName0",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName0",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c1.ts#callerOfTheHubFunctionWithADescriptiveName1",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName1",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c2.ts#callerOfTheHubFunctionWithADescriptiveName2",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName2",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c3.ts#callerOfTheHubFunctionWithADescriptiveName3",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName3",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c4.ts#callerOfTheHubFunctionWithADescriptiveName4",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName4",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c5.ts#callerOfTheHubFunctionWithADescriptiveName5",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName5",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c6.ts#callerOfTheHubFunctionWithADescriptiveName6",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName6",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c7.ts#callerOfTheHubFunctionWithADescriptiveName7",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName7",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c8.ts#callerOfTheHubFunctionWithADescriptiveName8",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName8",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c9.ts#callerOfTheHubFunctionWithADescriptiveName9",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName9",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c10.ts#callerOfTheHubFunctionWithADescriptiveName10",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName10",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c11.ts#callerOfTheHubFunctionWithADescriptiveName11",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName11",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c12.ts#callerOfTheHubFunctionWithADescriptiveName12",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName12",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c13.ts#callerOfTheHubFunctionWithADescriptiveName13",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName13",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c14.ts#callerOfTheHubFunctionWithADescriptiveName14",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName14",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c15.ts#callerOfTheHubFunctionWithADescriptiveName15",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName15",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c16.ts#callerOfTheHubFunctionWithADescriptiveName16",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName16",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c17.ts#callerOfTheHubFunctionWithADescriptiveName17",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName17",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c18.ts#callerOfTheHubFunctionWithADescriptiveName18",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName18",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c19.ts#callerOfTheHubFunctionWithADescriptiveName19",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName19",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c20.ts#callerOfTheHubFunctionWithADescriptiveName20",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName20",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c21.ts#callerOfTheHubFunctionWithADescriptiveName21",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName21",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c22.ts#callerOfTheHubFunctionWithADescriptiveName22",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName22",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c23.ts#callerOfTheHubFunctionWithADescriptiveName23",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName23",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c24.ts#callerOfTheHubFunctionWithADescriptiveName24",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName24",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c25.ts#callerOfTheHubFunctionWithADescriptiveName25",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName25",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c26.ts#callerOfTheHubFunctionWithADescriptiveName26",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName26",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c27.ts#callerOfTheHubFunctionWithADescriptiveName27",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName27",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c28.ts#callerOfTheHubFunctionWithADescriptiveName28",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName28",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c29.ts#callerOfTheHubFunctionWithADescriptiveName29",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName29",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c30.ts#callerOfTheHubFunctionWithADescriptiveName30",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName30",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c31.ts#callerOfTheHubFunctionWithADescriptiveName31",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName31",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c32.ts#callerOfTheHubFunctionWithADescriptiveName32",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName32",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c33.ts#callerOfTheHubFunctionWithADescriptiveName33",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName33",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c34.ts#callerOfTheHubFunctionWithADescriptiveName34",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName34",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c35.ts#callerOfTheHubFunctionWithADescriptiveName35",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName35",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c36.ts#callerOfTheHubFunctionWithADescriptiveName36",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName36",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c37.ts#callerOfTheHubFunctionWithADescriptiveName37",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName37",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c38.ts#callerOfTheHubFunctionWithADescriptiveName38",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName38",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c39.ts#callerOfTheHubFunctionWithADescriptiveName39",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName39",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c40.ts#callerOfTheHubFunctionWithADescriptiveName40",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName40",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c41.ts#callerOfTheHubFunctionWithADescriptiveName41",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName41",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c42.ts#callerOfTheHubFunctionWithADescriptiveName42",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName42",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c43.ts#callerOfTheHubFunctionWithADescriptiveName43",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName43",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c44.ts#callerOfTheHubFunctionWithADescriptiveName44",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName44",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c45.ts#callerOfTheHubFunctionWithADescriptiveName45",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName45",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c46.ts#callerOfTheHubFunctionWithADescriptiveName46",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName46",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c47.ts#callerOfTheHubFunctionWithADescriptiveName47",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName47",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c48.ts#callerOfTheHubFunctionWithADescriptiveName48",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName48",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c49.ts#callerOfTheHubFunctionWithADescriptiveName49",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName49",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c50.ts#callerOfTheHubFunctionWithADescriptiveName50",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName50",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c51.ts#callerOfTheHubFunctionWithADescriptiveName51",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName51",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c52.ts#callerOfTheHubFunctionWithADescriptiveName52",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName52",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c53.ts#callerOfTheHubFunctionWithADescriptiveName53",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName53",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c54.ts#callerOfTheHubFunctionWithADescriptiveName54",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName54",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c55.ts#callerOfTheHubFunctionWithADescriptiveName55",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName55",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c56.ts#callerOfTheHubFunctionWithADescriptiveName56",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName56",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c57.ts#callerOfTheHubFunctionWithADescriptiveName57",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName57",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c58.ts#callerOfTheHubFunctionWithADescriptiveName58",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName58",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "c59.ts#callerOfTheHubFunctionWithADescriptiveName59",
+   "label": "Function",
+   "name": "callerOfTheHubFunctionWithADescriptiveName59",
+   "rank": 0.0018750000000000001
+  },
+  {
+   "id": "dup.ts#dupA",
+   "label": "Function",
+   "name": "dupA",
+   "rank": 0.0009895833333333334
+  },
+  {
+   "id": "dup.ts#dupB",
+   "label": "Function",
+   "name": "dupB",
+   "rank": 0.0009895833333333334
+  },
+  {
+   "id": "hub.ts",
+   "label": "Module",
+   "name": "hub.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "leaves.ts",
+   "label": "Module",
+   "name": "leaves.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c0.ts",
+   "label": "Module",
+   "name": "c0.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c1.ts",
+   "label": "Module",
+   "name": "c1.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c2.ts",
+   "label": "Module",
+   "name": "c2.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c3.ts",
+   "label": "Module",
+   "name": "c3.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c4.ts",
+   "label": "Module",
+   "name": "c4.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c5.ts",
+   "label": "Module",
+   "name": "c5.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c6.ts",
+   "label": "Module",
+   "name": "c6.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c7.ts",
+   "label": "Module",
+   "name": "c7.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c8.ts",
+   "label": "Module",
+   "name": "c8.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c9.ts",
+   "label": "Module",
+   "name": "c9.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c10.ts",
+   "label": "Module",
+   "name": "c10.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c11.ts",
+   "label": "Module",
+   "name": "c11.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c12.ts",
+   "label": "Module",
+   "name": "c12.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c13.ts",
+   "label": "Module",
+   "name": "c13.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c14.ts",
+   "label": "Module",
+   "name": "c14.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c15.ts",
+   "label": "Module",
+   "name": "c15.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c16.ts",
+   "label": "Module",
+   "name": "c16.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c17.ts",
+   "label": "Module",
+   "name": "c17.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c18.ts",
+   "label": "Module",
+   "name": "c18.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c19.ts",
+   "label": "Module",
+   "name": "c19.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c20.ts",
+   "label": "Module",
+   "name": "c20.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c21.ts",
+   "label": "Module",
+   "name": "c21.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c22.ts",
+   "label": "Module",
+   "name": "c22.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c23.ts",
+   "label": "Module",
+   "name": "c23.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c24.ts",
+   "label": "Module",
+   "name": "c24.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c25.ts",
+   "label": "Module",
+   "name": "c25.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c26.ts",
+   "label": "Module",
+   "name": "c26.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c27.ts",
+   "label": "Module",
+   "name": "c27.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c28.ts",
+   "label": "Module",
+   "name": "c28.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c29.ts",
+   "label": "Module",
+   "name": "c29.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c30.ts",
+   "label": "Module",
+   "name": "c30.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c31.ts",
+   "label": "Module",
+   "name": "c31.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c32.ts",
+   "label": "Module",
+   "name": "c32.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c33.ts",
+   "label": "Module",
+   "name": "c33.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c34.ts",
+   "label": "Module",
+   "name": "c34.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c35.ts",
+   "label": "Module",
+   "name": "c35.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c36.ts",
+   "label": "Module",
+   "name": "c36.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c37.ts",
+   "label": "Module",
+   "name": "c37.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c38.ts",
+   "label": "Module",
+   "name": "c38.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c39.ts",
+   "label": "Module",
+   "name": "c39.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c40.ts",
+   "label": "Module",
+   "name": "c40.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c41.ts",
+   "label": "Module",
+   "name": "c41.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c42.ts",
+   "label": "Module",
+   "name": "c42.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c43.ts",
+   "label": "Module",
+   "name": "c43.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c44.ts",
+   "label": "Module",
+   "name": "c44.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c45.ts",
+   "label": "Module",
+   "name": "c45.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c46.ts",
+   "label": "Module",
+   "name": "c46.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c47.ts",
+   "label": "Module",
+   "name": "c47.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c48.ts",
+   "label": "Module",
+   "name": "c48.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c49.ts",
+   "label": "Module",
+   "name": "c49.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c50.ts",
+   "label": "Module",
+   "name": "c50.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c51.ts",
+   "label": "Module",
+   "name": "c51.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c52.ts",
+   "label": "Module",
+   "name": "c52.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c53.ts",
+   "label": "Module",
+   "name": "c53.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c54.ts",
+   "label": "Module",
+   "name": "c54.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c55.ts",
+   "label": "Module",
+   "name": "c55.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c56.ts",
+   "label": "Module",
+   "name": "c56.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c57.ts",
+   "label": "Module",
+   "name": "c57.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c58.ts",
+   "label": "Module",
+   "name": "c58.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "c59.ts",
+   "label": "Module",
+   "name": "c59.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "dup.ts",
+   "label": "Module",
+   "name": "dup.ts",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u0.ts#upstreamOfTheCallerWithADescriptiveName0",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName0",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u1.ts#upstreamOfTheCallerWithADescriptiveName1",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName1",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u2.ts#upstreamOfTheCallerWithADescriptiveName2",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName2",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u3.ts#upstreamOfTheCallerWithADescriptiveName3",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName3",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u4.ts#upstreamOfTheCallerWithADescriptiveName4",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName4",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u5.ts#upstreamOfTheCallerWithADescriptiveName5",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName5",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u6.ts#upstreamOfTheCallerWithADescriptiveName6",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName6",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u7.ts#upstreamOfTheCallerWithADescriptiveName7",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName7",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u8.ts#upstreamOfTheCallerWithADescriptiveName8",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName8",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u9.ts#upstreamOfTheCallerWithADescriptiveName9",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName9",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u10.ts#upstreamOfTheCallerWithADescriptiveName10",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName10",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u11.ts#upstreamOfTheCallerWithADescriptiveName11",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName11",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u12.ts#upstreamOfTheCallerWithADescriptiveName12",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName12",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u13.ts#upstreamOfTheCallerWithADescriptiveName13",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName13",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u14.ts#upstreamOfTheCallerWithADescriptiveName14",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName14",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u15.ts#upstreamOfTheCallerWithADescriptiveName15",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName15",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u16.ts#upstreamOfTheCallerWithADescriptiveName16",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName16",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u17.ts#upstreamOfTheCallerWithADescriptiveName17",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName17",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u18.ts#upstreamOfTheCallerWithADescriptiveName18",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName18",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u19.ts#upstreamOfTheCallerWithADescriptiveName19",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName19",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u20.ts#upstreamOfTheCallerWithADescriptiveName20",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName20",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u21.ts#upstreamOfTheCallerWithADescriptiveName21",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName21",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u22.ts#upstreamOfTheCallerWithADescriptiveName22",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName22",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u23.ts#upstreamOfTheCallerWithADescriptiveName23",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName23",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u24.ts#upstreamOfTheCallerWithADescriptiveName24",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName24",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u25.ts#upstreamOfTheCallerWithADescriptiveName25",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName25",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u26.ts#upstreamOfTheCallerWithADescriptiveName26",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName26",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u27.ts#upstreamOfTheCallerWithADescriptiveName27",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName27",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u28.ts#upstreamOfTheCallerWithADescriptiveName28",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName28",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u29.ts#upstreamOfTheCallerWithADescriptiveName29",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName29",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u30.ts#upstreamOfTheCallerWithADescriptiveName30",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName30",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u31.ts#upstreamOfTheCallerWithADescriptiveName31",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName31",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u32.ts#upstreamOfTheCallerWithADescriptiveName32",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName32",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u33.ts#upstreamOfTheCallerWithADescriptiveName33",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName33",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u34.ts#upstreamOfTheCallerWithADescriptiveName34",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName34",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u35.ts#upstreamOfTheCallerWithADescriptiveName35",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName35",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u36.ts#upstreamOfTheCallerWithADescriptiveName36",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName36",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u37.ts#upstreamOfTheCallerWithADescriptiveName37",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName37",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u38.ts#upstreamOfTheCallerWithADescriptiveName38",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName38",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u39.ts#upstreamOfTheCallerWithADescriptiveName39",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName39",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u40.ts#upstreamOfTheCallerWithADescriptiveName40",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName40",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u41.ts#upstreamOfTheCallerWithADescriptiveName41",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName41",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u42.ts#upstreamOfTheCallerWithADescriptiveName42",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName42",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u43.ts#upstreamOfTheCallerWithADescriptiveName43",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName43",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u44.ts#upstreamOfTheCallerWithADescriptiveName44",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName44",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u45.ts#upstreamOfTheCallerWithADescriptiveName45",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName45",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u46.ts#upstreamOfTheCallerWithADescriptiveName46",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName46",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u47.ts#upstreamOfTheCallerWithADescriptiveName47",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName47",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u48.ts#upstreamOfTheCallerWithADescriptiveName48",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName48",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u49.ts#upstreamOfTheCallerWithADescriptiveName49",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName49",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u50.ts#upstreamOfTheCallerWithADescriptiveName50",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName50",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u51.ts#upstreamOfTheCallerWithADescriptiveName51",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName51",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u52.ts#upstreamOfTheCallerWithADescriptiveName52",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName52",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u53.ts#upstreamOfTheCallerWithADescriptiveName53",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName53",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u54.ts#upstreamOfTheCallerWithADescriptiveName54",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName54",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u55.ts#upstreamOfTheCallerWithADescriptiveName55",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName55",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u56.ts#upstreamOfTheCallerWithADescriptiveName56",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName56",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u57.ts#upstreamOfTheCallerWithADescriptiveName57",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName57",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u58.ts#upstreamOfTheCallerWithADescriptiveName58",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName58",
+   "rank": 0.0006944444444444445
+  },
+  {
+   "id": "u59.ts#upstreamOfTheCallerWithADescriptiveName59",
+   "label": "Function",
+   "name": "upstreamOfTheCallerWithADescriptiveName59",
+   "rank": 0.0006944444444444445
+  }
+ ]
+}

@@ -1,0 +1,263 @@
+// implements DEC-146
+/**
+ * A hard size limit on the answer of an MCP tool that returns a list (DEC-146 D1, D2).
+ *
+ * An assistant that asks `call_chain` about a function everything calls used to receive an answer as long as the graph
+ * made it (measured: 13 of the 14 most-called functions of a 5-repo graph gave more than 25,000 tokens at depth 3). The
+ * client then cut it or saved it to a file, and EGR neither knew nor said: a cut answer read exactly like a complete one.
+ * Here the SERVER decides what stays, in a fixed order, and the answer says what it did:
+ *
+ *  1. entries are taken in the order of the tool (for `call_chain` the nearer ones first, see below); an entry with the
+ *     same key as one before it in the same list (for `call_chain`: the same id at the same line) is counted once;
+ *  2. entries stay whole for as long as that leaves room for ALL the rest as locators: a locator is a short string
+ *     (`file:line`, or `file`, or the id when there is no file), so a locator for every entry is cheap, and whatever the
+ *     locators do not need goes back to whole entries (the largest number of whole entries such that the rest are all
+ *     locators and the answer still fits);
+ *  3. when the locators of everything do not fit either, whole entries take at most {@link FULL_SHARE_WHEN_LOCATORS_DO_NOT_ALL_FIT}
+ *     of the limit, the entries after them become locators for as long as the next one fits, and the rest are not shown
+ *     and only counted;
+ *  4. when everything fits whole, nothing is reduced and nothing is kept back.
+ *
+ * `budget: { truncated, kept, locatorsOnly, dropped }` is on EVERY answer of these tools, with `truncated: false` when
+ * nothing was cut (not an entry, and not a field of the frame: the lean frame says `true` even when every entry is in it),
+ * so "complete" is a statement and not the absence of a field (XSPEC-457 R4 has the same rule for an
+ * empty answer: one answer must not look like another).
+ *
+ * ## What the limit measures
+ *
+ * `maxTokens` is `characters / 4`, an approximation (no tokenizer is a dependency), of THE WHOLE TEXT the caller receives:
+ * the same {@link renderJson} that prints the answer measures it, so the frame, the indentation and the `budget` field
+ * itself are inside the limit. Nothing about the size is read from a number the server keeps about itself.
+ *
+ * ## A limit that cannot hold the frame
+ *
+ * Below {@link MIN_MAX_TOKENS} the limit is raised to it, not refused (the same as `explore`'s `maxChars`; an answer that
+ * says `budget` needs about 30 tokens by itself). Up from there the answer is always one of three frames, richest first:
+ * the whole frame of the tool (every field it has), a lean one (what identifies the question and the index-health flags),
+ * and `{ budget }` alone. The first one in which the answer fits wins, so a limit too small for even the identifying fields
+ * still gives a complete `budget`, with `kept: 0` and the count in `dropped`: that is an answer, not an error.
+ */
+
+/** Characters per token: the approximation the tool descriptions state. */
+export const CHARS_PER_TOKEN = 4;
+/** Below this the limit is raised to it. 100 tokens = 400 characters, the same floor as `explore`'s `maxChars`. */
+export const MIN_MAX_TOKENS = 100;
+/** Above this the limit is lowered to it (a limit this large is no limit; it keeps the arithmetic small). */
+export const MAX_MAX_TOKENS = 1_000_000;
+
+/** The one function that turns an answer into the text the caller reads; the limit is measured with it. */
+export const renderJson = (data: unknown): string => JSON.stringify(data, null, 2);
+
+/**
+ * Where an entry that is not shown whole can be found, as one short string: `"<file>:<line>"` when the graph holds both,
+ * `"<file>"` when it holds a file only (a module), the id when it holds neither (a decision, a spec, a related node).
+ */
+export type Locator = string;
+
+/** The locator of something that has a file and maybe a line, else of something that has only an id. */
+export function locatorOf(where: { id: string; file?: string | null; line?: number | null }): Locator {
+  if (where.file == null || where.file === "") return where.id;
+  return where.line == null ? where.file : `${where.file}:${where.line}`;
+}
+
+/**
+ * When the locators of ALL the entries do not fit either, the whole entries may use at most this share of the limit, and
+ * what is left goes to locators. Reason: a limit that cannot even name every place is a limit on a very long list; spending
+ * all of it on whole entries would name nothing past the first few, while a locator costs a tenth of a whole entry or less,
+ * so a quarter of the limit names several times as many entries as the whole entries it replaces. (When all the locators do
+ * fit, this share is not used: whole entries take everything the locators leave.)
+ */
+export const FULL_SHARE_WHEN_LOCATORS_DO_NOT_ALL_FIT = 0.75;
+
+export interface Budget {
+  /** True when anything was reduced to a locator or not shown. */
+  truncated: boolean;
+  /** Entries shown whole. */
+  kept: number;
+  /** Entries shown as a locator only. */
+  locatorsOnly: number;
+  /** Entries not shown at all; they are only counted here. */
+  dropped: number;
+}
+
+export interface BudgetEntry {
+  /** What makes two entries "the same": entries of one list with the same key are counted once (the first stays). */
+  key: string;
+  full: unknown;
+  locator: Locator;
+  /**
+   * Which entries come first across ALL the lists: the smaller goes first, ties by the order of the lists and then by the order
+   * inside the list (`call_chain`: the distance in calls, so the callers that call it directly come before the ones two calls
+   * away, in either list). Within one list the entries must already be in non-decreasing `rank`. Default 0.
+   */
+  rank?: number;
+}
+
+export interface BudgetList {
+  /** The field of the answer that holds this list, in the answer without a limit. Its locators go in `<field>Locators`. */
+  field: string;
+  entries: BudgetEntry[];
+}
+
+/** What one list of the answer holds: the entries shown whole and the entries shown as a locator. */
+export interface ListParts {
+  full: unknown[];
+  locators: Locator[];
+}
+
+/** `{ <field>: [...whole], <field>Locators: [...] }`; the locators field is only there when it has an entry. */
+export function listFields(field: string, parts: ListParts): Record<string, unknown> {
+  return { [field]: parts.full, ...(parts.locators.length > 0 ? { [`${field}Locators`]: parts.locators } : {}) };
+}
+
+/** A string of at most `max` characters (an identifier typed by a caller can be as long as it likes; the lean frame cannot). */
+export const clip = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, Math.max(0, max - 3))}...`);
+
+export interface BudgetPlan {
+  /** The lists of the answer; entries are consumed by `rank`, then in the order of the lists, then in the order of the list. */
+  lists: BudgetList[];
+  /**
+   * The answer made of `parts` (one per list, by `field`) and `budget`. Called with `level` 0 for the whole frame of the
+   * tool and with 1 for the lean frame. The key order of level 0 with no limit is the key order the tool always had.
+   */
+  assemble(level: 0 | 1, parts: Record<string, ListParts>, budget: Budget): Record<string, unknown>;
+  /** The limit the caller asked for; undefined means no limit (nothing is cut, `budget.truncated` is false). */
+  maxTokens: number | undefined;
+}
+
+/**
+ * What the six tools that answer with a list say about `maxTokens` and `budget` in their descriptions (DEC-146). Short on
+ * purpose: a client that loads every tool definition pays for these characters in every conversation; the detail is in
+ * docs/MCP.md. It says that the limit is approximate (a caller that passes 20 and expects 20 would be wrong by a lot, one that
+ * counts with its own tokenizer by a few percent), that it is a floor-bounded hard limit, and how to read `budget`.
+ */
+export const MAX_TOKENS_NOTE =
+  `\`maxTokens\` (optional): a hard limit on the whole answer, about characters / 4 (an estimate), at least ${MIN_MAX_TOKENS}. Give it for a popular function. ` +
+  "What does not fit is cut to a short string in `...Locators` or only counted; `budget.truncated: false` means the list is complete.";
+
+/** The limit a caller asked for, as the number of characters the whole text may have. */
+export function limitChars(maxTokens: number): number {
+  const asked = Number.isFinite(maxTokens) ? Math.trunc(maxTokens) : MAX_MAX_TOKENS;
+  return Math.min(Math.max(asked, MIN_MAX_TOKENS), MAX_MAX_TOKENS) * CHARS_PER_TOKEN;
+}
+
+/** Entries of one list at the same place count once: the first stays, the later ones are not counted at all. */
+function dedupe(entries: BudgetEntry[]): BudgetEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((e) => {
+    if (seen.has(e.key)) return false;
+    seen.add(e.key);
+    return true;
+  });
+}
+
+/**
+ * The answer, cut to the limit when there is one. See the module comment for the order in which entries are kept,
+ * reduced and dropped.
+ */
+export function applyBudget(plan: BudgetPlan): Record<string, unknown> {
+  if (plan.maxTokens === undefined) {
+    const parts: Record<string, ListParts> = {};
+    let total = 0;
+    for (const l of plan.lists) {
+      parts[l.field] = { full: l.entries.map((e) => e.full), locators: [] };
+      total += l.entries.length;
+    }
+    return plan.assemble(0, parts, { truncated: false, kept: total, locatorsOnly: 0, dropped: 0 });
+  }
+
+  const limit = limitChars(plan.maxTokens);
+  const lists = plan.lists.map((l) => ({ field: l.field, entries: dedupe(l.entries) }));
+  const total = lists.reduce((n, l) => n + l.entries.length, 0);
+
+  // The order the entries are consumed in, across the lists: by rank, then list, then place in the list.
+  const consumed = lists
+    .flatMap((l, li) => l.entries.map((e, ei) => ({ li, ei, rank: e.rank ?? 0 })))
+    .sort((a, b) => a.rank - b.rank || a.li - b.li || a.ei - b.ei);
+  const position = lists.map((l) => new Array<number>(l.entries.length).fill(0));
+  consumed.forEach((c, at) => {
+    position[c.li]![c.ei] = at;
+  });
+
+  // `k` entries whole, then `m` entries as locators, then the rest only counted.
+  const build = (level: 0 | 1, k: number, m: number): Record<string, unknown> => {
+    const parts: Record<string, ListParts> = {};
+    lists.forEach((l, li) => {
+      const part: ListParts = { full: [], locators: [] };
+      l.entries.forEach((e, ei) => {
+        const at = position[li]![ei]!;
+        if (at < k) part.full.push(e.full);
+        else if (at < k + m) part.locators.push(e.locator);
+      });
+      parts[l.field] = part;
+    });
+    // the lean frame is itself a cut: fields of the whole frame are not in the answer, so it never says `false`
+    return plan.assemble(level, parts, { truncated: k < total || level === 1, kept: k, locatorsOnly: m, dropped: total - k - m });
+  };
+  const sizeOf = (level: 0 | 1, k: number, m: number): number => renderJson(build(level, k, m)).length;
+
+  // The richest frame in which the answer, with no entry at all, still fits.
+  const level = ([0, 1] as const).find((lv) => sizeOf(lv, 0, 0) <= limit);
+  // not even the lean frame fits: the answer is `{ budget }` alone, and it says the frame was cut too
+  if (level === undefined) return { budget: { truncated: true, kept: 0, locatorsOnly: 0, dropped: total } };
+
+  // The sizes below only grow with the count, so a bisection finds the last count that fits (0 is checked by the caller).
+  const largest = (hi: number, fits: (n: number) => boolean): number => {
+    let lo = 0;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fits(mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+
+  // 1. everything whole: nothing is reduced, nothing is kept back.
+  if (sizeOf(level, total, 0) <= limit) return build(level, total, 0);
+
+  // 2. the locators of everything fit: the most whole entries such that all the rest are locators and the answer fits.
+  if (sizeOf(level, 0, total) <= limit) {
+    let k = largest(total, (n) => sizeOf(level, n, total - n) <= limit);
+    while (k > 0 && sizeOf(level, k, total - k) > limit) k--; // a locator longer than its entry would break the order of sizes
+    return build(level, k, total - k);
+  }
+
+  // 3. the locators of everything do not fit: whole entries take at most FULL_SHARE of the limit, locators the rest.
+  const k = largest(total, (n) => sizeOf(level, n, 0) <= limit * FULL_SHARE_WHEN_LOCATORS_DO_NOT_ALL_FIT);
+  const m = largest(total - k, (n) => sizeOf(level, k, n) <= limit);
+  return build(level, k, m);
+}
+
+/**
+ * `base` with each list field replaced by what `parts` holds for it, every other key and the order of the keys as they
+ * were: a locators field comes right after the list it belongs to.
+ */
+function rebuild(base: Record<string, unknown>, parts: Record<string, ListParts>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(base)) {
+    const part = parts[key];
+    if (part) Object.assign(out, listFields(key, part));
+    else out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * The answer of a tool, with `budget` and, when `maxTokens` is given, cut to it. `base` is the answer the tool gave before
+ * this limit existed (its lists in place, in the key order it always had), `lean` the frame that is used when `base` cannot
+ * fit with no entry at all (same list fields, nothing but what identifies the question and the index-health flags).
+ */
+export interface BudgetAnswerOptions {
+  base: Record<string, unknown>;
+  lean: Record<string, unknown>;
+  lists: BudgetList[];
+  maxTokens: number | undefined;
+}
+
+export function budgetAnswer(opts: BudgetAnswerOptions): Record<string, unknown> {
+  return applyBudget({
+    lists: opts.lists,
+    maxTokens: opts.maxTokens,
+    assemble: (level, parts, budget) => ({ ...rebuild(level === 0 ? opts.base : opts.lean, parts), budget }),
+  });
+}

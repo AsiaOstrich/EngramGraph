@@ -19,6 +19,7 @@ export {
   callers,
   callees,
   callChain,
+  callChainAt,
   definitionFiles,
   functionDefinitions,
   definitionScope,
@@ -31,6 +32,7 @@ export {
 export type {
   CallDirection,
   CallNode,
+  CallNodeAt,
   CallChainResult,
   FunctionDefinition,
   DefinitionScope,
