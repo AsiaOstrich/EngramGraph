@@ -50,6 +50,10 @@ function fixture(opts: { index?: boolean } = {}): Fx {
   w("src/k.ts", K);
   w("src/c.ts", "export const c = 1;\n");
   git(repo, "init", "-q", "-b", "main");
+  // `git commit` starts `git maintenance run --auto` in the background, and that process holds
+  // .git/objects/maintenance.lock for a moment. A listing taken in that moment has one file more
+  // than the next one, and the R3 "writes nothing at all" test blamed the hook (seen 2026-12-17).
+  git(repo, "config", "maintenance.auto", "false");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "base");
   for (let i = 0; i < 3; i++) {

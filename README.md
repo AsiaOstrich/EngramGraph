@@ -106,15 +106,16 @@ Prebuilt coverage as of `engramgraph@0.9.1`:
 | Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
 **Linux x64 is the only platform where every language installs with no compiler.** Everywhere
-else, `npm install` tries to compile at least the Dart grammar (on Linux ARM64, nine more)
-([`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart)
-publishes a prebuilt binary for `linux-x64` only). That grammar is an
-**optional dependency**: if the build fails, npm continues, the install succeeds, and
-`egr` tells you Dart is unavailable when you index. An install-time notice says so up
-front, before the compiler output scrolls past.
+else, `npm install` tries to compile at least the Dart grammar, because
+[`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart)
+publishes a prebuilt binary for `linux-x64` only. On Linux ARM64 it tries nine more (see
+below). These grammars are **optional dependencies**: if a build fails, npm continues, the
+install succeeds, and `egr` tells you which language is unavailable when you index. An
+install-time notice says so up front, before the compiler output scrolls past.
 
 > **Why Dart specifically.** Every other grammar in this project ships a binary for each of the
-> six platform/arch pairs (the Linux ARM64 ones are often wrong, see the next section). Dart is the exception because it is the only npm Dart grammar
+> six platform/arch pairs (the Linux ARM64 ones are often wrong, see the next section).
+> Dart is the exception because it is the only npm Dart grammar
 > that is ABI-compatible with this project's pinned `tree-sitter` core — the two
 > alternatives that *do* ship full prebuilds load cleanly and then throw inside
 > `Parser.setLanguage`. `src/code-graph/grammars.d.ts` records the four-candidate
