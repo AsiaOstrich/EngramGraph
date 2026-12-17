@@ -88,13 +88,17 @@ EngramGraph 有**兩個**互相獨立的原生相依，而它們的失敗方式�
 | macOS x64（Intel）| ✅ 已預建 | ⚠️ Dart 需編譯 | 同上 |
 | Windows x64 | ✅ 已預建 | ⚠️ Dart 需編譯 | 同上——但請看 [Windows](#windows啟用-dart-文法)，那裡有兩個讓這件事比聽起來難的陷阱 |
 | Windows ARM64 | ❌ **無預建** | ⚠️ Dart 需編譯 | 連圖譜資料庫都需要工具鏈；未經測試 |
-| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已預建（規劃於 0.17）| ⚠️ Dart 需編譯 | 有 C/C++ 工具鏈就是全部；沒有的話是**除 Dart 以外**的所有語言。已在 Debian 13 的 `linux/arm64` 容器以 ryugraph `.3` 實測：安裝、`index`、`callers`、`doctor` 都能用。`god-nodes`、`communities`、`related` 用的 ALGO 擴充預定隨 `@asiaostrich/ryugraph` 25.9.1-asiaostrich.4 內附（`extensions/linux-arm64/`；尚未發布、尚未在 arm64 實測）；在那之前這三個指令會改為下載|
+| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已預建（0.17 起）| ⚠️ Dart 與另外 10 個需編譯 | **需要 Python 3 與 C/C++ 工具鏈**；沒有的話 `npm install` 會失敗（見[下方](#linux-arm64-需要編譯工具)）。有的話全部能用。已在 Debian 13 的 `linux/arm64` 容器實測：安裝、`index`、`callers`、`doctor`，以及擋掉下載站後的 `god-nodes`、`communities`、`related` |
 | Linux x64 或 ARM64，glibc < 2.38（Ubuntu 22.04 LTS 為 2.35、Debian 12「bookworm」為 2.36）| ❌ **上游有問題** | ✅ 16 個全部已預建 | `ryugraph` 的二進位檔需要 glibc **2.38 或更新**（實測：其 Linux x64 與 arm64 二進位檔中最高的 `GLIBC_` 符號版本都是 `GLIBC_2.38`；Debian 12 的 `linux/arm64` 容器載入不了 arm64 那個），比這些仍常見的 LTS 發行版更新。用 `ldd --version` 檢查你的版本 |
 
 **Linux x64 是唯一完全不需要編譯器就能安裝的平台。** 其他每個平台上，`npm install` 至少會編譯 Dart 文法（[`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只發布 `linux-x64` 的預建二進位檔）。該文法是**選用相依（optional dependency）**：編譯失敗時 npm 會繼續、安裝會成功，而 `egr` 會在你索引時告訴你 Dart 不可用。安裝期也會有一則前置提示先講清楚這件事，不必等編譯器的錯誤刷過去才知道。
 
-> **為什麼偏偏是 Dart。** 本專案其他每個文法都出貨六種平台/架構的二進位檔。Dart 是例外，因為它是 npm 上唯一與本專案鎖定的 `tree-sitter` 核心 ABI 相容的 Dart 文法——另外兩個**確實**出貨完整預建檔的候選，載入時正常，接著在 `Parser.setLanguage` 裡拋錯。四個候選的比較紀錄在 `src/code-graph/grammars.d.ts`。這是一個已知不理想的取捨，之所以保留是因為其他選項更糟；若日後出現維護較好的套件，值得重新評估。
+> **為什麼偏偏是 Dart。** 本專案其他每個文法都出貨六種平台/架構的二進位檔（Linux ARM64 那份常常是錯的，見下一節）。Dart 是例外，因為它是 npm 上唯一與本專案鎖定的 `tree-sitter` 核心 ABI 相容的 Dart 文法——另外兩個**確實**出貨完整預建檔的候選，載入時正常，接著在 `Parser.setLanguage` 裡拋錯。四個候選的比較紀錄在 `src/code-graph/grammars.d.ts`。這是一個已知不理想的取捨，之所以保留是因為其他選項更糟；若日後出現維護較好的套件，值得重新評估。
 
+
+#### Linux ARM64 需要編譯工具
+
+有 10 個文法套件把 x86-64 的檔命名成 `linux-arm64` 出貨：`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`rust`、`typescript`（2026-12-17 讀 egr 鎖定版本的 ELF 檔頭）。這種檔載入不了，npm 會改從原始碼編譯，需要 Python 3、`make` 與 C++ 編譯器。沒有的話，`npm install` 會停在 `npm error path …/tree-sitter-bash`（或另外九個之一），egr 不會裝好。`node:22-trixie` 映像已經有這些工具；`node:22-trixie-slim` 請先執行 `apt-get update && apt-get install -y python3 make g++`。
 
 上表的 Linux ARM64 那一列會影響 **Apple Silicon Mac 上的 Docker Desktop**（預設用 `linux/arm64`）與
 **AWS Graviton／其他 ARM64 Linux 主機**。在 ryugraph `25.9.1-asiaostrich.3`（engramgraph 自 0.17 起相依的版本）之前，

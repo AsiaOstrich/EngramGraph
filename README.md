@@ -102,7 +102,7 @@ Prebuilt coverage as of `engramgraph@0.9.1`:
 | macOS x64 (Intel) | ✅ prebuilt | ⚠️ Dart compiles | Same as above |
 | Windows x64 | ✅ prebuilt | ⚠️ Dart compiles | Same as above — see [Windows](#windows-enabling-the-dart-grammar) for the two traps that make this harder than it sounds |
 | Windows ARM64 | ❌ **no prebuilt** | ⚠️ Dart compiles | Needs a toolchain even for the graph database; untested |
-| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (planned for 0.17) | ⚠️ Dart compiles | Everything if you have a C/C++ toolchain; otherwise all languages **except Dart**. Measured in a `linux/arm64` container on Debian 13 with ryugraph `.3`: install, `index`, `callers` and `doctor` work. The ALGO extension for `god-nodes`, `communities` and `related` is planned to ship inside `@asiaostrich/ryugraph` 25.9.1-asiaostrich.4 (`extensions/linux-arm64/`; not yet released or measured on arm64); until then these three commands download it |
+| Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (since 0.17) | ⚠️ Dart and 10 more compile | **Needs Python 3 and a C/C++ toolchain**; without them `npm install` fails (see [below](#linux-arm64-needs-a-toolchain)). With them, everything works. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers`, `doctor`, and `god-nodes`, `communities` and `related` with the download host blocked |
 | Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
 **Linux x64 is the only platform that installs with no compiler at all.** Everywhere
@@ -113,13 +113,23 @@ publishes a prebuilt binary for `linux-x64` only). That grammar is an
 `egr` tells you Dart is unavailable when you index. An install-time notice says so up
 front, before the compiler output scrolls past.
 
-> **Why Dart specifically.** Every other grammar in this project ships binaries for all
-> six platform/arch pairs. Dart is the exception because it is the only npm Dart grammar
+> **Why Dart specifically.** Every other grammar in this project ships a binary for each of the
+> six platform/arch pairs (the Linux ARM64 ones are often wrong, see the next section). Dart is the exception because it is the only npm Dart grammar
 > that is ABI-compatible with this project's pinned `tree-sitter` core — the two
 > alternatives that *do* ship full prebuilds load cleanly and then throw inside
 > `Parser.setLanguage`. `src/code-graph/grammars.d.ts` records the four-candidate
 > comparison. It is a known-bad trade, kept because the alternatives are worse, and
 > worth revisiting if a better-maintained package appears.
+
+#### Linux ARM64 needs a toolchain
+
+Ten of the grammar packages ship an x86-64 file under the name `linux-arm64`: `bash`, `c-sharp`,
+`cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `rust` and `typescript` (read from the ELF headers
+of the versions egr pins, 2026-12-17). The file does not load, so npm compiles the grammar from source.
+That needs Python 3, `make` and a C++ compiler. Without them `npm install` stops with
+`npm error path …/tree-sitter-bash` (or another of the ten) and egr is not installed. The
+`node:22-trixie` image has what it needs. On `node:22-trixie-slim` run
+`apt-get update && apt-get install -y python3 make g++` first.
 
 The Linux ARM64 row affects **Docker Desktop on Apple Silicon Macs** (defaults to
 `linux/arm64`) and **AWS Graviton / other ARM64 Linux hosts**. Until ryugraph

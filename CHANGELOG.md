@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0-beta.2] - 2026-12-17
+
+*Preview on the `next` dist-tag. No change to the code egr runs since 0.17.0-beta.1: one release check, corrected documentation, and newer build tools.*
+
+### Documentation
+
+- **The README now says that Linux ARM64 needs Python 3 and a C/C++ toolchain to install.** It said that everything except Dart installs without one, which is wrong: ten grammar packages ship an x86-64 file under the name `linux-arm64`, npm then compiles them, and without a toolchain `npm install` fails. Found on 2026-12-17 in a clean `node:22-trixie-slim` container. 0.16.0 has the same limit.
+- **The README now says that `god-nodes`, `communities` and `related` work on Linux ARM64 without a download.** Measured with 0.17.0-beta.1 in a `linux/arm64` container with the download host blocked. The entry for 0.17.0-beta.1 below says that this was not measured yet.
+
 ### Added
 
 - **`npm run check:prebuilt-arch`: a release gate that reads the architecture of every engine binary** (issue #63). `ryugraph` 25.9.1 and `@asiaostrich/ryugraph` 25.9.1-asiaostrich.1 / .2 shipped an x86-64 file under the name `prebuilt/ryujs-linux-arm64.node` (byte-identical to the x64 one), so egr could not load on ARM Linux, and nothing in the build looked inside the files. The gate reads the header of each `ryujs-<os>-<cpu>.node` in the installed engine (ELF `e_machine`, Mach-O `cputype`, PE `Machine`) and fails when the format does not match the OS in the name, the CPU does not match the CPU in the name, a platform file is missing, or two names hold the same bytes; no installed engine at all exits 2, which is not a pass. CI runs it (after its own `--self-test`) and the release job runs it before `npm publish`. The dependency is already on a correct engine (`25.9.1-asiaostrich.3` and later carry a real aarch64 binary), so this changes no behaviour today; it stops the same defect from shipping again.
