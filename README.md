@@ -93,7 +93,7 @@ missing one language:
 | **Graph database** | [`ryugraph`](https://github.com/predictable-labs/ryugraph) | **Yes** | Built from source via `cmake-js`. If that fails you have no working `egr` at all. |
 | **Language grammars** | `tree-sitter` + 15 grammar packages | Per language | Built from source via `node-gyp`. If that fails, **only that language** is unavailable — `egr` installs and indexes everything else. |
 
-Prebuilt coverage as of `engramgraph@0.9.1`:
+Prebuilt coverage as of `engramgraph@0.18.0`:
 
 | Platform | Graph DB | Grammars | What you get |
 |---|---|---|---|
@@ -103,7 +103,7 @@ Prebuilt coverage as of `engramgraph@0.9.1`:
 | Windows x64 | ✅ prebuilt | ⚠️ Dart compiles | Same as above — see [Windows](#windows-enabling-the-dart-grammar) for the two traps that make this harder than it sounds |
 | Windows ARM64 | ❌ **no prebuilt** | ⚠️ Dart compiles | Needs a toolchain even for the graph database; untested |
 | Linux ARM64, glibc ≥ 2.38 (Ubuntu 24.04+, Debian 13+) | ✅ prebuilt (since 0.17) | ⚠️ Dart and 9 more compile | **Installs without a compiler, but without ten languages** (TypeScript and TSX, JavaScript, Python, Go, Java, C#, C/C++, Ruby, Bash, Dart): `egr index` and `egr doctor` name each one that is missing (see [below](#linux-arm64-and-the-missing-languages)). With Python 3, `make` and a C++ compiler installed **before** `npm install`, every language works. Rust, C, PHP, Swift and Kotlin work either way. Measured in a `linux/arm64` container on Debian 13: install, `index`, `callers`, `doctor`, and `god-nodes`, `communities` and `related` with the download host blocked |
-| Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | ✅ all 16 prebuilt | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
+| Linux x64 or ARM64, glibc < 2.38 (Ubuntu 22.04 LTS with 2.35, Debian 12 "bookworm" with 2.36) | ❌ **broken upstream** | x64: ✅ all 16 prebuilt; ARM64: as in the row above | `ryugraph`'s binary needs glibc **2.38 or newer** (measured: the highest `GLIBC_` symbol version in its Linux x64 and arm64 binaries is `GLIBC_2.38` in both; a `linux/arm64` Debian 12 container refused to load the arm64 one) — newer than these still-common LTS distros ship. Check yours with `ldd --version` |
 
 **Linux x64 is the only platform where every language installs with no compiler.** Everywhere
 else, `npm install` tries to compile at least the Dart grammar, because

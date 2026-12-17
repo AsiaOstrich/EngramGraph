@@ -77,7 +77,7 @@ EngramGraph 有**两个**互相独立的原生依赖，而它们的失败方式�
 | **图数据库** | [`ryugraph`](https://github.com/predictable-labs/ryugraph) | **是** | 通过 `cmake-js` 从源码编译。编不出来就完全没有可用的 `egr`。 |
 | **语言语法** | `tree-sitter` ＋ 15 个语法软件包 | 逐语言而定 | 通过 `node-gyp` 从源码编译。编不出来**只影响该语言**——`egr` 照样安装、照样索引其他语言。 |
 
-截至 `engramgraph@0.9.1` 的预构建二进制文件覆盖情况：
+截至 `engramgraph@0.18.0` 的预构建二进制文件覆盖情况：
 
 | 平台 | 图数据库 | 语言语法 | 你会得到什么 |
 |------|---------|---------|-------------|
@@ -87,9 +87,9 @@ EngramGraph 有**两个**互相独立的原生依赖，而它们的失败方式�
 | Windows x64 | ✅ 已预构建 | ⚠️ Dart 需编译 | 同上——但请看 [Windows](#windows启用-dart-语法)，那里有两个让这件事比听起来难的陷阱 |
 | Windows ARM64 | ❌ **无预构建** | ⚠️ Dart 需编译 | 连图数据库都需要工具链；未经测试 |
 | Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已预构建（0.17 起）| ⚠️ Dart 与另外 9 个需编译 | **没有编译器也装得上，但少十种语言**（TypeScript 与 TSX、JavaScript、Python、Go、Java、C#、C/C++、Ruby、Bash、Dart）：`egr index` 与 `egr doctor` 会点名缺哪些（见[下方](#linux-arm64-缺少的语言)）。在 `npm install` **之前**先装好 Python 3、`make` 与 C++ 编译器，全部语言都能用。Rust、C、PHP、Swift、Kotlin 有没有编译器都能用。已在 Debian 13 的 `linux/arm64` 容器实测：安装、`index`、`callers`、`doctor`，以及屏蔽下载站后的 `god-nodes`、`communities`、`related` |
-| Linux x64 或 ARM64，glibc < 2.38（Ubuntu 22.04 LTS 为 2.35、Debian 12“bookworm”为 2.36）| ❌ **上游有问题** | ✅ 16 个全部已预构建 | `ryugraph` 的二进制文件需要 glibc **2.38 或更新**（实测：其 Linux x64 与 arm64 二进制文件中最高的 `GLIBC_` 符号版本都是 `GLIBC_2.38`；Debian 12 的 `linux/arm64` 容器加载不了 arm64 那个），比这些仍常见的 LTS 发行版更新。用 `ldd --version` 检查你的版本 |
+| Linux x64 或 ARM64，glibc < 2.38（Ubuntu 22.04 LTS 为 2.35、Debian 12“bookworm”为 2.36）| ❌ **上游有问题** | x64：✅ 16 个全部已预构建；ARM64：同上一行 | `ryugraph` 的二进制文件需要 glibc **2.38 或更新**（实测：其 Linux x64 与 arm64 二进制文件中最高的 `GLIBC_` 符号版本都是 `GLIBC_2.38`；Debian 12 的 `linux/arm64` 容器加载不了 arm64 那个），比这些仍常见的 LTS 发行版更新。用 `ldd --version` 检查你的版本 |
 
-**Linux x64 是唯一每种语言都不需要编译器就能安装的平台。** 其他每个平台上，`npm install` 至少会尝试编译 Dart 语法（Linux ARM64 还要多尝试九个）（[`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只发布 `linux-x64` 的预构建二进制文件）。该语法是**可选依赖（optional dependency）**：编译失败时 npm 会继续、安装会成功，而 `egr` 会在你索引时告诉你 Dart 不可用。安装期也会有一条前置提示先讲清楚这件事，不必等编译器的错误刷过去才知道。
+**Linux x64 是唯一每种语言都不需要编译器就能安装的平台。** 其他每个平台上，`npm install` 至少会尝试编译 Dart 语法，因为 [`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只发布 `linux-x64` 的预构建二进制文件；在 Linux ARM64 上还会多尝试九个（见下方）。这些语法都是**可选依赖（optional dependency）**：编译失败时 npm 会继续、安装会成功，而 `egr` 会在你索引时告诉你哪个语言不可用。安装期也会有一条前置提示先讲清楚这件事，不必等编译器的错误刷过去才知道。
 
 > **为什么偏偏是 Dart。** 本项目其他每个语法都提供六种平台/架构的二进制文件（Linux ARM64 那份常常是错的，见下一节）。Dart 是例外，因为它是 npm 上唯一与本项目锁定的 `tree-sitter` 核心 ABI 兼容的 Dart 语法——另外两个**确实**提供完整预构建文件的候选，加载时正常，接着在 `Parser.setLanguage` 里抛错。四个候选的比较记录在 `src/code-graph/grammars.d.ts`。这是一个已知不理想的取舍，之所以保留是因为其他选项更糟；若日后出现维护更好的软件包，值得重新评估。
 
