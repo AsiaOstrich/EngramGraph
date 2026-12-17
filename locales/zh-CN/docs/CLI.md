@@ -55,6 +55,17 @@ egr <command> [args] [options]
   `htmlcov`、`.mypy_cache`、`.pytest_cache`、`.ruff_cache`。
   这份清单是固定的：**不会**读 `.gitignore`。以其他名称存放的生成物或第三方目录
   （例如 `packages/`）会和其他目录一样被索引。
+- GitHub Spec Kit 文件夹（`--docs`）：`specs/001-name/spec.md` 里没有 egr 读得到的 id（标题是
+  `# Feature Specification: …`），所以用 Spec Kit 的项目会得到 `knowledge: 0 specs`。这时 `egr index` 会在 `hint:` 里点名
+  项目里的一个文件，以及让它成为 spec 的 front-matter：把下面这三行放在那个文件的最前面（数字是该文件夹的编号）：
+
+  ```
+  ---
+  id: SPEC-001
+  ---
+  ```
+
+  不加这三行就识别这种目录结构，不在这个版本。
 - `--clean`：索引前先清空图谱数据。索引本是 upsert（MERGE）：它会移除自上次索引此目录以来被删除、
   改名离开或新被 `--exclude` 覆盖的**文件**的节点（加 `--docs` 时，也包括已不存在的**文档**；见下方“已不存在的文件与文档”），
   以及仍存在的文件里，tree-sitter 先前为它写入、而它已不再有的函数、类与调用／导入／`// implements` 边（见下方“仍存在的文件内部”）。它不会移除、需要 `--clean` 从头重建的有：`--scip` 叠加写入的节点与边（用 `--clean --scip <file>` 重建），以及在旧版 egr 的全量索引之前就已被删除的文件（那次执行把 manifest 重写成不含它，没有任何记录点名它）。
@@ -282,6 +293,8 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   （每次最多间隔 15 秒）再试，试到成功为止。不会有东西丢失：下一次成功的运行会索引自上次成功以来的所有变动。
   运行因其他原因失败时，会打印在 stderr（`[watch] index failed (…); watching on: …`），监看继续；下一次变动再试。
   如果**第一次**补齐就失败，`egr watch` 以 `1` 退出（写不进去的图谱不值得监看）。
+- **打印出来的补齐命令就是它实际运行的命令。** `catching up first with: egr index . --incremental --docs --exclude 'gen/**'` 带有每一个会传下去的选项（`--docs`、`--exclude`、`--graph`、`--isolation`），shell 会拆开或展开的参数都加了引号，所以那一行可以直接粘贴运行。失败信息让你手动索引时指的也是同一条命令。
+- **按要求停止不算失败。** 第一次索引在等另一个进程持有的锁时，按 Ctrl-C（或发送 `SIGTERM`），会打印 `[watch] stopping: not waiting for the lock any more` 并以 `0` 退出，不会有 `failed` 那一行；有运行进行中时，则先让它跑完。真的失败的运行仍以 `1` 退出。
 - **文件无法再被监看时，它会停下并说明**（以 `1` 退出），不会什么都看不到还继续运行：
   `[watch] stopped: the file watcher failed (…), so changes are no longer seen. …`，接着说明要调高或关掉什么，
   以及手动索引的命令（`egr index <dir> --incremental`）。一开始就无法监看时，消息是 `egr: cannot watch <dir>: …`，不会索引任何东西。
@@ -307,6 +320,7 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   **重新启动监看器时若看到 `[watch] graph is locked by another writer; retry …`，说明旧监看器留下的那次运行还在跑。**
   等它结束即可：新的监看器会自己重试，那次运行结束后就继续。等待的时间约等于那一次索引的耗时，再加上至多 15 秒的重试间隔。
   管道被关闭的行为，以及 `detached` 与 Ctrl-C 的行为，在 Windows 上未测试。
+- **有语言不在图谱里吗？** 建立索引的那台机器没有某个语言的语法时，`egr index` 结尾会打印 `skipped: N <Language> file(s) — … these files are NOT in the graph …` 与要安装什么，项目里没有该语言的文件就完全不提。同一件事也记在 parse manifest 里，所以之后的回答都带得到：`egr blindspots`（MCP 工具则是 `skippedLanguages`）会说“none among the N files that were read — but the graph is not the whole project”，而不是“all parsed cleanly”（`egr signatures` 与它的 MCP 工具说的一样，同样有 `not in the graph:` 那几行，答案里也有 `skippedLanguages`）；答案落在含有这类文件的目录里或其下面的查询，则会说 `⚠ possibly incomplete: TypeScript files near this result are not in the graph …`（`indexHealth.possiblyIncomplete` 加上 `missingLanguagesNear`，整张图的则是 `indexHealth.skippedLanguages`）。`egr index --json` 带有 `code.skippedLanguages`（`language`、`label`、`package`、`reason`、`files`）；退出码与没有这项时相同，是 `0`。装好工具链后再运行 `egr index <dir>`（`--incremental`、`--changed-from` 也可以）就会把这些文件纳入并移除这条记录。
 - **索引现在落后了吗？** 凡是读取 parse-health manifest 的回答——`callers`、`callees`、`implementers`、`implemented-by`、
   `explore` 的文本输出，以及 `explore --json` 与 MCP 工具 `call_chain`、`implementers`、`implemented_specs`、`explore` 里的
   `indexHealth`——在有已索引的文件比索引新时都会说出来：`indexHealth.staleFiles` 是数量，`indexHealth.staleSample`
@@ -329,7 +343,7 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   **没有这一行，不等于上一次一定成功**，只表示没有任何记录说它没成功。记录由 `egr index` 自己写，所以 post-commit hook、
   开 shell、`egr watch` 与手动运行都覆盖。图谱被别的写入者锁住时不会写（那次运行根本没开始）；manifest 写不进去时只会在
   stderr 出现警告，索引不会因此失败。
-- **限制。** 它使用 Node 的 `fs.watch` 搭配 `recursive`。每次运行都会哈希每个文件，所以在非常大的目录树上，
+- **限制。** 它使用 Node 的 `fs.watch`：macOS 与 Windows 用 `recursive: true`，Linux 一次只能监视一个目录（见上）。每次运行都会哈希每个文件，所以在非常大的目录树上，
   一次运行的成本是读完整棵树的成本，而不是改动本身的成本。**未在 Windows 上测试**；文件被其他程序占用时的行为未验证。
 
 ### `explore <topic> [--path <dir-or-file>] [--limit N] [--max-chars N] [--include-tests] [--json]`
@@ -656,6 +670,8 @@ egr doctor --json
 
 报告 egr／Node 版本与平台、图数据库路径、每个语言的原生模块是否加载成功（失败则附原因）、
 这个平台有哪些原生依赖必须从源码编译、**这台机器上**是否有命令需要联网，以及 MCP 的注册命令。
+
+**`problems`。** 语言表之后，`egr doctor` 会列出需要处理的事，每个语言一条：一种是这台机器没装该语言的语法（`language-unavailable`：索引时会跳过它的文件，图谱里没有这些文件），另一种是语法现在装好了、但图谱是在没有它的情况下建立的，所以图谱仍缺那些文件（`graph-needs-reindex`：再运行一次 `egr index <dir>`）。每一条都说明是什么情况与该运行什么（`fix`：安装 Python 3、make 与 C++ 编译器，然后重新安装 engramgraph）；图谱的 parse manifest 知道有多少文件被漏掉时，也会一并说出来（`filesNotInGraph`）。同一份清单是 `doctor --json` 与 MCP `doctor` 工具里的 `problems`，没有事要处理时是空的。**有 problems 时 `doctor` 仍以 0 退出**：它报告的是安装状况，脚本与 MCP 工具都依赖这一点，所以要看 `problems`，不要看退出码。在没有编译器的 Linux ARM64 上，九个语法包（`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`）没有装，会出现在这里；Dart 在除了 `linux-x64` 以外的每个平台、没有 C/C++ 编译器时也一样：有 Python 3、`make` 与 C++ 编译器时，npm 会构建出 Dart 语法，它就可用。
 
 联网那一行是看磁盘上实际有什么算出来的，不是一份固定清单。`god-nodes`、`communities`、`related`
 需要 ryugraph 的 ALGO 扩展；它通常放在 `npm install` 随 `engramgraph` 一起装进来的 `ryugraph` 包里
