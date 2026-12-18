@@ -27,8 +27,9 @@
 // output). Apache-2.0 is permissive and compatible with inclusion in this
 // project's MIT-licensed codebase (`../../../../LICENSE`), but the
 // Apache-2.0 terms still apply to this specific vendored file/derivative —
-// this comment IS that attribution notice, kept here rather than invented as
-// a separate top-level NOTICE file for a single vendored pair of files.
+// this comment is the in-source attribution, and the full Apache-2.0 text
+// ships with the package in `THIRD_PARTY_NOTICES.md` (repo root; listed in
+// package.json `files`, so it is in the published tarball).
 //
 // To regenerate (e.g. scip.proto adds fields again in the future):
 //   mkdir /tmp/scip-regen && cd /tmp/scip-regen && npm init -y

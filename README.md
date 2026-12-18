@@ -536,3 +536,5 @@ loop, and the kuzu + tree-sitter teardown caveat. Changes are tracked in
 ## License
 
 MIT — see [LICENSE](./LICENSE).
+
+The package also redistributes the SCIP schema (`scip.proto`) and code generated from it, which are Apache-2.0 licensed, and two MIT-licensed pieces compiled into the build, `zod` and tsup's CommonJS shim. The license texts and notices are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md), which ships in the package.
