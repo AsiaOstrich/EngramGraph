@@ -229,8 +229,9 @@ egr index ./src --docs
 egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 #    Windows Git Bash 会把开头的 "/" 改成 C:/Program Files/Git/——--exclude "/logs/" 请在命令前加
 #    MSYS_NO_PATHCONV=1（或写成 "//logs/"）
-#    大型 repo、常要重新索引？--incremental 只重新解析自上次索引后内容有变的文件（全量索引也算，加 --scip 的除外），
-#    结果与 --clean 全量重建相同（没有状态、或 egr/grammar 版本变了，会全量索引并说明原因）。
+#    大型 repo、常要重新索引？--incremental 只重新解析自上次索引后内容有变的文件
+#    （全量索引也算，加 --scip 的除外），结束时的图谱
+#    与 --clean 全量重建相同（没有状态、或 egr/grammar 版本变了，会全量索引并说明原因）。
 #    全量 `egr index` 会移除上次索引后已被删除的文件的节点，以及仍存在的文件里不再有的函数、类与
 #    调用／导入／implements 边。--scip 叠加写入的节点与边会保留，只有 --clean 清得掉
 #    （见 docs/CLI.md 的 `--incremental`）
@@ -252,6 +253,10 @@ egr lint docs/
 # 6.“编辑的时候让图谱保持最新。”先补齐一次，之后每次源代码文件有变动就重跑增量索引；
 #    两次之间，回答会说“index is behind”
 egr watch .
+
+# 7.“不用开口问，就让助手看到谁调用谁。”按图谱在每个函数上方写一段注释块，
+#    也能逐字节去掉（需要最新的图谱；见 docs/CLI.md 的 `anchor`）
+egr anchor src/ && egr anchor --strip src/
 ```
 
 图数据库位于 `ENGRAM_DB`（默认 `./.engram/graph.db`）。

@@ -471,6 +471,30 @@ egr top Function --limit 20
 egr top Decision --json
 ```
 
+### `communities [--limit N] [--include-unclustered] [--json]`
+
+函数调用簇（对 `CALLS` 边做 Louvain），每个成员一行，附其 `communityId`。在真实项目上，那就是图谱里的每个函数——`--json` 会有好几 MB。`--limit N` 保留**最大的 N 个社区**，每个都带着全部成员（大小相同时，社区 id 较小的在前）；它数的是社区，不是行数，因为半个簇不是簇。文本输出在有截掉内容时会写 `showing the N largest of M communities`。`N` 必须是正整数。
+
+没有任何 `CALLS` 边的函数（没人调用它、它也不调用任何人）不属于任何社区；引擎把它们全部标成 `-1`。在真实项目上那有 1,813 个函数，成了最大的“社区”，把每个 `--limit` 都占满。所以它们**不算社区**：不计入 `--limit` 和 `M`，也**不列出**，除非加上 `--include-unclustered`（这时它们标为 `unclustered`，`communityId` 为 `-1`）。它们的数量一律会报告：文本输出的最后一行是 `unclustered: N function(s) have no CALLS edge and belong to no community`。
+
+`--json` 输出的是一份报告，不是单纯的数组（0.13.0-beta.5 起改变）：
+
+```json
+{
+  "communities": [{ "id": "…", "label": "Function", "name": "ringOne", "communityId": 0 }],
+  "communityCount": 2,
+  "shownCommunities": 1,
+  "unclustered": { "count": 3, "listed": false }
+}
+```
+
+`communities` 和以前一样放着各行（加了 `--include-unclustered` 时，也包含 `-1` 的那些行）；`communityCount` 是图谱里真正的社区数，`shownCommunities` 是 `communities` 里放了其中几个。需要 ALGO 扩展（见下文）。
+
+```bash
+egr communities --limit 5 --json
+egr communities --limit 5 --include-unclustered
+```
+
 ### `refs check <path...> [--json]`
 
 检查 Markdown 文件或目录中（反引号包住的）文件路径与符号／函数引用，对照图与
@@ -586,6 +610,51 @@ egr affected-tests origin/main --list    # a.test.ts（或恰为 ALL）
 - **退出码。** 两种答案都是 `0`（`narrowed` 为 true 或 false 都不是错误）。有改动的源代码文件在建立索引之后又被改过时为 `1`：报告照样打印出（`narrowed: false`，`--list` 下为 `ALL`），stderr 写 `egr: affected-tests: INCOMPLETE — <file> [stale]: ... run "egr index <dir> --incremental"`。命令根本跑不起来时为 `1` 且没有报告：没给 `<git-ref>`、`--depth` 不是 1 到 10 的整数、git 不认得的 ref、目录不在 git 工作树内，或图被另一个进程锁住。在 `--list` 下，以上每一种情况 stdout 仍恰为 `ALL`。
 - `--json` 带有 `ref`、`depth`、`narrowed`、`reasons`（`kind`、`file`、`untested-function` 与调用点理由才有的 `function`、`detail`）、`tests`（`file`、`changed`、`reaches` [`function`、`functionId`、`functionFile`、`hops`、`via`]）、`stale`、`graphFilesIgnored`、`note`、`testJudgment`，以及图的索引健康度在答案附近有话要说时的 `indexHealth`。
 - 只有 CLI；目前还没有对应的 MCP 工具。
+
+### `anchor <path> [--direction both|called-by] [--dry-run] [--json]` 与 `anchor --strip <path>`
+
+把图谱已经知道的每个函数的信息，以注释块的形式直接写在该函数上方，让只会 grep 或读文件的助手不必开口问，就能看到谁调用谁（DEC-113 L1；这个想法借自 CodeAnchor 论文，arXiv:2606.26979）。它读图谱，并且**会写入你的源代码文件**；`--strip` 会把所有块去掉，逐字节还原。
+
+```bash
+egr index . --incremental                 # 图谱必须是最新的：anchor 会拒绝落后的图谱
+egr anchor proj/                          # 写入块；写完图谱就落后了（行号变了）
+#  anchor: 3 block(s) for 3 definition(s) in 2 changed file(s) of 2 under proj/ (direction: both)
+#    bytes: source 268, blocks add 379 (141.4%); both directions would add 379, called-by only 184
+#    note: 2 file(s) changed, so the graph is now behind them (and its line numbers moved): run `egr index <dir> --incremental` before the next ...
+egr anchor --strip proj/                  # 每个文件都回到原来的字节
+#  strip: 3 block(s) removed from 2 file(s) of 2 scanned under proj/ (379 bytes)
+```
+
+块的样子（这是两个文件的 TypeScript 项目的真实输出；Python、Ruby 和 shell 改用 `#`）：
+
+```ts
+export class Shape {
+  // egr:anchor v1 begin
+  // in-class: Shape
+  // calls: helper (src/b.ts)
+  // called-by: compute
+  // file-defines: area, compute
+  // egr:anchor v1 end 11b9148e
+  area(): number {
+    return helper(2);
+  }
+}
+```
+
+- **有哪几行。** `calls:` 和 `called-by:` 是这个函数向外、向内的 CALLS 边（另一个文件用括号标出；不写行号，所以行号移动时文本不会变）。函数的 id 是 `<Class>.<name>`、且文件里有同名的 Class 节点时，会写 `in-class:`。`file-defines:`、`file-imports:`、`file-imported-by:`（文件的 DEFINES 和 IMPORTS 边）每个文件只写一次，放在第一个定义的块里。每一行最多列 8 个名称，之后写 `+N more`，并且排序，所以再跑一次会得到相同的文本。
+- **没写的内容，因为图谱里没有。** *继承*：schema 里没有继承边，`egr index` 也不读 `extends`，所以不会写继承那一行，也不会从源代码文本去猜。*类上方的块*：Class 表没有行号，所以只放在函数上方。*C/C++ 和 shell 以外的 imports*：IMPORTS 边只为 `#include` 和 `source` 绘出，所以其他语言不会出现两条 `file-imports` 行。测试块（`it`、`describe` 的回调）没有自己的块，但从测试发出的调用会出现在被测函数的 `called-by` 里。
+- **写在哪里。** 在定义第一行（图谱给出的那一行）正上方，独立成行，缩进与定义相同，行尾字符沿用该文件自己的。Go 中，若函数已有文档注释组，块会落在该组之内。
+- **语言。** TypeScript、TSX、JavaScript、C#、Go、Java、Kotlin、Rust、C、C++、Dart 和 Swift 用 `//`；Python、Ruby 和 shell 用 `#`。含有测试回调（`it`、`describe`、hook）的文件保持原样并列出（`test-blocks`）：图谱用行和列为这种回调命名（`file#test@12:3`），所以在该文件任何函数上方加块，下次索引时它们就会有别的 id，图谱就不只是行号不同。PHP 文件保持原样并列出（`unsupported-language`）：`.php` 文件是夹着代码岛的 HTML，无法证明按行号放下去的那一行落在代码岛之内。定义的第一行落在字符串、模板字符串、heredoc、注释或宏之内时，不动它并列出（`unsafe-position`）；该行不含它的名称时同样处理（`not-placed`）。没有任何东西是悄悄跳过的：每个跳过的项目都在输出里，`--json` 中放在 `skipped`。
+- **拒绝的情况（退出码 1，什么都不写）。** 图谱落后于文件（与 `callers`、`explore`、`diff-impact` 使用的 `index is behind` 规则相同）、最后一次建索引失败或没有结束、读不到索引健康状态，或者没有解析健康 manifest。这条规则的盲点也相同：最后一次建索引之后才创建的文件不在图谱里，不会得到块。写入会让图谱再度落后（文件更新了、行号移动了），所以第二次 `egr anchor` 之前要先跑 `egr index <dir> --incremental`；之后它会先去掉旧块，把图谱给出的行号当作已加块的文件的行号，并在相同位置写下相同的块。
+- **全写或全不写。** 先算出每个文件的新内容并逐一检查：再剥离一次，必须等于没有块的文件。接着才就地写入各文件（保留权限模式），逐一读回；若有一次写入失败、有文件在 egr 工作期间被改过、或有文件读回来和写入的不同，已写入的每个文件都会放回去（字节和时间），命令以退出码 1 结束，并指明文件和还原了什么。
+- **精确移除。** 块由 `begin`、1 到 6 行 key 行、`end <hash>`（key 行的 SHA-256 前 8 个十六进制字符）组成，各自独立成行。`--strip` 只移除在这个意义上完整的块，不论缩进；只是长得像标记的行，或被人改过的块，会**保留并列出行号**（以剥离之后的文件为准），因为交付检查要知道的就是“我们的东西是否一点不剩”。无论有没有这种行，都以 0 结束。一整个完整块的逐字副本与我们写的无从区分，会被移除。字节就按字节处理：BOM、CRLF、没有结尾换行、tab，以及不是 UTF-8 的文件，都原封不动地回来。`--strip` 不需要图谱。
+- **来自项目的文本。** 名称和路径会先转义再放进注释：控制字符、行分隔符（U+2028/U+2029，在 JavaScript 里会结束注释）、双向覆盖字符和反斜杠，写成 `\x1b`、`\u2028`、`\u202e`、`\x5c`；同时含有 `implements` 和规格 id 的路径会被拆开，让块无法使索引器画出 IMPLEMENTS 边。
+- **重新索引会改变图谱吗？** 除了行号之外不会。已在 fixture 项目上测过，也在 EngramGraph 自己的源代码和测试的副本（322 个文件）上手动测过：图谱的完整转储（函数、类、模块、规格、CALLS、IMPORTS、DEFINES、IMPLEMENTS，连同置信度和 provider）在 `anchor` 之前、在 `anchor` 加 `egr index --incremental` 之后、在第二次 `anchor` 加索引之后完全相同，而且第二次 `anchor` 写下的字节与第一次相同。在 fixture 项目中：项目的节点和边（函数、类、模块、规格、CALLS、IMPORTS、DEFINES、IMPLEMENTS，连同置信度和 provider）在 `anchor` 和 `egr index --incremental` 之后与之前相同，只有 `start_line`、`end_line`、`definition_lines`、`definition_end_lines` 例外，它们计的是已加块的文件的行。`--strip` 之后它们需要再跑同样的索引。
+- **`--direction called-by`** 只写 `called-by:` 那一行（没有 `calls:`、`in-class:` 或文件级的行）。**`--dry-run`** 什么都不写，并报告两种方向各会增加的字节（`--json` 里是 `bytesAddedBoth`、`bytesAddedCalledByOnly`）。
+- **大型 repo。** 默认是两个方向。借鉴来源的论文发现，大型 repo 里只有“谁调用我”站得住，但这里没有照搬它的上限（3.5 万／12 万行），也没有自动切换。这里的测量（`--dry-run`，每行最多 8 个名称，范围是能放块的文件，不含带回调的测试文件）：EngramGraph 自己的源代码和测试，图谱中 323 个文件、其中 157 个能放块、882 个块，两个方向增加了这些文件字节的 **13.1%**，只用 `called-by` 是 **9.5%**；universal-dev-standards（commit 628063c3，图谱中 913 个文件、其中 472 个能放块、3,047 个块、5,065,222 字节）是 **15.9%** 和 **10.4%**。去掉 `calls:` 可省下新增字节的 27% 和 35%。两个 repo 只是两个点，不是一条线，而且两种模式的增幅都随规模上升，所以没有指明哪个大小是上限；字节也不是论文所归咎的对象（它归咎于枢纽函数把搜索结果推到最前面），这一点这里没有测。大型 repo 请用 `--direction called-by`，并用 `--dry-run` 看它的成本。
+- **块可能错在哪。** 它只陈述图谱有的东西。索引解析不了的调用（`egr index` 会说有几个）不在其中，只靠名称解析出的调用，显示起来和通过 import 解析出的一样：CALLS 的 `confidence` 不写。
+- **退出码。** 成功为 `0`（有些文件被保持原样并列出时也是）。上述每一种拒绝、写入失败（放回文件之后）、路径不存在或没有任何已索引的文件、错误的 `--direction`、以及没给 `<path>`，都是 `1`。
+- 只有 CLI；没有对应的 MCP 工具。
 
 ### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
 
