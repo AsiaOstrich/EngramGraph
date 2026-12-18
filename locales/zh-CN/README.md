@@ -406,3 +406,5 @@ repository 里已经存在的 spec／decision 文档。
 ## 许可
 
 MIT — 见 [LICENSE](../../LICENSE)。
+
+此软件包另外重新分发 SCIP schema（`scip.proto`）与由它生成的代码，两者采用 Apache-2.0 许可；还有两个编进构建产物、采用 MIT 许可的组件：`zod` 与 tsup 的 CommonJS shim。许可全文与声明见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)，该文件随软件包发布。

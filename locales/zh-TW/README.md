@@ -408,3 +408,5 @@ egr refs check MEMORY.md
 ## 授權
 
 MIT — 見 [LICENSE](../../LICENSE)。
+
+此套件另外重新散布 SCIP schema（`scip.proto`）與由它產生的程式碼，兩者採 Apache-2.0 授權；還有兩個編進建置產物、採 MIT 授權的元件：`zod` 與 tsup 的 CommonJS shim。授權全文與聲明見 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)，該檔隨套件發布。

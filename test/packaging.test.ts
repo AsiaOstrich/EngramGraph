@@ -31,8 +31,9 @@ const DIST_CLI_INDEX = join(ROOT, "dist", "cli", "index.js");
 const distCliIndexBefore = statSync(DIST_CLI_INDEX);
 
 /**
- * The paths inside the tarball npm would publish, with the leading `package/`
- * stripped.
+ * What is inside the tarball npm would publish: the paths (with the leading
+ * `package/` stripped), the packed text of the files in `READ_BACK`, and the
+ * packages the shipped sourcemaps show were compiled into `dist/`.
  *
  * **Why this builds a real tarball instead of reading `npm pack --json`.** The
  * JSON route was tried twice and broke twice, each time in an environment it
@@ -89,9 +90,10 @@ const distCliIndexBefore = statSync(DIST_CLI_INDEX);
  * hand-rolled copy-and-compare — decides the final tarball contents from
  * it, same as it would for an actual `npm publish`.
  */
-function packedFiles(): string[] {
+function packedFiles(): PackedTarball {
   const packRoot = mkdtempSync(join(tmpdir(), "egr-pack-root-"));
   const destDir = mkdtempSync(join(tmpdir(), "egr-pack-dest-"));
+  const unpackDir = mkdtempSync(join(tmpdir(), "egr-pack-unpacked-"));
   try {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       files: string[];
@@ -136,21 +138,62 @@ function packedFiles(): string[] {
     const listing = execFileSync("tar", ["-tzf", join(destDir, tarball)], {
       encoding: "utf8",
     });
-    return listing
+    const files = listing
       .split("\n")
       .filter(Boolean)
       // npm wraps everything in a top-level `package/` directory.
       .map((entry) => entry.replace(/^package\//, ""))
       // Directory entries end in a slash on some tar implementations.
       .filter((entry) => entry !== "" && !entry.endsWith("/"));
+
+    // Unpack the tarball itself, so that tests can read back what a consumer
+    // would receive — not what the repo has next to this test.
+    execFileSync("tar", ["-xzf", join(destDir, tarball), "-C", unpackDir]);
+    // Read now: the unpacked copy is deleted when this function returns.
+    const texts: Record<string, string> = {};
+    for (const path of READ_BACK) {
+      if (files.includes(path)) texts[path] = readFileSync(join(unpackDir, "package", path), "utf8");
+    }
+
+    // Third-party code that was INLINED into dist/: every `node_modules/<pkg>`
+    // that a shipped sourcemap lists among its `sources`. A package that is a
+    // declared dependency is kept external by tsup and never appears here.
+    const inlined = new Set<string>();
+    for (const f of files) {
+      if (!f.startsWith("dist/") || !f.endsWith(".map")) continue;
+      const map = JSON.parse(readFileSync(join(unpackDir, "package", f), "utf8")) as {
+        sources?: string[];
+      };
+      for (const source of map.sources ?? []) {
+        const m = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(source.replace(/\\/g, "/"));
+        if (m?.[1]) inlined.add(m[1]);
+      }
+    }
+
+    return { files, texts, inlined: [...inlined].sort() };
   } finally {
     rmSync(packRoot, { recursive: true, force: true });
     rmSync(destDir, { recursive: true, force: true });
+    rmSync(unpackDir, { recursive: true, force: true });
   }
 }
 
+/** Files whose packed text `packedFiles()` reads back out of the tarball. */
+const READ_BACK = ["THIRD_PARTY_NOTICES.md"];
+
+/** What `packedFiles()` found in the tarball npm built. */
+interface PackedTarball {
+  /** Paths inside the tarball, without the leading `package/`. */
+  files: string[];
+  /** The text of each `READ_BACK` file as it is IN the tarball; a file that is not packed has no entry. */
+  texts: Record<string, string>;
+  /** npm package names that the shipped sourcemaps show were compiled into dist/. */
+  inlined: string[];
+}
+
 describe("the published tarball contains what the install hooks need", () => {
-  const files = packedFiles();
+  const packed = packedFiles();
+  const files = packed.files;
 
   it("returned a plausible file list at all", () => {
     // Guard the query before trusting its result: an empty or tiny list means
@@ -196,6 +239,34 @@ describe("the published tarball contains what the install hooks need", () => {
     const link = /\]\(\.\/(CHANGELOG\.md)\)/.exec(readme);
     expect(link, "README.md no longer links to CHANGELOG.md").not.toBeNull();
     expect(files).toContain(link![1]);
+  });
+
+  // The package redistributes the SCIP schema (Apache-2.0) inside dist/. Section
+  // 4(a) of that license requires recipients to get a copy of it, and egr's own
+  // MIT LICENSE is not that copy. `files` in package.json listing the notices
+  // file is not the evidence; the text npm packed is.
+  it("ships THIRD_PARTY_NOTICES.md carrying the Apache-2.0 text and the SCIP upstream", () => {
+    expect(files).toContain("THIRD_PARTY_NOTICES.md");
+
+    const packedText = packed.texts["THIRD_PARTY_NOTICES.md"] ?? "";
+    expect(packedText).toContain("Apache License");
+    expect(packedText).toContain("Version 2.0, January 2004");
+    // The license's own grant text, not just the words: the full file, not a link.
+    expect(packedText).toContain("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION");
+    expect(packedText).toContain("https://github.com/scip-code/scip");
+  });
+
+  it("names every third-party package that was compiled into dist/ in THIRD_PARTY_NOTICES.md", () => {
+    // Guards the query before trusting its result: `shims: true` in
+    // tsup.config.ts inlines tsup's own CommonJS shim into every .cjs build, so
+    // a list that is empty means the sourcemaps were not read, not that nothing
+    // was inlined.
+    expect(packed.inlined.length).toBeGreaterThan(0);
+
+    const packedText = packed.texts["THIRD_PARTY_NOTICES.md"] ?? "";
+    for (const pkg of packed.inlined) {
+      expect(packedText, `dist/ inlines "${pkg}" but THIRD_PARTY_NOTICES.md does not mention it`).toContain(pkg);
+    }
   });
 
   it("no longer ships postinstall.js", () => {
