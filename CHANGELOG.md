@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0-beta.2] - 2026-12-18
+
+*Preview on the `next` dist-tag. The same as 0.18.0-beta.1 plus the license texts for the third-party material the package redistributes. 0.18.0 will be this beta with only the version changed.*
+
 ### Changed
 
 - **The package now ships the license texts for the third-party material it redistributes (`THIRD_PARTY_NOTICES.md`).** `dist/` contains the SCIP schema (`scip.proto`, Apache-2.0, from `scip-code/scip`) and the code generated from it, and Apache-2.0 section 4(a) requires that recipients get a copy of that license; the tarball carried only egr's own MIT `LICENSE`. The new file in the package root has the full Apache-2.0 text, the upstream URL, which upstream commit the vendored schema is identical to, and the statement that upstream has no NOTICE file. It also covers two MIT-licensed pieces the build inlines into `dist/` (`zod` and tsup's CommonJS shim), which a check of the built files found. `README.md` (and its two translations) point to it from the License section. No code that egr runs changed.
