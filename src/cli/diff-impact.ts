@@ -17,6 +17,9 @@
  * 4. Reads the direct callers of each from the CALLS edges (never the file→function containment edge, which is not a
  *    call), and says which callers are test code.
  *
+ * 5. For the changed lines in no function, `type-member-users.ts` adds the files that mention the type member they are in
+ *    (XSPEC-551). Found by name, in a field of its own.
+ *
  * ## What it refuses to guess
  *
  * The graph describes the files as they were when they were indexed. A function range from an older version of a file
@@ -47,6 +50,7 @@ import { extname, join, sep } from "node:path";
 import type { GraphConnection } from "../graph-db/connection.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
 import { isTestPath } from "../code-graph/explore.js";
+import { findTypeMemberUsers, formatTypeMemberUsers, type ChangedSource, type TypeMemberUsers } from "./type-member-users.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { MCP_INDEX_ROOT, type ManifestRun, type ParseManifest } from "../code-graph/parse-manifest.js";
 import { attemptNote, incompleteNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
@@ -119,6 +123,12 @@ export interface DiffImpactResult {
   ignoredFiles: Array<{ file: string; reason: string }>;
   notAnalysed: NotAnalysed[];
   testJudgment: string;
+  /**
+   * The files that mention a changed type or type member, found by NAME (XSPEC-551): kept apart from `functions`, whose
+   * callers come from the graph. `egr diff-impact` always sets it; {@link diffImpact} alone (what `affected-tests` asks)
+   * does not, and reads nothing for it.
+   */
+  typeMemberUsers?: TypeMemberUsers;
   /** Present when the graph's index health has something to say near this answer (blindspots, files newer than the index). */
   indexHealth?: IndexHealth;
 }
@@ -316,6 +326,30 @@ export interface DiffImpactOptions {
  * cannot be judged — comes back inside the result, with `status: "incomplete"`.
  */
 export async function diffImpact(conn: GraphConnection, manifest: ParseManifest | null, ref: string, opts: DiffImpactOptions): Promise<DiffImpactResult> {
+  return (await matchChanges(conn, manifest, ref, opts)).result;
+}
+
+/**
+ * {@link diffImpact} plus `typeMemberUsers`: for the changed lines in no function, the files that mention the type member
+ * they are in (XSPEC-551). Everything else in the answer is the same object `diffImpact` gives.
+ */
+export async function diffImpactWithTypeMembers(conn: GraphConnection, manifest: ParseManifest | null, ref: string, opts: DiffImpactOptions): Promise<DiffImpactResult> {
+  const { result, top, sources } = await matchChanges(conn, manifest, ref, opts);
+  const typeMemberUsers = findTypeMemberUsers(manifest!, {
+    top,
+    files: sources,
+    readOld: (path) => runGit(top, ["cat-file", "blob", `${ref}:${path}`]),
+    listSources: () =>
+      runGit(top, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .split("\0")
+        .filter((p) => opts.codeExts.some((e) => p.endsWith(e)) && !p.endsWith(".d.ts")),
+    isTest: (file) => isTestPath(file) || isExerciseCode(file),
+  });
+  return { ...result, typeMemberUsers };
+}
+
+/** The answer of {@link diffImpact}, and the changed files it matched with the graph (what the type members are read from). */
+async function matchChanges(conn: GraphConnection, manifest: ParseManifest | null, ref: string, opts: DiffImpactOptions): Promise<{ result: DiffImpactResult; top: string; sources: ChangedSource[] }> {
   if (ref === "" || ref.startsWith("-")) throw new DiffImpactError(`diff-impact needs a git ref (got "${ref}")`);
   const repoDir = opts.repoDir ?? process.cwd();
 
@@ -423,6 +457,7 @@ export async function diffImpact(conn: GraphConnection, manifest: ParseManifest 
 
   const functions: ChangedFunction[] = [];
   const outsideFunctions: DiffImpactResult["outsideFunctions"] = [];
+  const sources: ChangedSource[] = [];
   const hits: Array<{ def: Definition; signature: boolean; body: boolean; added: boolean }> = [];
   for (const { file, located } of toMatch) {
     const defs = definitionsByFile.get(located.id) ?? [];
@@ -469,10 +504,12 @@ export async function diffImpact(conn: GraphConnection, manifest: ParseManifest 
         deletedAfter.push(h.newStart);
       }
     }
+    const lines = mergeRanges(outside);
+    sources.push({ path: file.path, abs: located.abs, status: file.status, hunks: file.hunks, outside: lines, functions: defs });
     if (outside.length > 0 || deletedAfter.length > 0) {
       outsideFunctions.push({
         file: file.path,
-        lines: mergeRanges(outside),
+        lines,
         ...(deletedAfter.length > 0 ? { deletedAfter } : {}),
       });
     }
@@ -537,7 +574,7 @@ export async function diffImpact(conn: GraphConnection, manifest: ParseManifest 
   // root; with root-qualified ids the graph id is what `egr callers --file` takes, so it is what is reported.
   const untested = [...new Set(functions.filter((f) => !f.isTest && !f.hasTestCaller).map((f) => f.id))];
 
-  return {
+  const result: DiffImpactResult = {
     ref,
     status: notAnalysed.length > 0 ? "incomplete" : "ok",
     filesChanged: files.length,
@@ -548,6 +585,7 @@ export async function diffImpact(conn: GraphConnection, manifest: ParseManifest 
     notAnalysed,
     testJudgment: TEST_JUDGMENT_NOTE,
   };
+  return { result, top: topReal, sources };
 }
 
 /** Sorted, with touching and overlapping ranges joined. */
@@ -611,6 +649,7 @@ export function formatDiffImpact(r: DiffImpactResult): string {
       lines.push(`  ${o.file}: ${parts.join("; ")}`);
     }
   }
+  if (r.typeMemberUsers) lines.push(...formatTypeMemberUsers(r.typeMemberUsers, r.ref));
   if (r.notAnalysed.length > 0) {
     lines.push("", "NOT analysed (the list above does not cover these):");
     for (const n of r.notAnalysed) lines.push(`  ${n.file} [${n.reason}] ${n.detail}`);

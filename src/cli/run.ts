@@ -77,7 +77,7 @@ import { compileExcludes, type ExcludeMatcher } from "./exclude.js";
 import { msysPathConversionHint } from "./index-hints.js";
 import { canonicalFilePath, toPosixPath } from "../code-graph/path-utils.js";
 import { checkRefs, type RefCheckResult } from "./refs-check.js";
-import { diffImpact, type DiffImpactResult } from "./diff-impact.js";
+import { diffImpactWithTypeMembers, type DiffImpactResult } from "./diff-impact.js";
 import { affectedTests, type AffectedTestsResult } from "./affected-tests.js";
 import { readIndexHealth } from "../code-graph/index-health.js";
 import { cleanRefusedMessage, newerGraphVersion } from "../code-graph/egr-version.js";
@@ -1567,11 +1567,11 @@ export async function cmdRefsCheck(conn: GraphConnection, paths: string[]): Prom
 /**
  * `egr diff-impact <git-ref>` (DEC-152 L1): the functions the working tree changed since `ref`, signature line or body
  * only, their direct callers, and the ones no test calls — all read from the indexed graph. Reads the graph and git,
- * writes neither. `manifestPath` is the parse-health manifest beside the graph: it is what maps a path git prints to the
+ * writes neither. Also the files that mention a changed type member, by name (XSPEC-551). `manifestPath` is the parse-health manifest beside the graph: it is what maps a path git prints to the
  * index root and the id the graph holds it under, and what says whether a file was edited after the index.
  */
 export async function cmdDiffImpact(conn: GraphConnection, ref: string, manifestPath: string, repoDir?: string): Promise<DiffImpactResult> {
-  const result = await diffImpact(conn, readManifest(manifestPath), ref, { repoDir, codeExts: CODE_EXTS });
+  const result = await diffImpactWithTypeMembers(conn, readManifest(manifestPath), ref, { repoDir, codeExts: CODE_EXTS });
   const anchor = [...result.functions.map((f) => f.file), ...result.functions.flatMap((f) => f.callers.map((c) => c.file))];
   const health = readIndexHealth(manifestPath, anchor);
   return health ? { ...result, indexHealth: health } : result;

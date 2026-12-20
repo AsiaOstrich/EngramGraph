@@ -164,7 +164,15 @@ Commands:
                                   direct callers, and which changed functions
                                   have no test among their callers. Changed
                                   lines in no function, and changed files that
-                                  are not source code, are listed too. Not
+                                  are not source code, are listed too. For a
+                                  changed type or type member (property, field,
+                                  constant, enum value) it adds the files that
+                                  mention it, matched BY NAME: others of the same
+                                  name are listed too, aliases are missed; 20
+                                  files per member in text, all in --json
+                                  (TypeScript / JavaScript, Python, Go, Java, C#,
+                                  Rust and PHP; another language is said to be
+                                  unsupported). Not
                                   analysed, and named with what to run (exit 1,
                                   report in full): a source file edited after
                                   the index (run "egr index <dir>
