@@ -87,7 +87,7 @@ every entry is an observation you can re-run, not a verdict on that project, and
 | 28 | `src/graph-db/schema-migration.ts:338` | `CALL table_info('` | `CALL table_info('T') RETURN *` yields rows with a `name` column; a missing table says `does not exist` (`:342`) | [engine-ddl-error-texts] | not measured |
 | 29 | `src/graph-db/schema-migration.ts:663` | `ADD IF NOT EXISTS` | `ALTER TABLE T ADD IF NOT EXISTS col TYPE DEFAULT NULL` is accepted and is a no-op the second time | [engine-ddl-error-texts] | not measured |
 | 30 | `src/cli/run.ts:302` | `binder exception` | a reference to a column that does not exist is a "Binder exception" naming the column | [engine-ddl-error-texts] | not measured |
-| 31 | `src/cli/diff-impact.ts:412` | `Cannot find property` | the same failure reads `Cannot find property <name>` (or `does not have property`) | [engine-ddl-error-texts] | not measured |
+| 31 | `src/cli/diff-impact.ts:446` | `Cannot find property` | the same failure reads `Cannot find property <name>` (or `does not have property`) | [engine-ddl-error-texts] | not measured |
 | 32 | `src/graph-db/schema.ts:216` | `DETACH DELETE` | `MATCH (n:L) DETACH DELETE n` clears a table; `UNWIND ... MERGE`, `MATCH ... CREATE` and `count(*)` are used throughout | the suite | not measured |
 
 ### Batched writes

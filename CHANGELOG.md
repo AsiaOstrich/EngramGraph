@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`egr diff-impact` lists the files that mention a changed type member** (XSPEC-551 R1-R5). An edit to a property, a field, a constant, an enum value or the header of a class used to end at "changed lines in no function", with nothing on who uses it. The report now has a section, and `--json` a field `typeMemberUsers`, with the files that mention the type **and** the changed member (the type alone when its own declaration line changed, or when the member cannot be told), for TypeScript / JavaScript, Python, Go, Java, C#, Rust and PHP.
+  - **It is a name match, and says so.** Things of the same name are listed too, and a use through an alias, or one that never names the type, is missed. It is kept in its own field for that reason: `functions`, `outsideFunctions`, the exit status and everything `egr affected-tests` prints are unchanged (compared with output recorded from the previous version).
+  - A deleted or renamed member is looked up by the name it had at the ref. What was not or could not be searched (an unsupported language, a file that cannot be read or has broken syntax, source files missing from the index, a deleted method) is named and makes `typeMemberUsers.complete` false, so it does not read as "nobody uses it".
+  - The search runs when the question is asked: no change to the graph or to `egr index`, and a change that reaches no type reads no other file. The text lists at most 20 files per member and says how many more; `--json` has all.
+
 ## [0.18.0-beta.2] - 2026-12-18
 
 *Preview on the `next` dist-tag. The same as 0.18.0-beta.1 plus the license texts for the third-party material the package redistributes. 0.18.0 will be this beta with only the version changed.*

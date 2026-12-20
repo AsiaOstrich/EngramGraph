@@ -556,8 +556,29 @@ egr diff-impact HEAD~3 --json      # 同样的内容，输出成数据
 - **哪些调用者是测试，是从文件路径猜的**（例如 `test/`、`tests/`、`__tests__/`、`*_test.*`、`*.test.*`、`*.spec.*`、`test_*.py`，另加 `examples/` 与 `benches/`，那里的调用者同样会执行到该函数），因为图里没有测试标记；输出会明说这一点。下面说的区块只在测试文件（`test/`、`tests/`、`__tests__/`、`*.test.*`、`*.spec.*` 等）里产生，`examples/` 与 `benches/` 不会。JavaScript 与 TypeScript 的测试文件里，`it`、`test`、`describe` 与它们的 hook 的回调是图里的函数（名称 `it: <标题>`、`describe: <标题>`、`beforeEach: <anonymous>@<行号>`），所以 `it("...", () => add(1, 2))` 是 `add` 的测试调用者；其他语言的匿名块（RSpec 的 `it "..." do`）看不到。测试文件里的函数不列入“no test caller”（`--json` 的 `untestedFunctions` 放的是它们的 id）。
 - **图必须和文件对得上。** 图里的行号是文件**建立索引当下**的行号。建立索引之后又被改过的源代码文件（与“index is behind”提示相同的文件时间规则）**不分析**：列在“NOT analysed”，并附上要跑的 `egr index <dir> --incremental`，答案标为 `incomplete`。同样列在那里的还有：没有任何索引运行包含的源代码文件、已删除的文件（当前的图已不含它的函数）、解析失败的文件，以及没有记录结束行的函数。不是源代码的改动文件（`README.md`）以 `ignoredFiles` 连同原因列出，不会悄悄略过。
 - **退出码。** 每个改动的源代码文件都分析得了时为 `0`，不论有没有发现。有文件分析不了时为 `1`，**完整报告印在 stdout**，stderr 每个文件一行 `egr: diff-impact: INCOMPLETE — <file> [<reason>]: <要跑的命令>`（`<reason>` 为 `stale`、`not-in-graph`、`deleted`、`parse-failed`、`unknown-range` 之一）（`--json` 也一样，其 `status` 为 `"incomplete"`，`notAnalysed` 列出这些文件）。命令根本跑不起来时为 `1` 且没有报告：git 不认得的 ref、目录不在 git 工作树内、图被另一个进程锁住，或图是在 `Function.end_line` 出现之前写的（查询不会改图：跑一次 `egr index <dir>`，它会加上这个字段并为读到的文件填值，不需要 `--clean`）。
-- `--json` 带有 `ref`、`status`、`filesChanged`、`functions`（`id`、`name`、`file`、`startLine`、`endLine`、`change`、`signatureChanged`、`bodyChanged`、`added`、`isTest`、`callers` [`id`、`name`、`file`、`line`、`isTest`、`confidence`]、`hasTestCaller`）、`untestedFunctions`、`outsideFunctions`、`ignoredFiles`、`notAnalysed`、`testJudgment`，以及图的索引健康度在答案附近有话要说时的 `indexHealth`。
+- `--json` 带有 `ref`、`status`、`filesChanged`、`functions`（`id`、`name`、`file`、`startLine`、`endLine`、`change`、`signatureChanged`、`bodyChanged`、`added`、`isTest`、`callers` [`id`、`name`、`file`、`line`、`isTest`、`confidence`]、`hasTestCaller`）、`untestedFunctions`、`outsideFunctions`、`ignoredFiles`、`notAnalysed`、`testJudgment`、`typeMemberUsers`（见下），以及图的索引健康度在答案附近有话要说时的 `indexHealth`。
 - 这个命令不做的事（决定不做，不是漏掉）：建议审查者（git blame 统计）与改动文件名对得上的文档（那是 `egr refs check` 的工作）。
+
+#### 改到的类型成员（`typeMemberUsers`）
+
+改动的行不属于任何函数、但位于某个类型里（属性、字段、常量、枚举值、类的声明行）时，报告会另外列出提到它的文件（XSPEC-551）：
+
+```bash
+egr diff-impact HEAD          # 改了类 `Order` 的属性 `total` 之后
+#  changed type members, and the files that mention them (matched BY NAME, not by the graph):
+#    Order.total (src/order.ts:2)
+#      mentioned in 2 other file(s) (Order and total):
+#        src/invoice.ts:14
+#        test/order.test.ts:8 [test]
+```
+
+- **这是名称匹配，不是解析过的引用。** 图里没有“谁用到这个类型”的关系，所以这些文件与调用者分开放：`functions` 与 `outsideFunctions` 和没有这项功能时完全相同，`affected-tests` 也不使用它。提到**另一个同名**类型或成员的文件**也会列出来**。用到该成员、但**没有写出类型名**的文件（类型是推断出来的），或经由别名、反射、字符串使用的，**会漏掉**。列出的文件有很多其实不需要改。
+- **查什么。** 改到成员那一行：同时提到类型名**与**成员名的文件。改到类型自己的声明行，或认不出是哪个成员的行（索引器、运算符、没有名字的 tuple 字段、PHP 的 `use Trait;`）：提到类型名的文件。空行、注释、docstring、只有括号或只有特性标注／装饰器的行：不查。一行声明了好几层时算最外层那个（`nested: { deep: number }` 算 `nested`）。只认语法树里的标识符，所以注释与字符串里的同名字不算提到，字符串插值表达式里的算。
+- **删除或改名的成员**会从文件在 `<git-ref>` 的版本读出来，用**原来的名字**查（标 `removed`；新名字标 `added`）。整个新增或整个删除的类型只有它自己一条，不再逐个成员列。从类型里删掉的方法不查，并会明说（`deleted-function`）。整个**文件**被删除时，仍和以前一样列在“NOT analysed”。
+- **支持的语言：** TypeScript / JavaScript、Python、Go、Java、C#、Rust、PHP。只在同一个语言家族里找（改 C# 不会列出 Java 文件；TypeScript 与 JavaScript 算同一家）。其他语言标为 `unsupported-language`，这不代表没有人用到。所有语言都不含：顶层常量（`export const X`）、在 Python 方法里赋值的属性（`self.x = ...`）与 PHP 构造函数提升的属性（这两种都是函数里的行），以及接口与实现之间的关系。
+- **询问时才找。** 当下从磁盘读索引清单里的文件，不在图里或 `egr index` 加任何东西；没有改到类型的改动，除了改动的文件之外不读其他文件。找不了的会说出来：索引清单里读不到的文件（`search.unreadable`）、仓库里不在索引清单的源代码文件（`search.notIndexed`）、因语法有错而判断不了的文件（`undetermined`），以及没有查的改动行（`notTraced`）。有任何一种时 `complete` 为 `false`；退出码不变。
+- **长度。** 文本输出每个成员最多列 20 个文件，并写明还有几个；`--json` 全部列出。
+- `--json` 的 `typeMemberUsers`：`match`（固定是 `"name"`）、`note`、`complete`、`entries`（`type`、`typePath`、`member`（类型自己为 `null`）、`change`（`changed`、`added`、`removed`）、`file`、`lines`、只由删除的行查到时的 `oldLines`、`users` [`file`、`line`、`isTest`]、`undetermined`）、`notTraced`（`file`、`reason`、`lines`、`oldLines`、`detail`）与 `search`。
 
 ### `affected-tests <git-ref> [--depth N] [--list] [--json]`
 
