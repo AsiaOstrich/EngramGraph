@@ -279,12 +279,15 @@ class Ranges {
   private readonly ends: number[] = [];
   /** index of the node around this one, -1 for none */
   private readonly outer: number[] = [];
+  /** node id -> its index */
+  private readonly at = new Map<number, number>();
 
   /** @param nodes in document order, an outer node before the ones inside it */
   constructor(nodes: Parser.SyntaxNode[]) {
     this.nodes = nodes;
     const open: number[] = [];
     this.nodes.forEach((n, i) => {
+      this.at.set(n.id, i);
       this.starts.push(n.startIndex);
       this.ends.push(n.endIndex);
       while (open.length > 0 && this.ends[open[open.length - 1]!]! < n.endIndex) open.pop();
@@ -294,6 +297,10 @@ class Ranges {
   }
 
   around(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
+    // One of the nodes itself: what was open when it was met. Byte ranges cannot say it, because a file that is one
+    // definition and nothing else has a root with the very range of that definition, and each would be around the other.
+    const own = this.at.get(node.id);
+    if (own !== undefined) return this.nodes[this.outer[own]!] ?? null;
     const start = node.startIndex;
     const end = node.endIndex;
     let low = 0;
@@ -304,7 +311,7 @@ class Ranges {
       else high = mid;
     }
     for (let i = low - 1; i >= 0; i = this.outer[i]!) {
-      if (this.ends[i]! >= end && this.nodes[i]!.id !== node.id) return this.nodes[i]!;
+      if (this.ends[i]! >= end) return this.nodes[i]!;
     }
     return null;
   }
@@ -653,7 +660,11 @@ class Bindings {
    */
   private find(scope: Parser.SyntaxNode | null, name: string, types = false): { scope: Parser.SyntaxNode; writes: Write[] } | undefined {
     const first = scope;
+    // No way outward has more steps than the file has nodes: one that does goes in circles, and the file is then
+    // reported as failed instead of keeping `egr index` busy for ever.
+    let steps = this.nodes.length + this.blocks.length;
     for (; scope; scope = this.enclosing(scope, this.scopeTypes)) {
+      if (steps-- < 0) throw new Error(`the scopes around "${name}" do not end`);
       // a class body's names are read in the body itself, not inside its methods
       if (this.family === "python" && scope.type === "class_definition" && scope !== first) continue;
       let writes = this.scopes.get(scope.id)?.get(name);

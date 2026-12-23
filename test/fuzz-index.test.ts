@@ -13,6 +13,9 @@
  * Reproducing: the seed is fixed. `EGR_FUZZ_SEED` overrides it and `EGR_FUZZ_RUNS` sets the number of
  * batches (default 30, about 16 files each). A failure prints the seed and the shrunk batch.
  *
+ * Random damage on long snippets does not reach every shape: a file that is ONE definition and ends without a line
+ * end has a syntax tree whose root covers exactly that definition. The last test here goes through those one by one.
+ *
  * Not counted by design, and so not generated here: `.d.ts` files, directories egr never walks
  * (`node_modules` and the like), and a binary file (a NUL byte near the start) that is not source code.
  */
@@ -327,4 +330,48 @@ it(
   // Room for one batch that hangs and one shrinking step that hangs too, so that the report still gets printed
   // before vitest ends the test; CI runners are many times slower than a laptop.
   Math.max(2 * INDEX_LIMIT_MS + SHRINK_LIMIT_MS + 120_000, RUNS * (process.env.CI ? 15_000 : 4_000)),
+);
+
+/** One definition per file, in every language whose scopes egr reads; each calls something the file does not define. */
+const JS_SINGLE = [
+  "function f(){ console.log(1) }",
+  "async function f(){ m.x() }",
+  "function* f(){ m.x() }",
+  "for (const a of b) { function f(){ m.x() } }",
+  "class A { go(){ missing.x() } }",
+  "class A extends B { }",
+  "class A extends B { go(){ this.x(); super.x(); new C().x() } }",
+  "const f = () => { const v = new C(); v.x() }",
+  "{ class A { go(){ v.x() } } }",
+];
+const TS_SINGLE = ["function f(a: Foo){ a.x() }", "abstract class A<T extends B> extends C<T> { constructor(private r: D){ super() } go(){ this.r.x() } }", "namespace N { class A { go(b: B){ b.x() } } }"];
+const SINGLE: Record<string, string[]> = {
+  js: JS_SINGLE,
+  ts: [...JS_SINGLE, ...TS_SINGLE],
+  tsx: [...JS_SINGLE, ...TS_SINGLE, "function F(){ return <div onClick={() => m.x()}/> }"],
+  py: ["class A(B): pass", "def f():\n  m.x()", "async def f(a: B):\n  a.x()", "class A(B):\n  def go(self):\n    self.x(); super().x(); C().x()", "class A:\n  class B(C):\n    r: D\n    def go(self): self.r.x()"],
+};
+/** What three such small files may take: they take a third of a second here. */
+const ONE_FILE_LIMIT_MS = process.env.CI ? 60_000 : 5_000;
+
+it.each(Object.entries(SINGLE).flatMap(([ext, sources]) => sources.map((source): [string, string] => [ext, source])))(
+  "a .%s file that is one definition without a line end is indexed: %j [single-definition]",
+  (ext, source) => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "egr-single-")));
+    try {
+      const home = join(tmp, "home");
+      mkdirSync(home);
+      const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config") };
+      const repo = join(tmp, "repo");
+      mkdirSync(repo);
+      const leads = { plain: "", blank: "\n", blanks: "\n\n  \n" };
+      for (const [name, lead] of Object.entries(leads)) writeFileSync(join(repo, `${name}.${ext}`), lead + source);
+      const r = runEgr(egr.cli, ["index", repo, "--json"], { env: { ...env, ENGRAM_DB: join(tmp, "g.db") }, cwd: tmp, timeoutMs: ONE_FILE_LIMIT_MS });
+      const h = (JSON.parse(r.stdout) as { parseHealth: { clean: number; partial: number; failed: number } }).parseHealth;
+      expect({ status: r.status, clean: h.clean, partial: h.partial, failed: h.failed }).toEqual({ status: 0, clean: 3, partial: 0, failed: 0 });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  },
+  2 * ONE_FILE_LIMIT_MS + 5_000,
 );
