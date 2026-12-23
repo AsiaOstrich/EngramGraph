@@ -52,7 +52,18 @@ import { tagsQuerySourceFor } from "./queries/index.js";
 import { toPosixPath } from "./path-utils.js";
 import { isTestPath } from "./test-path.js";
 import { collectTestBlocks, hasTestBlocks } from "./test-blocks.js";
-import { collectComments, findEnclosingFunction, LITERAL_RECEIVER, qualifyFunctions, runTagQuery } from "./tag-query-engine.js";
+import {
+  collectComments,
+  findEnclosingFunction,
+  LITERAL_RECEIVER,
+  qualifyFunctions,
+  runTagQuery,
+  OWN_RECEIVERS,
+  SUPER_RECEIVER,
+} from "./tag-query-engine.js";
+import { ClassIndex } from "./class-resolve.js";
+import { classHeritage, receiverTypeReader } from "./receiver-type.js";
+export { OWN_RECEIVERS };
 import { extractImportBindings, type ImportBinding } from "./import-bindings.js";
 import { buildImportIndex, isImportedFromOutside, resolveByImport } from "./import-resolve.js";
 import { measureErrorSpan, type FileParseHealth } from "./parse-health.js";
@@ -131,8 +142,9 @@ const PROVIDER = "tree-sitter";
  *     compiler resolves an unqualified in-scope name). A function declared
  *     inside another function is local to it (see {@link resolveInFile}).
  *     Its remaining known failure mode is two same-named definitions in
- *     the SAME scope (e.g. methods of different classes of one file)
- *     colliding onto "last definition wins" — real, but narrow.
+ *     the SAME scope colliding onto "last definition wins". A call ON a
+ *     receiver does not: methods of different classes of one file are told
+ *     apart by the receiver's class, or the call is left unlinked.
  *   - **cross-file-unique** (no same-file match; exactly one function
  *     project-wide has this bare name) — a fundamentally weaker signal:
  *     "there happens to be only one function named this string in the
@@ -337,7 +349,15 @@ export interface RawCall {
    * receiver that is not a plain name chain. Only Python / TypeScript / JavaScript / Go set it (see `receiverOf`).
    */
   receiver?: string;
+  /** The class of the receiver, where the source says (`receiver-type.ts`); only ever beside a `receiver`. */
+  receiverType?: string;
 }
+
+/**
+ * A class of a file as `[name, what it extends, its methods as [name, id]]`. The methods are only there for an
+ * abstract class, whose method ids do not carry the class name; every other class's methods are read from the ids.
+ */
+export type ClassHeritage = [string, string[]] | [string, string[], Array<[string, string]>];
 
 /**
  * An unresolved module-relationship reference (XSPEC-414 R2/R4) — C's
@@ -364,6 +384,8 @@ export interface Extraction {
   implementsEdges: GraphEdge[];
   /** Unresolved call records. */
   rawCalls: RawCall[];
+  /** The classes that extend something, and the abstract classes. */
+  heritage: ClassHeritage[];
   /**
    * The callee names of call sites that have NO enclosing function — package-level initializers and the func literals in
    * them, module top-level code, a class body outside a method. Such a call has no caller node, so no edge can be
@@ -604,14 +626,34 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
   }
   const enclosers = testBlocks.length > 0 ? [...functions, ...testBlocks] : functions;
 
+  const receiverType = receiverTypeReader(language, tree.rootNode);
+  const heritage: ClassHeritage[] = classHeritage(language, tree.rootNode).map((cls) => {
+    if (!cls.abstract) return [cls.name, cls.parents];
+    const own = new Set((cls.node.childForFieldName("body")?.namedChildren ?? []).filter((m) => m.type === "method_definition").map((m) => m.startIndex));
+    const methods = functions.filter((fn) => own.has(fn.node.startIndex)).map((fn): [string, string] => [fn.name, fn.id]);
+    return [cls.name, cls.parents, methods];
+  });
+
   for (const call of callSites) {
     // The old walker only recorded a call when it had a `currentFn` (i.e.
     // was already inside some function) — a call at module top level, or
     // inside a class body but outside any method, was silently dropped.
     // Finding no enclosing function reproduces that gate exactly.
     const enclosing = findEnclosingFunction(enclosers, call.node);
-    if (enclosing) rawCalls.push({ from: enclosing.id, callee: call.name, file: idPath, ...(call.receiver !== undefined ? { receiver: call.receiver } : {}) });
-    else orphanCalls.push(call.name);
+    if (!enclosing) {
+      orphanCalls.push(call.name);
+      continue;
+    }
+    const raw: RawCall = { from: enclosing.id, callee: call.name, file: idPath };
+    if (call.receiver !== undefined) {
+      raw.receiver = call.receiver;
+      const type =
+        call.nameNode && call.receiver !== LITERAL_RECEIVER && call.receiver !== SUPER_RECEIVER && !OWN_RECEIVERS.has(call.receiver)
+          ? receiverType(call.nameNode)
+          : undefined;
+      if (type !== undefined) raw.receiverType = type;
+    }
+    rawCalls.push(raw);
   }
 
   // `// implements XSPEC-NNN` / `/* implements SPEC-NNN */` — a file-level
@@ -639,7 +681,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
 
   const importBindings = extractImportBindings(language, tree.rootNode);
 
-  return { nodes, defines, implementsEdges, rawCalls, orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
+  return { nodes, defines, implementsEdges, rawCalls, heritage, orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
 }
 
 /**
@@ -669,9 +711,6 @@ export function resolveInFile(
   return best || names.get(callee) || "";
 }
 
-/** The receivers that name the caller's own instance or class: Python `self` / `cls`, TypeScript / JavaScript `this`. */
-export const OWN_RECEIVERS: ReadonlySet<string> = new Set(["self", "cls", "this"]);
-
 /**
  * `self.x()` / `cls.x()` / `this.x()`: the method `x` of the class the caller is written in, when that class defines
  * one in this file; `""` otherwise.
@@ -679,6 +718,8 @@ export const OWN_RECEIVERS: ReadonlySet<string> = new Set(["self", "cls", "this"
  * Without it the call went by bare name like any other: to the file's LAST function named `x` (another class of the
  * same file, when two classes define `x`), or to a function in another file. The caller's own class is what the
  * language looks at first; when it does not define `x` (an inherited method) the usual resolution still runs.
+ *
+ * A method the class only inherits, and every other receiver, is {@link ClassIndex}'s job.
  *
  * The class is read from the caller's id, `<module>#<Class>.<method>` (or deeper, `<Class>.<method>.<inner>` for a
  * function inside a method, where `self` is still the method's): the innermost id segment that names a class of
@@ -702,6 +743,27 @@ export function resolveOwnMethod(
     return fnIds.has(target) ? target : "";
   }
   return "";
+}
+
+/**
+ * What a call ON a receiver reaches by its receiver's class, or that nothing should be picked.
+ *
+ *  - `link`: the class tells ({@link ClassIndex.resolve});
+ *  - `ambiguous`: it does not, and the caller's own file has two or more class methods of the name — the
+ *    file's name index would give the last of them, which is no evidence at all;
+ *  - `undefined`: neither, so the call is resolved by name as any other.
+ */
+function resolveMember(
+  classes: ClassIndex,
+  f: FileFacts,
+  from: string,
+  callee: string,
+  receiver: string,
+  receiverType: string | undefined,
+): { kind: "link"; to: string; sameFile: boolean } | { kind: "ambiguous" } | undefined {
+  const hit = classes.resolve(f, from, callee, receiver, receiverType);
+  if (hit) return { kind: "link", to: hit.to, sameFile: hit.file === f };
+  return classes.methodsNamed(f, callee) >= 2 ? { kind: "ambiguous" } : undefined;
 }
 
 /**
@@ -745,23 +807,32 @@ function buildCallEdges(resolved: Array<{ from: string; to: string; tier: CallRe
  * @throws if the source cannot be parsed into a syntax tree.
  */
 export function extractCodeGraph(source: string, opts: ExtractOptions): GraphFragment {
-  const { nodes, defines, implementsEdges, rawCalls, names, nested } = collectExtraction(source, opts);
+  const extraction = collectExtraction(source, opts);
+  const { nodes, defines, implementsEdges, rawCalls, names, nested } = extraction;
   // Single-file extraction only ever resolves against this file's own name
   // map — every resolution here is by construction "same-file" (XSPEC-333
   // R3 OQ-4's higher-confidence tier; see CALLS_CONFIDENCE's module doc).
-  // The receiver rules of `resolveFacts` apply here too: a method called on a literal is the language's own, and
-  // `self.x()` goes to the caller's own class first.
+  // The receiver rules of `resolveFacts` apply here too: a method called on a literal is the language's own,
+  // `self.x()` goes to the caller's own class first, and a method the receiver's class does not settle is not picked
+  // among several of one file.
   const moduleId = toPosixPath(opts.idPath ?? opts.filePath);
-  const fnIds = new Set(nodes.filter((n) => n.label === "Function").map((n) => n.id));
-  const classIds = new Set(nodes.filter((n) => n.label === "Class").map((n) => n.id));
-  const resolved = rawCalls
-    .filter((c) => c.receiver !== LITERAL_RECEIVER)
-    .map((c) => ({
-      from: c.from,
-      to: resolveOwnMethod(c.from, c.callee, c.receiver, moduleId, fnIds, classIds) || resolveInFile(c.from, c.callee, names, nested),
-      tier: "same-file" as const,
-    }))
-    .filter((c) => c.to);
+  const language = opts.language ?? detectLanguage(toPosixPath(opts.filePath))!;
+  const facts = factsOf(extraction, language, {} as FileParseHealth, moduleId); // the resolution never reads the health record
+  const classes = new ClassIndex(buildImportIndex([facts]));
+  const fnIds = new Set(facts.fnIds);
+  const classIds = new Set(facts.classIds);
+  const resolved: Array<{ from: string; to: string; tier: CallResolutionTier }> = [];
+  for (const c of rawCalls) {
+    if (c.receiver === LITERAL_RECEIVER) continue;
+    let to = resolveOwnMethod(c.from, c.callee, c.receiver, moduleId, fnIds, classIds);
+    if (!to && c.receiver !== undefined) {
+      const member = resolveMember(classes, facts, c.from, c.callee, c.receiver, c.receiverType);
+      if (member?.kind === "ambiguous") continue;
+      if (member) to = member.to;
+    }
+    to ||= resolveInFile(c.from, c.callee, names, nested);
+    if (to) resolved.push({ from: c.from, to, tier: "same-file" });
+  }
   return { nodes, edges: [...defines, ...buildCallEdges(resolved), ...implementsEdges] };
 }
 
@@ -862,10 +933,13 @@ export interface FileFacts {
   /** Functions declared inside another function, as {@link Extraction.nested}. Absent in state an older egr wrote. */
   nested?: Array<[string, string]>;
   /**
-   * Unresolved calls aggregated per (caller id, callee name, receiver): `[from, callee, how many call sites, receiver?]`.
+   * Unresolved calls aggregated per (caller id, callee name, receiver, receiver's class):
+   * `[from, callee, how many call sites, receiver?, class?]`.
    * The receiver is absent for a bare call and in state an older egr wrote; see {@link RawCall.receiver}.
    */
-  calls: Array<[string, string, number] | [string, string, number, string]>;
+  calls: CallFact[];
+  /** {@link Extraction.heritage}. Absent when the file has none. */
+  heritage?: ClassHeritage[];
   /**
    * Callee names of call sites with no enclosing function, with how many sites each: `[callee, count]` (see
    * {@link Extraction.orphanCalls}). Absent when there are none, and in state an older egr wrote (which the state
@@ -880,6 +954,9 @@ export interface FileFacts {
   health: FileParseHealth;
 }
 
+/** One entry of {@link FileFacts.calls}. */
+export type CallFact = [string, string, number] | [string, string, number, string] | [string, string, number, string, string];
+
 /** The Module id a file's facts describe: its `moduleId`, else its relative `path`. */
 export function moduleIdOf(f: Pick<FileFacts, "path" | "moduleId">): string {
   return f.moduleId ?? f.path;
@@ -887,12 +964,14 @@ export function moduleIdOf(f: Pick<FileFacts, "path" | "moduleId">): string {
 
 /** Reduce a per-file {@link Extraction} to the {@link FileFacts} resolution needs. */
 export function factsOf(ex: Extraction, language: SupportedLanguage, health: FileParseHealth, path: string, hash?: string, moduleId?: string): FileFacts {
-  const callCounts = new Map<string, [string, string, number] | [string, string, number, string]>();
+  const callCounts = new Map<string, CallFact>();
   for (const c of ex.rawCalls) {
-    const key = `${c.from}\u0000${c.callee}\u0000${c.receiver === undefined ? "" : `.${c.receiver}`}`;
+    const key = `${c.from}\u0000${c.callee}\u0000${c.receiver === undefined ? "" : `.${c.receiver}`}\u0000${c.receiverType ?? ""}`;
     const hit = callCounts.get(key);
     if (hit) hit[2] += 1;
-    else callCounts.set(key, c.receiver === undefined ? [c.from, c.callee, 1] : [c.from, c.callee, 1, c.receiver]);
+    else if (c.receiver === undefined) callCounts.set(key, [c.from, c.callee, 1]);
+    else if (c.receiverType === undefined) callCounts.set(key, [c.from, c.callee, 1, c.receiver]);
+    else callCounts.set(key, [c.from, c.callee, 1, c.receiver, c.receiverType]);
   }
   const orphanCounts = new Map<string, number>();
   for (const name of ex.orphanCalls) orphanCounts.set(name, (orphanCounts.get(name) ?? 0) + 1);
@@ -907,6 +986,7 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     names: [...ex.names.entries()],
     ...(ex.nested.length > 0 ? { nested: ex.nested } : {}),
     calls: [...callCounts.values()],
+    ...(ex.heritage.length > 0 ? { heritage: ex.heritage } : {}),
     ...(orphanCounts.size > 0 ? { orphanCalls: [...orphanCounts] } : {}),
     ...(ex.importBindings.length > 0 ? { bindings: ex.importBindings } : {}),
     imports: ex.rawImports.map((i) => i.target),
@@ -953,6 +1033,9 @@ export type DroppedCalls = Record<string, { ambiguous?: number; topLevel?: numbe
  *
  *  - a method called on a literal is dropped (the language's own method), and `self.x()` resolves to the caller's
  *    own class's `x` first ({@link resolveOwnMethod}),
+ *  - a call on a receiver goes to the method of the receiver's class or of what it extends, where the source tells
+ *    the class ({@link ClassIndex}); where it does not and the caller's file has two or more class methods of the
+ *    name, it is dropped as ambiguous unless an import names one,
  *  - a call the file's imports place outside the project (`from urllib.parse import urlencode`, `import json` +
  *    `json.dumps()`) is dropped (`isImportedFromOutside`), unless a bare call names a function the file itself defines,
  *  - a call resolves to a same-file definition first (lexical shadowing),
@@ -988,6 +1071,7 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
   }
 
   const importIndex = buildImportIndex(facts);
+  const classes = new ClassIndex(importIndex);
   const resolved: Array<{ from: string; to: string; tier: CallResolutionTier; count: number }> = [];
   let ambiguous = 0;
   let unresolved = 0;
@@ -1001,7 +1085,7 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
     const fnIds = new Set(f.fnIds);
     const classIds = new Set(f.classIds);
     const nested = nestedByFile.get(f.path) ?? [];
-    for (const [from, callee, count, receiver] of f.calls) {
+    for (const [from, callee, count, receiver, receiverType] of f.calls) {
       // A method called on a literal (`"".join()`, `b"".decode()`) is the language's own, never a project function.
       if (receiver === LITERAL_RECEIVER) {
         unresolved += count;
@@ -1016,6 +1100,22 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
       // The file's imports say the callee comes from outside the project (`from urllib.parse import urlencode`,
       // `import json` + `json.dumps()`): a project function that happens to carry the name is not it.
       const outside = isImportedFromOutside(importIndex, f, receiver, callee);
+      // A call ON something: the class of the receiver, before any match by name alone.
+      const member = receiver === undefined || outside ? undefined : resolveMember(classes, f, from, callee, receiver, receiverType);
+      if (member?.kind === "link") {
+        resolved.push({ from, to: member.to, tier: member.sameFile ? "same-file" : "import", count });
+        continue;
+      }
+      if (member) {
+        // Several methods of this file carry the name: only an import that names one (`util.render()`) may pick.
+        const viaImport = resolveByImport(importIndex, f, receiver, callee, globalIndex.get(callee) ?? new Set());
+        if (viaImport) resolved.push({ from, to: viaImport, tier: "import", count });
+        else {
+          ambiguous += count;
+          drop(callee, "ambiguous", count);
+        }
+        continue;
+      }
       // Same file first: a function declared in the caller (or a function around it), then the file's own names.
       const local = resolveInFile(from, callee, localByFile.get(f.path) ?? new Map(), nested);
       if (local) {

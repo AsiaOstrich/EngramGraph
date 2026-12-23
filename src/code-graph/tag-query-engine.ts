@@ -96,6 +96,12 @@ const LITERAL_NODE_TYPES = new Set([
   "regex",
 ]);
 
+/** The receivers that name the caller's own instance or class: Python `self` / `cls`, TypeScript / JavaScript `this`. */
+export const OWN_RECEIVERS: ReadonlySet<string> = new Set(["self", "cls", "this"]);
+
+/** `receiver` of a call on the parent class: TypeScript / JavaScript `super.x()`, Python `super().x()`. */
+export const SUPER_RECEIVER = "super";
+
 /**
  * Member-access node types of the grammars whose imports egr reads (Python `attribute`, TypeScript / JavaScript
  * `member_expression`, Go `selector_expression`) -> the field holding the thing the member is read from.
@@ -141,6 +147,7 @@ export function receiverOf(nameNode: Parser.SyntaxNode): string | undefined {
   if (!object) return UNKNOWN_RECEIVER;
   // A literal receiver is told apart from any other unplain one: no project function can be called on it.
   if (LITERAL_NODE_TYPES.has(object.type)) return LITERAL_RECEIVER;
+  if (object.type === "call" && object.childForFieldName("function")?.text === "super") return SUPER_RECEIVER;
   return chainText(object);
 }
 

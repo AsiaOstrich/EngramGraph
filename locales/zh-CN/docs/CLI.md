@@ -166,8 +166,21 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   对文件自己定义的函数做的裸调用，仍然连到那个定义。从项目外模块取出一个名称再在它上面调用
   （`from flask import current_app` 之后的 `current_app.f()`）不在范围内：它可能是项目类的对象。
 
-`self.x()` / `cls.x()` / `this.x()` 会先连到调用方所在类的方法 `x`（该类在同一文件定义了它时）；
-以前是连到该文件最后一个名叫 `x` 的函数，可能属于另一个类。
+源代码看得出接收者是哪个类时，对接收者的调用按类解析（Python、TypeScript、JavaScript）：
+
+- `self.x()` / `cls.x()` / `this.x()` 连到调用方所在类的方法 `x`，该类没有时查找它继承的类；
+  `super.x()` / `super().x()` 从父类查起。父类在同一文件内查找，也会沿项目内的 import 查找；
+  Python 多重继承按 Python 的顺序查找。
+- `new C().x()`、`C().x()`、`C.x()`，类有写明的局部变量或参数（`const o = new C()`、`o = C()`、
+  `o: C`、`C | null`、`Optional[C]`），以及字段类有写明的 `this.f.x()` / `self.f.x()`，
+  连到 `C`（或 `C` 所继承类）的方法。
+
+同一个变量被写入两个类，或被写入读不出类的值而且没有类型标注时，不猜。类判断不出来、而调用方自己的
+文件里有两个以上名叫 `x` 的类方法时，一个都不挑：记为 `ambiguous`（`affected-tests` 会说出来），
+除非有 import 指明是哪一个（`util.x()`）。只有一个同名方法时照旧连上。接口不是类：以接口标注的接收者
+判断不出来。用 default import（`import Base from "./base"`）、`require`、包名或 `tsconfig` 路径别名
+引入的父类或类不会追踪。以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby
+与其他语言没有这些规则：调用仍按名称匹配，所以同一文件有两个类的方法同名时，可能连错。
 
 在类型无从判断的接收者上调用（`value.decode()`、`transport.handle_request()`、`f().decode()`），
 全项目只有一个函数叫这个名字时仍然会连上，因为它可能是真的调用者；但 `confidence` 是 0.4，

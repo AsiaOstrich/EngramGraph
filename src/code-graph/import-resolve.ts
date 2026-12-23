@@ -67,7 +67,9 @@ export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
   for (const f of facts) {
     byPath.set(f.path, f);
     fnIds.set(f, new Set(f.fnIds));
-    classIds.set(f, new Set(f.classIds));
+    // an abstract class has no Class node, but it is a class another file can import and extend
+    const abstract = (f.heritage ?? []).filter((h) => h.length === 3).map((h) => `${f.moduleId ?? f.path}#class:${h[0]}`);
+    classIds.set(f, new Set([...f.classIds, ...abstract]));
   }
 
   // Python: which directories are packages, then the dotted names each file answers to.
@@ -270,6 +272,34 @@ export function isImportedFromOutside(ix: ImportIndex, from: FileFacts, receiver
   const b = bindingOf(from, receiver.split(".")[0]!);
   if (!b || b === "conflict" || b[0] === "*" || b[2] !== "") return false;
   return isOutsideModule(ix, from, b[1]);
+}
+
+// -- an imported class -----------------------------------------------------------------------------------------------
+
+/**
+ * The class a name means through the file's imports: `C` (`from m import C`, `import { C } from "./m"`) or `ns.C`
+ * (`import * as ns`, `import m`). The caller checks that the definition found is a class.
+ */
+export function resolveImportedClass(ix: ImportIndex, from: FileFacts, name: string): { file: FileFacts; name: string } | undefined {
+  if (!from.bindings?.length) return undefined;
+  const segments = name.split(".");
+  const last = segments.pop()!;
+  const head = bindingOf(from, segments[0] ?? last);
+  if (!head || head === "conflict" || head[0] === "*" || head[2] === "default") return undefined;
+  if (segments.length === 0) {
+    const target = head[2] === "" ? undefined : resolveModule(ix, from, head[1]);
+    const hit = target ? lookupExport(ix, target, head[2]) : undefined;
+    return hit?.kind === "def" ? { file: hit.file, name: hit.name } : undefined;
+  }
+  let module: FileFacts | undefined;
+  if (head[2] === "") module = resolveModule(ix, from, [head[1], ...segments.slice(1)].join("."));
+  else if (segments.length === 1) {
+    const target = resolveModule(ix, from, head[1]);
+    const via = target ? lookupExport(ix, target, head[2]) : undefined;
+    module = via?.kind === "module" ? via.file : resolveModule(ix, from, joinSpec(head[1], head[2]));
+  }
+  const hit = module ? lookupExport(ix, module, last) : undefined;
+  return hit?.kind === "def" ? { file: hit.file, name: hit.name } : undefined;
 }
 
 // -- the call -------------------------------------------------------------------------------------------------------

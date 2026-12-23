@@ -360,9 +360,29 @@ however unique the name is; they are counted under `unresolved`:
   current_app` then `current_app.f()`) is not covered: it can be an object of a
   project class.
 
-`self.x()` / `cls.x()` / `this.x()` goes to the method `x` of the class the
-caller is written in when that class defines one in the same file (before, it
-went to the file's last function named `x`, which may belong to another class).
+A call on a receiver goes by the class of the receiver where the source says it
+(Python, TypeScript, JavaScript):
+
+- `self.x()` / `cls.x()` / `this.x()` goes to the method `x` of the class the
+  caller is written in, else of what that class extends; `super.x()` /
+  `super().x()` starts at the parent. Parents are followed in the file and
+  through the project's own imports, several Python parents in Python's order.
+- `new C().x()`, `C().x()`, `C.x()`, a local variable or parameter whose class is
+  written down (`const o = new C()`, `o = C()`, `o: C`, `C | null`,
+  `Optional[C]`) and `this.f.x()` / `self.f.x()` whose field's class is written
+  down go to the method of `C`, or of what `C` extends.
+
+A variable written with two classes, or with something that cannot be read and no
+annotation, is not guessed. When the class cannot be told and the caller's own
+file has two or more class methods called `x`, none of them is picked: the call is
+counted as `ambiguous` (and `affected-tests` says so), unless an import names one
+(`util.x()`). With one such method it is linked as before. An interface is not a
+class: a receiver typed by one is not told. A parent or class brought in by a
+default import (`import Base from "./base"`), a `require`, a package name or a
+`tsconfig` path alias is not followed. Before this, every such call went to the
+file's last function named `x`. Go, PHP, C#, Java, Ruby and the other languages
+do not have these rules: a call there is still matched by name, so in a file where
+two classes have a method of one name it can reach the wrong one.
 
 A call on a receiver whose type nothing here can tell (`value.decode()`,
 `transport.handle_request()`, `f().decode()`) is still linked when only one

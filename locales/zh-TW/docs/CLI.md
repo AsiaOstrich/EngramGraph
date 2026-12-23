@@ -166,8 +166,21 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   對檔案自己定義的函式做的裸呼叫，仍然連到那個定義。從專案外模組取出一個名稱再在它上面呼叫
   （`from flask import current_app` 後的 `current_app.f()`）不在範圍內：它可能是專案類別的物件。
 
-`self.x()` / `cls.x()` / `this.x()` 會先連到呼叫端所在類別的方法 `x`（該類別在同一檔定義了它時）；
-以前是連到該檔最後一個名叫 `x` 的函式，可能屬於另一個類別。
+原始碼看得出接收者是哪個類別時，對接收者的呼叫依類別解析（Python、TypeScript、JavaScript）：
+
+- `self.x()` / `cls.x()` / `this.x()` 連到呼叫端所在類別的方法 `x`，該類別沒有時找它繼承的類別；
+  `super.x()` / `super().x()` 從父類別找起。父類別在同一檔內找，也會沿專案內的 import 找；
+  Python 多重繼承依 Python 的順序找。
+- `new C().x()`、`C().x()`、`C.x()`，類別有寫明的區域變數或參數（`const o = new C()`、`o = C()`、
+  `o: C`、`C | null`、`Optional[C]`），以及欄位類別有寫明的 `this.f.x()` / `self.f.x()`，
+  連到 `C`（或 `C` 所繼承類別）的方法。
+
+同一個變數被寫入兩個類別，或被寫入讀不出類別的值而且沒有型別標註時，不猜。類別判斷不出來、而呼叫端
+自己的檔案裡有兩個以上名叫 `x` 的類別方法時，一個都不挑：記為 `ambiguous`（`affected-tests` 會說出來），
+除非有 import 指明是哪一個（`util.x()`）。只有一個同名方法時照舊連上。介面不是類別：以介面標註的接收者
+判斷不出來。用 default import（`import Base from "./base"`）、`require`、套件名稱或 `tsconfig` 路徑別名
+帶進來的父類別或類別不會追。以前這類呼叫一律連到該檔最後一個名叫 `x` 的函式。Go、PHP、C#、Java、Ruby
+與其他語言沒有這些規則：呼叫仍依名稱比對，所以同一檔有兩個類別的方法同名時，可能連錯。
 
 在型別無從判斷的接收者上呼叫（`value.decode()`、`transport.handle_request()`、`f().decode()`），
 全專案只有一個函式叫這個名字時仍然會連上，因為它可能是真的呼叫者；但 `confidence` 是 0.4，

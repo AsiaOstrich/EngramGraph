@@ -79,8 +79,11 @@ import { grammarVersions, type ParseManifest } from "./parse-manifest.js";
  * 4: a test file's anonymous `it` / `describe` callbacks became function nodes (XSPEC-544), so the nodes and calls of an
  * unchanged test file differ from what an older egr wrote: the first `--incremental` run after upgrading parses every file again.
  * 5: a file's call sites outside every function are kept (`FileFacts.orphanCalls`), for `egr affected-tests`: an older state has none, and "none" is not what it would mean.
+ * 6: a call keeps its receiver's class and a file what its classes extend (`FileFacts.heritage`), and a call on a
+ * receiver is resolved by them. An edge an older egr wrote by name alone would otherwise be resolved the new way on
+ * both sides of the difference and stay in the graph.
  */
-export const STATE_VERSION = 5;
+export const STATE_VERSION = 6;
 
 /** One index root's remembered facts. */
 export interface RootState {
