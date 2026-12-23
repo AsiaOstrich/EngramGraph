@@ -207,7 +207,7 @@ describe("release-compat-check.yml resolve step, run for real", () => {
     const r = runResolve({ EVENT_NAME: "workflow_run", PUBLISHED_REF: "v9.9.9" }, []);
     expect(r.status).toBe(1);
     expect(r.output).toBe("");
-    expect(r.asked).toHaveLength(20);
+    expect(r.asked).toHaveLength(60);
     expect(r.stdout).toContain("NO platform was tested");
   });
 
@@ -216,7 +216,7 @@ describe("release-compat-check.yml resolve step, run for real", () => {
     const r = runResolve({ EVENT_NAME: "workflow_run", PUBLISHED_REF: "v0.16.0" }, ["engramgraph@0.16.0"], []);
     expect(r.status).toBe(1);
     expect(r.output).toBe(""); // package-spec was NOT handed to the matrix
-    expect(r.asked).toHaveLength(20);
+    expect(r.asked).toHaveLength(60);
     expect(r.stdout).toContain("NO platform was tested");
     expect(r.stdout).toContain("UNVERIFIED");
     expect(r.stdout).toContain("does not download yet");
