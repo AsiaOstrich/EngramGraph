@@ -43,17 +43,21 @@ let scipOut: string;
 
 const files: Record<string, string> = {
   "pkg/__init__.py": "\n",
-  // two classes of one file define `decode`; `flush` calls its OWN class's
+  // two classes of one file define `feed`, and `flush` calls its OWN class's; only one class of the project defines
+  // `decode`, which is what keeps a receiver nothing is known about linked to it (with two, nothing is picked)
   "pkg/_decoders.py": [
     "class IdentityDecoder:",
-    "    def decode(self, data):",
+    "    def feed(self, data):",
     "        return data",
     "",
     "    def flush(self):",
-    '        return self.decode(b"")',
+    '        return self.feed(b"")',
     "",
     "",
     "class GZipDecoder:",
+    "    def feed(self, data):",
+    "        return data",
+    "",
     "    def decode(self, data):",
     "        return data",
     "",
@@ -254,9 +258,9 @@ type Occ = [path: string, needle: string, token: string, symbol: string, definit
 
 const occurrences: Occ[] = [
   // definitions
-  ["pkg/_decoders.py", "class IdentityDecoder:\n    def decode", "decode", sym("pkg._decoders", "IdentityDecoder#decode()."), true],
+  ["pkg/_decoders.py", "class IdentityDecoder:\n    def feed", "feed", sym("pkg._decoders", "IdentityDecoder#feed()."), true],
   ["pkg/_decoders.py", "def flush", "flush", sym("pkg._decoders", "IdentityDecoder#flush()."), true],
-  ["pkg/_decoders.py", "class GZipDecoder:\n    def decode", "decode", sym("pkg._decoders", "GZipDecoder#decode()."), true],
+  ["pkg/_decoders.py", "    def decode", "decode", sym("pkg._decoders", "GZipDecoder#decode()."), true],
   ["pkg/_auth.py", "def basic_auth", "basic_auth", sym("pkg._auth", "basic_auth()."), true],
   ["pkg/_auth.py", "def plain_bytes", "plain_bytes", sym("pkg._auth", "plain_bytes()."), true],
   ["pkg/_stream.py", "def decompress", "decompress", sym("pkg._stream", "decompress()."), true],
@@ -272,7 +276,7 @@ const occurrences: Occ[] = [
   ["pkg/_models.py", "def close", "close", sym("pkg._models", "Response#close()."), true],
   ["pkg/_client.py", "def send", "send", sym("pkg._client", "Client#send()."), true],
   // references
-  ["pkg/_decoders.py", "self.decode(", "decode", sym("pkg._decoders", "IdentityDecoder#decode().")],
+  ["pkg/_decoders.py", "self.feed(", "feed", sym("pkg._decoders", "IdentityDecoder#feed().")],
   ["pkg/_auth.py", "b64encode(user)", "b64encode", `${STDLIB} base64/b64encode().`],
   ["pkg/_auth.py", "b64encode(user).decode()", "decode", `${STDLIB} builtins/bytes#decode().`],
   ["pkg/_auth.py", 'value.decode("ascii")', "decode", `${STDLIB} builtins/bytes#decode().`, false, true],
@@ -425,7 +429,7 @@ describe("a built-in method is not a call to the project's function of that name
     expect(files).not.toContain("pkg/_literal.py");
     expect(files).toContain("pkg/_stream.py");
     expect(files).toContain("pkg/_untyped.py");
-    // `--file` asks about the same definitions here (both `decode` sit in _decoders.py) and gives the same answer
+    // `--file` asks about the same definitions here (the one `decode` sits in _decoders.py) and gives the same answer
     expect(callerFiles(dbScip, "decode", "pkg/_decoders.py")).toEqual(files);
     expect(scipOut).toMatch(/name-matched call\(s\) replaced by what the SCIP index resolved/);
   });
@@ -482,8 +486,8 @@ describe("outside-import edge cases and TypeScript (egr callers / callees)", () 
 });
 
 describe("`self.x()` reaches the caller's own class (egr callees / callers)", () => {
-  it("no SCIP: `self.decode()` in IdentityDecoder goes to IdentityDecoder.decode, not to the file's last `decode` [collide-self-own-class]", () => {
-    expect(rows(dbPlain, "callees", "flush").map((r) => r.id)).toEqual(["pkg/_decoders.py#IdentityDecoder.decode"]);
+  it("no SCIP: `self.feed()` in IdentityDecoder goes to IdentityDecoder.feed, not to the file's last `feed` [collide-self-own-class]", () => {
+    expect(rows(dbPlain, "callees", "flush").map((r) => r.id)).toEqual(["pkg/_decoders.py#IdentityDecoder.feed"]);
   });
 
   it("guard (already true before this change): `--file` keeps a same-file `self.close()` apart from another file's `close` [collide-self-file-guard]", () => {
@@ -609,10 +613,10 @@ describe("a SCIP overlay is not remembered by a later index without it (egr inde
 });
 
 describe("an existing graph holds an edge the current rules no longer draw; the next full index removes it (egr index; dev-platform #509)", () => {
-  // The edge an earlier egr drew and this one does not: `ascii_text` calling `IdentityDecoder.decode` through `b"abc".decode()`.
+  // The edge an earlier egr drew and this one does not: `ascii_text` calling `GZipDecoder.decode` through `b"abc".decode()`.
   // It is written into the graph here by hand (the only way to have "an edge an earlier egr wrote" without an earlier egr).
   const STALE_FROM = "pkg/_literal.py#ascii_text";
-  const STALE_TO = "pkg/_decoders.py#IdentityDecoder.decode";
+  const STALE_TO = "pkg/_decoders.py#GZipDecoder.decode";
 
   async function plantStaleEdge(db: string): Promise<void> {
     const conn = GraphConnection.open(db);
