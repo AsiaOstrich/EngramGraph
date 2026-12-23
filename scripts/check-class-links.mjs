@@ -10,21 +10,31 @@
 // An edge is wrong when every call of that method in the caller is one the other side can tell, and none of them
 // reaches the edge's target. What the other side cannot tell is counted, never passed over.
 //
-// Two kinds of edge are counted apart and do not fail the run, because no class was read for them: those at the
-// confidence of a bare name match (0.4), and those where egr could not tell the receiver's class and took the one
-// function of the name in the file. To know which these are, the script runs egr's own source with a note taken of
-// every answer of `ClassIndex.resolve`; with --dist there is no such note and every edge above 0.4 counts.
+// Every edge is counted, whatever its confidence, because `egr callers` shows none. Two kinds are counted apart and do
+// not fail a plain run, because no class was read for them: a bare name match (0.4), and the one function of the name in
+// the file where egr could not tell the receiver's class. To know which these are, the script runs egr's own source with
+// a note taken of every answer of `ClassIndex.resolve`; with --dist there is no such note.
+//
+// Looking at the edges alone says nothing about a caller that is no longer listed. --against <dist> asks an older build
+// of egr as well and compares both ways: every edge that is gone and every edge that is new is put to the other side.
+// A right edge that is gone fails the run, and so does a new wrong one, whatever led to it. Where several methods can be
+// meant (`n.render()` for a union or a base class, `self.x()` in a mixin whose subclasses each have an `x`), an edge to
+// one of them that is gone is counted apart: egr picks none there, and the older one had the last of the file.
 //
 // Usage:
 //   node scripts/check-class-links.mjs <dir> [<dir> ...]       check every source file below each directory
 //     --limit <n>      only the first n files, sorted by path
 //     --dist <dir>     ask a build of egr instead of the source here (to compare with an older one)
-//     --max-show <n>   how many wrong edges to print (default 20)
+//     --against <dir>  a build of an older egr: also list the edges it has that are gone, and the ones it has not
+//     --max-show <n>   how many edges of a kind to print (default 20)
 //     --show-names     print the wrong edges that no class was read for as well
 //     --json           machine-readable output
 //   node scripts/check-class-links.mjs --self-test             check that the script itself can tell right from wrong
 //
-// Exit code: 0 no wrong edge | 1 wrong edges | 2 could not measure (no files, no Python, no build)
+// Files below a `node_modules` are a library to the TypeScript checker, which then reads them differently: copy a package
+// out of there first. Declaration files (`.d.ts`) are not looked at, as egr does not index them.
+//
+// Exit code: 0 no wrong edge (and no right one gone) | 1 there is one | 2 could not measure (no files, no Python, no build)
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -37,7 +47,8 @@ import ts from "typescript";
 const here = dirname(fileURLToPath(import.meta.url));
 const NAME_MATCH = 0.4;
 const SKIPPED_DIRS = new Set(["node_modules", ".git", "dist", "coverage"]);
-const JS_LIKE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const JS_LIKE = /(?<!\.d)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const DECLARATIONS = /\.d\.(ts|mts|cts)$/;
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -51,6 +62,7 @@ const flag = (name) => {
 };
 const limit = Number(option("--limit", "0"));
 const dist = option("--dist", undefined);
+const against = option("--against", undefined);
 const maxShow = Number(option("--max-show", "20"));
 const asJson = flag("--json");
 const showNames = flag("--show-names");
@@ -64,12 +76,14 @@ function cannotMeasure(why) {
 /** `caller\ntarget` of every link that egr made because it knew the receiver's class; `undefined` with --dist. */
 let byClass;
 
+async function loadBuild(dir) {
+  const entry = join(resolve(dir), "index.js");
+  if (!existsSync(entry)) cannotMeasure(`${entry} does not exist`);
+  return (await import(pathToFileURL(entry).href)).extractProject;
+}
+
 async function loadEgr() {
-  if (dist !== undefined) {
-    const entry = join(resolve(dist), "index.js");
-    if (!existsSync(entry)) cannotMeasure(`${entry} does not exist`);
-    return (await import(pathToFileURL(entry).href)).extractProject;
-  }
+  if (dist !== undefined) return loadBuild(dist);
   // inside the repository, so that the packages egr imports are found; `dist-test-*` is ignored by git
   const repo = join(here, "..");
   const out = mkdtempSync(join(repo, "dist-test-links-"));
@@ -125,7 +139,7 @@ function sourceFiles(root) {
 
 /** egr's functions by id, with every line a definition of that id starts on, and its CALLS edges. */
 function egrGraph(extractProject, root, files) {
-  const { fragment } = extractProject(files.map((path) => ({ path, source: readFileSync(join(root, path), "utf8") })));
+  const { fragment } = extractProject(files.map((path) => ({ path, source: readFileSync(join(root, path), "utf8") })), { root });
   const functions = new Map();
   const classes = new Set();
   for (const n of fragment.nodes) {
@@ -175,10 +189,12 @@ function typescriptSites(root, files) {
   const sites = new Map();
   const above = new Map();
   if (mine.length === 0) return { sites, above };
-  const program = ts.createProgram(
-    mine.map((f) => join(root, f)),
-    { allowJs: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve, strict: true },
-  );
+  const options = { allowJs: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve, strict: true };
+  // `./x` is to be the `x.js` that is read here, not an `x.d.ts` beside it
+  const host = ts.createCompilerHost(options);
+  const onDisk = host.fileExists;
+  host.fileExists = (path) => !(DECLARATIONS.test(path) && path.startsWith(`${root}/`)) && onDisk(path);
+  const program = ts.createProgram(mine.map((f) => join(root, f)), options, host);
   const checker = program.getTypeChecker();
   const known = new Set(mine);
   const place = (node) => {
@@ -202,7 +218,9 @@ function typescriptSites(root, files) {
       if (d.initializer) reached.add(place(d.initializer));
       if (d.name) reached.add(place(d.name));
     }
-    return { verdict: "told", reached };
+    // overloads stand in one class; declarations in several mean an object of one of several types
+    const owners = new Set(declarations.filter((d) => place(d) !== undefined).map((d) => d.parent));
+    return { verdict: owners.size > 1 ? "several" : "told", reached };
   };
   const visit = (file, source) => (node) => {
     const called = ts.isCallExpression(node) ? (ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression) : undefined;
@@ -242,55 +260,78 @@ function typescriptSites(root, files) {
   return { sites, above };
 }
 
-function check(extractProject, root) {
+/**
+ * What the other side says of one edge of a graph: `right`, `several` (one of those that can be meant: the object is
+ * of one of several classes, or of a subclass that overrides the method), `wrong` (with the lines it `expected`),
+ * `untold`, or `outside`: into a class that only the function around it can reach.
+ */
+function judge(graph, sides, e) {
+  const around = functionAround(graph, e.to);
+  if (around && e.from !== around && !e.from.startsWith(`${around}.`)) return { verdict: "outside", local: true };
+  const file = fileOf(e.from);
+  const method = methodOf(e.to);
+  const caller = graph.functions.get(e.from);
+  const sites = file.endsWith(".py") ? sides.python.sites.get(`${e.from}\n${method}`) : sides.script.sites.get(`${file}\n${method}`)?.filter((s) => caller && s.line >= caller.start && s.line <= caller.end);
+  const targets = (graph.functions.get(e.to)?.lines ?? []).map((l) => `${fileOf(e.to)}:${l}`);
+  const local = around !== undefined;
+  const reaching = sites?.filter((s) => targets.some((t) => s.reached.has(t))) ?? [];
+  if (reaching.some((s) => s.verdict === "told")) return { verdict: "right", local, targets };
+  if (reaching.length > 0 || sites?.some((s) => targets.some((t) => [...(sides.script.above.get(t) ?? [])].some((o) => s.reached.has(o))))) return { verdict: "several", local, targets };
+  if (!sites || sites.length === 0 || sites.some((s) => s.verdict === "unknown")) return { verdict: "untold", local };
+  return { verdict: "wrong", local, expected: [...new Set(sites.flatMap((s) => [...s.reached]))] };
+}
+
+const edgeKey = (e) => `${e.from}\n${e.to}`;
+
+/** The edges only one of two graphs has, by what the other side says of them. */
+function onlyIn(graph, other, sides) {
+  const has = new Set(other.edges.map(edgeKey));
+  const out = { right: [], several: [], wrong: [], untold: [] };
+  for (const e of graph.edges) {
+    if (has.has(edgeKey(e))) continue;
+    const { verdict, expected } = judge(graph, sides, e);
+    out[verdict === "outside" ? "wrong" : verdict].push({ ...e, ...(expected ? { expected } : {}) });
+  }
+  return out;
+}
+
+function check(extractProject, root, older) {
   const files = sourceFiles(root);
   if (files.length === 0) cannotMeasure(`no source file below ${root}`);
   const graph = egrGraph(extractProject, root, files);
-  const python = pythonSites(root, files);
-  const script = typescriptSites(root, files);
-  const result = { root, files: files.length, edges: graph.edges.length, toLocalClass: 0, agreed: 0, guesses: { agreed: 0, wrong: [] }, notJudged: 0, notJudgedByClass: 0, notRead: python.unparsed, missing: [], wrong: [], wrongByName: [] };
+  const sides = { python: pythonSites(root, files), script: typescriptSites(root, files) };
+  const result = { root, files: files.length, edges: graph.edges.length, toLocalClass: 0, agreed: 0, guesses: { agreed: 0, wrong: [] }, notJudged: 0, notJudgedByClass: 0, notRead: sides.python.unparsed, missing: [], wrong: [], wrongByName: [] };
   const reachedByEdge = new Set();
   for (const e of graph.edges) {
-    const around = functionAround(graph, e.to);
-    if (around) {
-      result.toLocalClass++;
-      if (e.from !== around && !e.from.startsWith(`${around}.`)) {
-        result.wrong.push({ rule: "local-class", ...e });
-        continue;
-      }
-    }
-    const file = fileOf(e.from);
-    const isPython = file.endsWith(".py");
-    const method = methodOf(e.to);
-    const caller = graph.functions.get(e.from);
-    const sites = isPython ? python.sites.get(`${e.from}\n${method}`) : script.sites.get(`${file}\n${method}`)?.filter((s) => caller && s.line >= caller.start && s.line <= caller.end);
-    const targets = (graph.functions.get(e.to)?.lines ?? []).map((l) => `${fileOf(e.to)}:${l}`);
-    const reaches = (s) => targets.some((t) => s.reached.has(t) || [...(script.above.get(t) ?? [])].some((o) => s.reached.has(o)));
-    const agreed = sites?.some(reaches) ?? false;
-    if (agreed) for (const t of targets) reachedByEdge.add(`${e.from}\n${t}`);
-    if (!sites || sites.length === 0 || (!agreed && sites.some((s) => s.verdict === "unknown"))) {
+    const said = judge(graph, sides, e);
+    const read = byClass === undefined ? e.confidence > NAME_MATCH : byClass.has(edgeKey(e));
+    if (said.local) result.toLocalClass++;
+    if (said.verdict === "outside") result.wrong.push({ rule: "local-class", ...e });
+    else if (said.verdict === "untold") {
       result.notJudged++;
-      if (byClass?.has(`${e.from}\n${e.to}`)) result.notJudgedByClass++;
-    }
-    else if (e.confidence <= NAME_MATCH) {
-      if (agreed) result.guesses.agreed++;
-      else result.guesses.wrong.push(e);
-    }
-    else if (agreed) result.agreed++;
-    else {
-      const read = byClass === undefined || byClass.has(`${e.from}\n${e.to}`);
-      (read ? result.wrong : result.wrongByName).push({ rule: isPython ? "python" : "typescript", ...e, expected: [...new Set(sites.flatMap((s) => [...s.reached]))] });
-    }
+      if (byClass?.has(edgeKey(e))) result.notJudgedByClass++;
+    } else if (said.verdict === "right" || said.verdict === "several") {
+      for (const t of said.targets) reachedByEdge.add(`${e.from}\n${t}`);
+      if (read || e.confidence > NAME_MATCH) result.agreed++;
+      else result.guesses.agreed++;
+    } else if (read) result.wrong.push({ rule: fileOf(e.from).endsWith(".py") ? "python" : "typescript", ...e, expected: said.expected });
+    else (e.confidence > NAME_MATCH ? result.wrongByName : result.guesses.wrong).push({ rule: "name", ...e, expected: said.expected });
   }
   // The other way round, for Python: what the oracle can tell and egr has no edge for (information, not a failure).
   // A function that calls itself has no edge in the graph.
-  for (const [key, sites] of python.sites) {
+  for (const [key, sites] of sides.python.sites) {
     const from = key.slice(0, key.indexOf("\n"));
     const self = graph.functions.get(from)?.lines.map((l) => `${fileOf(from)}:${l}`);
     if (self) for (const s of sites) if (s.reached.size > 0 && !self.some((t) => s.reached.has(t)) && ![...s.reached].some((t) => reachedByEdge.has(`${from}\n${t}`))) result.missing.push({ from, method: key.slice(key.indexOf("\n") + 1), line: s.line, expected: [...s.reached] });
   }
+  if (older) {
+    const before = egrGraph(older, root, files);
+    result.against = { edges: before.edges.length, gone: onlyIn(before, graph, sides), added: onlyIn(graph, before, sides) };
+  }
   return result;
 }
+
+const failed = (r) => r.wrong.length > 0 || (r.against !== undefined && (r.against.gone.right.length > 0 || r.against.added.wrong.length > 0));
 
 const SELF_TEST = {
   "client.py": "class Client:\n    def send(self):\n        return 1\n",
@@ -348,8 +389,14 @@ function runSelfTest(extractProject) {
     byClass = undefined; // the edges are made here, not by egr
     const right = check(withEdges(SELF_TEST_RIGHT), root);
     const wrong = check(withEdges(SELF_TEST_WRONG), root);
-    const ok = right.wrong.length === 0 && right.agreed === SELF_TEST_RIGHT.length && wrong.wrong.length === SELF_TEST_WRONG.length;
-    console.log(`self-test: ${right.agreed}/${SELF_TEST_RIGHT.length} right edges accepted, ${wrong.wrong.length}/${SELF_TEST_WRONG.length} wrong edges found: ${ok ? "ok" : "FAILED"}`);
+    // a run that lost the right edges and has the wrong ones instead, and the same the other way round
+    const { against: worse } = check(withEdges(SELF_TEST_WRONG), root, withEdges(SELF_TEST_RIGHT));
+    const { against: better } = check(withEdges(SELF_TEST_RIGHT), root, withEdges(SELF_TEST_WRONG));
+    const bothWays =
+      worse.gone.right.length === SELF_TEST_RIGHT.length && worse.added.wrong.length === SELF_TEST_WRONG.length && failed({ wrong: [], against: worse }) &&
+      better.gone.right.length === 0 && better.added.wrong.length === 0 && better.added.right.length === SELF_TEST_RIGHT.length && !failed({ wrong: [], against: better });
+    const ok = right.wrong.length === 0 && right.agreed === SELF_TEST_RIGHT.length && wrong.wrong.length === SELF_TEST_WRONG.length && bothWays;
+    console.log(`self-test: ${right.agreed}/${SELF_TEST_RIGHT.length} right edges accepted, ${wrong.wrong.length}/${SELF_TEST_WRONG.length} wrong edges found, gone and added edges ${bothWays ? "told apart" : "NOT told apart"}: ${ok ? "ok" : "FAILED"}`);
     if (!ok) console.log(JSON.stringify({ right, wrong }, null, 2));
     return ok ? 0 : 1;
   } finally {
@@ -361,7 +408,8 @@ const extractProject = await loadEgr();
 if (selfTest) process.exit(runSelfTest(extractProject));
 if (args.length === 0) cannotMeasure("name at least one directory");
 
-const results = args.map((dir) => check(extractProject, realpathSync(resolve(dir))));
+const older = against === undefined ? undefined : await loadBuild(against);
+const results = args.map((dir) => check(extractProject, realpathSync(resolve(dir)), older));
 if (asJson) console.log(JSON.stringify(results, null, 2));
 else {
   for (const r of results) {
@@ -371,6 +419,11 @@ else {
     console.log(`  Python calls the other side can tell and egr has no edge for: ${r.missing.length}`);
     if (r.notRead.length > 0) console.log(`  files the Python side could not read: ${r.notRead.join("; ")}`);
     for (const w of [...r.wrong, ...(showNames ? r.wrongByName : [])].slice(0, maxShow)) console.log(`  WRONG [${w.rule}] ${w.from} -> ${w.to} (${w.confidence})${w.expected ? ` expected ${w.expected.join(", ") || "none"}` : ""}`);
+    if (r.against) {
+      const { gone, added } = r.against;
+      console.log(`  the older egr has ${r.against.edges} calls; gone: ${gone.right.length} RIGHT, ${gone.several.length} to one of several that can be meant, ${gone.wrong.length} wrong, ${gone.untold.length} not told; new: ${added.right.length + added.several.length} right, ${added.wrong.length} WRONG, ${added.untold.length} not told`);
+      for (const [what, list] of [["GONE, right", gone.right], ["NEW, wrong", added.wrong]]) for (const e of list.slice(0, maxShow)) console.log(`  ${what}: ${e.from} -> ${e.to} (${e.confidence})${e.expected ? ` expected ${e.expected.join(", ") || "none"}` : ""}`);
+    }
   }
 }
-process.exit(results.some((r) => r.wrong.length > 0) ? 1 : 0);
+process.exit(results.some(failed) ? 1 : 0);

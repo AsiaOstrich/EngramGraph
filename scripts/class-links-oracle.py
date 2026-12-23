@@ -6,7 +6,9 @@ Output (stdout, JSON): {"sites": [[file, caller, method, line, verdict, [[file, 
 
   caller   the definitions around the call, joined with dots (`Outer.method.inner`), as in egr's ids
   verdict  "told"    the class is known: the list holds the `def` lines the call can reach, empty when the first class
-                     that could answer is not in the files
+                     that could answer is not in the files; for `self` and `super()` in a class without the method, what
+                     its subclasses have
+           "several" the same, and the subclasses have different ones: which it is depends on the object
            "hidden"  the name is no class here, though a class or an import of that name exists further out
            "unknown" this script cannot tell
 
@@ -27,6 +29,7 @@ import sys
 NO_METHODS = {"object", "ABC", "Generic", "Protocol"}
 NOT_IMPORTED = {"antigravity", "this", "idlelib", "turtledemo", "turtle", "lib2to3", "test"}  # they do something, or are the files asked about
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+NO_DEF = ("", 0)
 
 
 def standard_class(module, name):
@@ -277,7 +280,7 @@ def own_class(scope, name):
 
 class Project:
     def __init__(self, root, files):
-        self.modules, self.unparsed, self.built = {}, [], {}
+        self.modules, self.unparsed, self.built, self.all = {}, [], {}, None
         for path in files:
             try:
                 source = open(os.path.join(root, path), "rb").read()
@@ -433,28 +436,56 @@ class Project:
             return (self.reached(owner[1], value.attr, depth=depth + 1) or []) if owner[0] == "class" else []
         return []
 
+    def first(self, order, method, depth):
+        """The `def` lines of the first class of an order that has `method`; None when that cannot be told.
+
+        NO_DEF stands for a class that has the name for something else than a `def` of these files.
+        """
+        for cls in order:
+            if "_untold" in cls.__dict__:
+                return None
+            if cls is object:
+                break
+            if "_outside" in cls.__dict__:
+                if cls.__dict__["_outside"] and not hasattr(cls.__dict__["_outside"], method):
+                    continue
+                break
+            m, n = cls.__dict__["_node"]
+            hits = [f for f in m.scopes[n].bindings.get(method, []) if isinstance(f, FUNCTIONS) or (isinstance(f, ast.Assign) and isinstance(f.value, ast.Lambda))]
+            if hits:
+                return [(m.path, h.value.lineno if isinstance(h, ast.Assign) else h.lineno) for h in hits]
+            if method in m.scopes[n].bindings:
+                return self.alias(m.scopes[n], m.scopes[n].bindings[method], depth) or [NO_DEF]
+        return []
+
     def reached(self, classes, method, above=False, depth=0):
         """The `def` lines a call of `method` on an object of the class can reach; None when that cannot be told."""
         lines = set()
         for module, node in classes:
             order = self.real(module, node).__mro__
-            for cls in order[1:] if above else order:
-                if "_untold" in cls.__dict__:
-                    return None
-                if cls is object:
-                    break
-                if "_outside" in cls.__dict__:
-                    if cls.__dict__["_outside"] and not hasattr(cls.__dict__["_outside"], method):
-                        continue
-                    break
-                m, n = cls.__dict__["_node"]
-                hits = [f for f in m.scopes[n].bindings.get(method, []) if isinstance(f, FUNCTIONS) or (isinstance(f, ast.Assign) and isinstance(f.value, ast.Lambda))]
-                if hits:
-                    lines.update((m.path, h.value.lineno if isinstance(h, ast.Assign) else h.lineno) for h in hits)
-                    break
-                if method in m.scopes[n].bindings:
-                    lines.update(self.alias(m.scopes[n], m.scopes[n].bindings[method], depth))
-                    break
+            found = self.first(order[1:] if above else order, method, depth)
+            if found is None:
+                return None
+            lines.update(found)
+        return sorted(lines)
+
+    def through_subclasses(self, module, node, method, above):
+        """The same for `self` (`super()`: `above`) in a class that has no such method: what an object of a subclass has."""
+        if self.all is None:
+            self.all = []
+            for m in self.modules.values():
+                for n in m.scopes:
+                    if isinstance(n, ast.ClassDef):
+                        try:
+                            self.all.append(self.real(m, n))
+                        except (TypeError, RecursionError):
+                            pass  # it has no order
+        cls = self.real(module, node)
+        lines = set()
+        for sub in self.all:
+            order = sub.__mro__
+            if cls in order[1:]:
+                lines.update(self.first(order[order.index(cls) + 1 :] if above else order, method, 0) or [])
         return sorted(lines)
 
     def sites(self):
@@ -478,9 +509,12 @@ class Project:
                         lines = self.reached(found[1], method, above)
                         if lines is None:
                             lines, verdict = [], "unknown"
+                        elif set(lines) <= {NO_DEF} and (above or (isinstance(target, ast.Name) and target.id in ("self", "cls") and own_class(scope, target.id))):
+                            lines = sorted({*lines, *self.through_subclasses(*found[1][0], method, above)})
+                            verdict = "several" if len(lines) > 1 else verdict
                     except (TypeError, RecursionError):
                         verdict = "unknown"
-                yield [module.path, caller, method, call.lineno, verdict, lines]
+                yield [module.path, caller, method, call.lineno, verdict, [at for at in lines if at != NO_DEF]]
 
 
 def main():
