@@ -9,6 +9,7 @@ import { initSchema } from "../src/graph-db/schema.js";
 import { READ_ONLY_COMMANDS } from "../src/cli/read-only-commands.js";
 import { diffImpact } from "../src/cli/diff-impact.js";
 import { affectedTests, DEFAULT_AFFECTED_DEPTH } from "../src/cli/affected-tests.js";
+import { cmdAnchor } from "../src/cli/anchor.js";
 import type { ParseManifest } from "../src/code-graph/parse-manifest.js";
 import { explore } from "../src/code-graph/index.js";
 import {
@@ -154,6 +155,12 @@ describe("read-only command list (XSPEC-374)", () => {
     explore: async (c) => {
       const r = await explore(c, { topic: "where is alpha calling beta" });
       return r.status === "ok" && r.symbols.some((s) => s.name === "alpha") && r.symbols.some((s) => s.name === "beta") && r.callPaths.some((p) => p.includes("alpha → beta"));
+    },
+    // DEC-113 L1: `anchor` reads the graph (the functions of src/a.ts and the CALLS edge between them) on a read-only connection and
+    // plans, without writing (`dryRun`), a block for each of the two; what it writes is source files, never the graph.
+    anchor: async (c) => {
+      const r = await cmdAnchor(c, { path: gitRepo, manifestPath, manifest: diffManifest, dryRun: true });
+      return r.status === "ok" && r.filesInGraph === 1 && r.blocks === 2 && r.bytesAdded > 0;
     },
     // DEC-152 L1: the changed function is found, and its caller is read from the CALLS edge — on a read-only connection.
     "diff-impact": async (c) => {

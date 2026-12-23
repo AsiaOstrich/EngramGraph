@@ -968,6 +968,51 @@ egr affected-tests origin/main --list    # a.test.ts   (or exactly ALL)
 - `--json` carries `ref`, `depth`, `narrowed`, `reasons` (`kind`, `file`, `function` for `untested-function` and the call-site reasons, `detail`), `tests` (`file`, `changed`, `reaches` [`function`, `functionId`, `functionFile`, `hops`, `via`]), `stale`, `graphFilesIgnored`, `note`, `testJudgment` and, when the graph's index health has something to say near the answer, `indexHealth`.
 - CLI only; there is no MCP tool for it yet.
 
+### `anchor <path> [--direction both|called-by] [--dry-run] [--json]` and `anchor --strip <path>`
+
+Writes what the graph already knows about each function as a comment block directly above it, so an assistant that only greps or reads files sees who calls what without having to ask (DEC-113 L1; the idea is borrowed from the CodeAnchor paper, arXiv:2606.26979). It reads the graph and **writes your source files**; `--strip` takes every block out again, byte for byte.
+
+```bash
+egr index . --incremental                 # the graph must be current: anchor refuses a graph that is behind
+egr anchor proj/                          # writes the blocks; the graph is now behind (the lines moved)
+#  anchor: 3 block(s) for 3 definition(s) in 2 changed file(s) of 2 under proj/ (direction: both)
+#    bytes: source 268, blocks add 379 (141.4%); both directions would add 379, called-by only 184
+#    note: 2 file(s) changed, so the graph is now behind them (and its line numbers moved): run `egr index <dir> --incremental` before the next ...
+egr anchor --strip proj/                  # every file is back to the bytes it had
+#  strip: 3 block(s) removed from 2 file(s) of 2 scanned under proj/ (379 bytes)
+```
+
+What a block looks like (this is the real output for a two-file TypeScript project; Python, Ruby and shell use `#`):
+
+```ts
+export class Shape {
+  // egr:anchor v1 begin
+  // in-class: Shape
+  // calls: helper (src/b.ts)
+  // called-by: compute
+  // file-defines: area, compute
+  // egr:anchor v1 end 11b9148e
+  area(): number {
+    return helper(2);
+  }
+}
+```
+
+- **Which lines.** `calls:` and `called-by:` are the CALLS edges out of and into the function (the other file is named in parentheses; no line numbers, so the text does not change when lines move). `in-class:` is written when the function's id is `<Class>.<name>` and the file has a Class node of that name. `file-defines:`, `file-imports:` and `file-imported-by:` (the DEFINES and IMPORTS edges of the file) are written once per file, in the block of its first definition. Each list shows at most 8 names, then `+N more`, sorted, so a second run gives the same text.
+- **What is not written, because the graph does not hold it.** *Inheritance*: there is no inheritance edge in the schema and `egr index` does not read `extends`, so no inheritance line is written and none is guessed from source text. *A block above a class*: the Class table has no line, so only functions are placed. *Imports outside C/C++ and shell*: IMPORTS edges are drawn for `#include` and `source` only, so for other languages the two `file-imports` lines never appear. Test blocks (`it`, `describe` callbacks) get no block of their own, but a call from one shows in the `called-by` of the function it tests.
+- **Where.** On its own lines directly above the first line of the definition (the line the graph gives), indented like it, with the file's own line ending. In Go that puts the block inside the function's doc comment group while it is there.
+- **Languages.** `//` for TypeScript, TSX, JavaScript, C#, Go, Java, Kotlin, Rust, C, C++, Dart and Swift; `#` for Python, Ruby and shell. A file that holds test callbacks (`it`, `describe`, hooks) is left as it is and listed (`test-blocks`): the graph names such a callback by its line and column (`file#test@12:3`), so a block above any function of that file would give them other ids on the next index and the graph would differ by more than its line numbers. PHP files are left as they are and listed (`unsupported-language`): a `.php` file is HTML with code islands, and a line placed by its line number cannot be shown to sit inside one. A definition whose first line is inside a string, template literal, heredoc, comment or macro is left alone and listed (`unsafe-position`), as is one whose line does not hold its name (`not-placed`). Nothing is skipped silently: every skip is in the output, and in `--json` as `skipped`.
+- **Refusals (exit 1, nothing written).** A graph that is behind its files (the same `index is behind` rule `callers`, `explore` and `diff-impact` use), whose last index run failed or did not end, whose index health cannot be read, or that has no parse-health manifest. The blind spot of that rule is the same too: a file created after the last index is not in the graph and gets no block. Writing makes the graph behind again (the files are newer and their lines moved), so a second `egr anchor` needs `egr index <dir> --incremental` in between; it then takes the old blocks out first, reads the graph's lines as the lines of the anchored file, and writes the same blocks at the same places.
+- **All or nothing.** The new content of every file is computed first, and each is checked: stripped again, it must equal the file without blocks. Then the files are written in place (mode kept), each is read back, and if one write fails, a file changed while egr was working, or a file does not read back as written, every file already written is put back (bytes and times) and the command exits 1 naming the file and what was restored.
+- **Exact removal.** A block is `begin`, 1 to 6 key lines, and `end <hash>` (the first 8 hex digits of SHA-256 over the key lines), each a line of its own. `--strip` removes only blocks that are intact in that sense, whatever their indentation; a line that merely looks like a marker, or a block someone edited, is **kept and listed with its line number** (in the file as it is after stripping), because "nothing of ours is left" is what a delivery check wants to know. It exits 0 either way. A verbatim copy of a whole intact block is indistinguishable from ours and is removed. Bytes are handled as bytes: a BOM, CRLF, a missing final newline, tabs and a file that is not UTF-8 come back unchanged. `--strip` needs no graph.
+- **Text from the project.** Names and paths go into the comment after escaping: control characters, line separators (U+2028/U+2029, which end a comment in JavaScript), bidirectional overrides and backslashes are written as `\x1b`, `\u2028`, `\u202e`, `\x5c`, and a path that holds both `implements` and a spec id is broken up so that the block cannot make the indexer draw an IMPLEMENTS edge.
+- **Does re-indexing change the graph?** Not apart from line numbers. Tested on a fixture project, and by hand on a copy of EngramGraph's own source and tests (322 files): the full dump of the graph (functions, classes, modules, specs, CALLS, IMPORTS, DEFINES, IMPLEMENTS, with confidence and provider) is identical before `anchor`, after `anchor` and `egr index --incremental`, and after a second `anchor` and index, and the second `anchor` writes the same bytes as the first. In the fixture project: the nodes and edges of a project (functions, classes, modules, specs, CALLS, IMPORTS, DEFINES, IMPLEMENTS, with their confidence and provider) are the same after `anchor` and `egr index --incremental` as before, except `start_line`, `end_line`, `definition_lines` and `definition_end_lines`, which count the lines of the anchored file. After `--strip` they need the same index run again.
+- **`--direction called-by`** writes only the `called-by:` line (no `calls:`, `in-class:` or file lines). **`--dry-run`** writes nothing and reports the bytes the blocks would add in both directions (`bytesAddedBoth`, `bytesAddedCalledByOnly` in `--json`).
+- **Large repositories.** The default is both directions. The paper this borrows from found that in large repositories only "who calls me" holds up, but its limits (35k / 120k lines) were not copied, and there is no automatic switch. Measured here (`--dry-run`, with at most 8 names per line, over the files that can take a block, test files with callbacks left out): EngramGraph's own source, 323 files in the graph of which 157 can take a block, 882 blocks, adds **13.1%** to their bytes with both directions and **9.5%** with `called-by` only; a 2,497-file repository (1,266 files that can take a block, 5,757 blocks) adds **21.0%** and **14.6%**. Leaving out `calls:` saves 27% and 31% of the added bytes. Two repositories are two points, not a line, and the growth rises with size in both modes, so no size is named as the limit; and bytes are not what the paper blames (it blames hub functions pulling search results to the top), which this does not measure. Use `--direction called-by` for a large repository, and `--dry-run` to see what it costs.
+- **What a block can be wrong about.** It states what the graph has. A call the index could not resolve (`egr index` says how many) is not in it, and a call resolved by name alone is shown like one resolved through an import: the CALLS `confidence` is not written.
+- **Exit status.** `0` on success (also when some files were left alone and listed). `1` for every refusal above, a failed write (after putting the files back), a path that does not exist or holds no indexed file, a bad `--direction`, and a missing `<path>`.
+- CLI only; there is no MCP tool for it.
+
 ### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
 
 Connect egr to a coding assistant in one step (XSPEC-542). `<agent>` is `claude-code`; `codex` is **not provided yet** (`egr setup codex` prints `尚未提供` and exits 1, and changes nothing). It reads and writes the three files below and the saved originals of the files it changes (second bullet below), and nothing else; it does not open the graph.

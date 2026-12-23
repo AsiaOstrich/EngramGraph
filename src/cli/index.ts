@@ -15,7 +15,7 @@ import { graphFollowsBranch, openGraph, resolveDbPath, type GraphLocationOptions
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
 import { TOOLCHAIN_FIX } from "../../language-support.js";
-import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, notInGraphLines, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
+import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, notInGraphLines, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, CODE_EXTS, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
@@ -34,6 +34,7 @@ import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS
 import { checkpointOrWarn } from "../graph-db/checkpoint.js";
 import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
+import { cmdAnchor, cmdAnchorStrip, formatAnchor, formatStrip, type Direction } from "./anchor.js";
 import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
 import { escapeTerminalOutput } from "./safe-output.js";
@@ -231,6 +232,45 @@ Commands:
                                   the strength of it (a test that reaches the
                                   code through a route, a dynamic import or a
                                   mock is not in the call graph). Read-only.
+  anchor <path> [--direction both|called-by] [--dry-run] [--json]
+                                  Write what the graph knows about each
+                                  function as a comment block directly above
+                                  its first line, in every indexed file under
+                                  <path> (a file or a directory), so a tool
+                                  that only greps or reads files sees it:
+                                  "calls:" and "called-by:" (CALLS edges),
+                                  "in-class:", and, in the block of the file's
+                                  first function, "file-defines:" and, where
+                                  the graph has IMPORTS edges (C/C++ #include,
+                                  shell source), "file-imports:" and
+                                  "file-imported-by:". There is no inheritance
+                                  edge in the graph and no line for a class,
+                                  so neither is written. --direction called-by
+                                  writes only "called-by:" (for a large
+                                  repository; the default is both). --dry-run
+                                  writes nothing and reports the bytes the
+                                  blocks would add for both directions.
+                                  Refused, nothing written, exit 1: a graph
+                                  that is behind its files (run "egr index
+                                  <dir> --incremental" first), whose last index
+                                  run did not end, or with no manifest. Writing
+                                  makes the graph behind again (the lines
+                                  moved): index again before the next anchor.
+                                  A definition inside a string, template or
+                                  macro, a file of test callbacks (it,
+                                  describe), PHP, or a definition whose line
+                                  does not hold its name is left alone and
+                                  listed. All files or
+                                  none: a write that fails puts every file
+                                  back and exits 1. Reads the graph, writes
+                                  source files.
+  anchor --strip <path> [--dry-run] [--json]
+                                  Take out every block "egr anchor" wrote under
+                                  <path>, leaving each file byte for byte as it
+                                  was before (CRLF, BOM, tabs, a missing final
+                                  newline). Needs no graph. A line that only
+                                  looks like a marker, or a block that was
+                                  edited, is not removed and is listed.
   refs check <path...>            Check file-path/symbol references (in
                                   backticks) inside Markdown files or
                                   directories against the graph + git —
@@ -575,6 +615,8 @@ async function main(): Promise<void> {
       remove: { type: "boolean" },
       dir: { type: "string" },
       "hook-command": { type: "string" },
+      strip: { type: "boolean" },
+      direction: { type: "string" },
     },
   });
 
@@ -657,6 +699,16 @@ async function main(): Promise<void> {
       process.stderr.write(`egr: lint: 無法判定 (cannot determine) — ${r.undeterminedReason}; the report is above (exit 1)\n`);
       process.exitCode = 1;
     }
+    return;
+  }
+
+  // anchor --strip reads and writes source files, not the graph (DEC-113): above `openGraph` like lint, so it needs no
+  // graph, takes no lock, and works where the graph is behind, broken or gone.
+  if (cmd === "anchor" && values.strip) {
+    if (!a1) throw new Error("anchor --strip requires a <path>");
+    if (values.direction !== undefined) throw new Error("--direction belongs to \"egr anchor <path>\"; --strip takes out whatever was written");
+    const r = cmdAnchorStrip({ path: a1, codeExts: CODE_EXTS, dryRun: values["dry-run"] });
+    out(r, values.json, (d) => formatStrip(d as typeof r));
     return;
   }
 
@@ -1278,6 +1330,16 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
         exitCode = 1;
         for (const n of r.notAnalysed) process.stderr.write(`egr: diff-impact: INCOMPLETE — ${n.file} [${n.reason}]: ${n.detail} (exit 1)\n`);
       }
+      break;
+    }
+    case "anchor": {
+      if (!a1) throw new Error("anchor requires a <path> (a file or a directory under an indexed root)");
+      if (values.direction !== undefined && values.direction !== "both" && values.direction !== "called-by") {
+        throw new Error(`--direction must be "both" or "called-by" (got "${values.direction}")`);
+      }
+      const manifestPath = manifestPathForDb(resolveDbPath(loc));
+      const r = await cmdAnchor(conn, { path: a1, manifestPath, manifest: readManifest(manifestPath), direction: values.direction as Direction | undefined, dryRun: values["dry-run"] });
+      out(r, values.json, (d) => formatAnchor(d as typeof r));
       break;
     }
     case "affected-tests": {

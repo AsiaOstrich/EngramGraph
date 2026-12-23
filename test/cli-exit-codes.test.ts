@@ -380,6 +380,7 @@ describe("XSPEC-457 R2: the command table covers every command the CLI has", () 
       "lint", // reads documents, never the graph, so a locked graph cannot touch it; findings exit 0 by design and its exit-1 cases (no <dir>, not a directory) are in kg-consistency-lint.test.ts
       "mcp", "serve", // long-running servers
       "affected-tests", // diff-impact underneath: asks git first, so not under this table's non-git cwd; its exit-1 cases (unknown ref, stale file, bad --depth) are in affected-tests.test.ts
+      "anchor", // opens the graph read-only (a writer that holds it can still refuse it: that exit-1 case is in anchor.test.ts) and writes source files; its other exit-1 cases (graph behind, last index failed, a write that fails, a bad option, no such path) are there too
       "diff-impact", // asks git first (a directory that is not a work tree is its own error), so it cannot run under this table's non-git cwd; its locked-graph case is in diff-impact.test.ts
       "setup", // edits the assistant's config files, never the graph, so a locked graph cannot touch it; its exit-1 cases (invalid JSON, codex not provided, a write that does not read back) are in xspec542-setup.test.ts and xspec542-inprocess.test.ts
       "hook", // `hook post-edit` exits 0 on EVERY error by design (a hook must not block an edit), a locked graph included; that is what xspec542-hook.test.ts asserts

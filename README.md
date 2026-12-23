@@ -346,6 +346,10 @@ egr lint docs/
 # 6. "Keep the graph current while I edit." Catches up once, then re-runs the incremental
 #    index after each change to a source file; an answer says "index is behind" in between
 egr watch .
+
+# 7. "Show an assistant who calls what without it having to ask." Writes a comment block above each
+#    function from the graph, and takes it out again byte for byte (needs a current graph; see docs/CLI.md `anchor`)
+egr anchor src/ && egr anchor --strip src/
 ```
 
 The graph DB lives at `ENGRAM_DB` (default `./.engram/graph.db`).
