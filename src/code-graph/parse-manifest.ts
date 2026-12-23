@@ -137,6 +137,19 @@ export function summarize(files: FileParseHealth[]): ParseHealthSummary {
   return { total: files.length, clean, partial, failed };
 }
 
+/**
+ * The version of the rules that decide which function a call goes to. Raise it when those rules change so much that a
+ * graph indexed before answers `callers` differently from one indexed now: a section without it, or with a lower one,
+ * is reported as indexed under older rules ({@link olderCallRules}). It is not the egr version, which changes with
+ * every release whether the rules did or not.
+ *
+ * 1: a call on a receiver goes by the receiver's class in Python, TypeScript and JavaScript (0.19).
+ */
+export const CALL_RULES = 1;
+
+/** The languages whose calls {@link CALL_RULES} 1 changed. */
+const CALL_RULES_LANGUAGES: ReadonlySet<string> = new Set(["python", "typescript", "tsx", "javascript"]);
+
 /** One index root's section of a manifest (see `ParseManifest.runs`). */
 export interface ManifestRun {
   /** ISO timestamp of the `egr index <dir>` run that wrote this section (when it finished). */
@@ -178,6 +191,8 @@ export interface ManifestRun {
    * in the MCP `index_code` record: "not recorded", which is NOT "none" — a reader that needs it must say so.
    */
   droppedCalls?: DroppedCalls;
+  /** {@link CALL_RULES} of the egr that wrote this section. Absent in a section an older egr wrote. */
+  callRules?: number;
   /**
    * The languages this root's last index run could not parse because their grammar is not installed on the machine
    * that ran it, with how many files that left out of the graph and in which directories. Kept apart from `files`
@@ -275,6 +290,7 @@ export function upsertRun(
     ...(incrementalToken ? { incrementalToken } : {}),
     ...(rootLabel ? { rootLabel } : {}),
     ...(droppedCalls ? { droppedCalls } : {}),
+    callRules: CALL_RULES,
     ...(skippedLanguages && skippedLanguages.length > 0 ? { skippedLanguages: skippedLanguages.map((l) => ({ ...l, dirs: [...(l.dirs ?? [])] })) } : {}),
   };
   return {
@@ -296,6 +312,17 @@ export function upsertRun(
 export function withIndexAttempt(manifest: ParseManifest | null, root: string, attempt: IndexAttempt, egrVersion: string): ParseManifest {
   const base: ParseManifest = manifest ?? { egrVersion, grammarVersions: grammarVersions(), runs: {} };
   return { ...base, indexAttempts: { ...(base.indexAttempts ?? {}), [root]: attempt } };
+}
+
+/**
+ * The indexed roots whose calls were linked under older rules than this egr's, and hold files those rules are about.
+ * The record of the MCP `index_code` tool is left out: it is not a directory someone can index again.
+ */
+export function olderCallRules(manifest: ParseManifest | null): string[] {
+  return Object.entries(manifest?.runs ?? {})
+    .filter(([root, run]) => root !== MCP_INDEX_ROOT && (run.callRules ?? 0) < CALL_RULES && (run.files ?? []).some((f) => CALL_RULES_LANGUAGES.has(f.language)))
+    .map(([root]) => root)
+    .sort();
 }
 
 /** Every file across every root's section — the whole-graph view (R2 SSOT). */

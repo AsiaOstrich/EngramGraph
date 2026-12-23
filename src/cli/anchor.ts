@@ -392,16 +392,34 @@ function blockLines(leader: string, inner: readonly string[]): string[] {
  */
 const NOT_CODE_TYPE = /string|template_string|template_substitution|template_literal|heredoc|comment|regex|preproc_def|preproc_function_def/i;
 
+/** Between the tags of a JSX element a line is text to be shown, unless it is inside a `{...}` or a tag. */
+const JSX_CHILDREN_TYPE = /^(jsx_element|jsx_fragment|jsx_text)$/;
+
 /** True when the first column of 0-based `row` is strictly inside a node that is not code. */
 function insideNonCode(root: Parser.SyntaxNode, row: number): boolean {
   let node: Parser.SyntaxNode | null = root.descendantForPosition({ row, column: 0 });
+  let innermost = true;
   while (node) {
     const startsBefore = node.startPosition.row < row;
     const endsAfter = node.endPosition.row > row || (node.endPosition.row === row && node.endPosition.column > 0);
-    if (startsBefore && endsAfter && NOT_CODE_TYPE.test(node.type)) return true;
+    if (startsBefore && endsAfter) {
+      if (NOT_CODE_TYPE.test(node.type)) return true;
+      if (innermost && JSX_CHILDREN_TYPE.test(node.type)) return true;
+      innermost = false;
+    }
     node = node.parent;
   }
   return false;
+}
+
+/** A comment that is about the line below it and stops working when another comment comes between the two. */
+const NEXT_LINE_DIRECTIVE = /^\s*(\/\/|\/\*|#)\s*(eslint-disable-next-line|oxlint-disable-next-line|tslint:disable-next-line|stylelint-disable-next-line|@ts-ignore|@ts-expect-error|prettier-ignore|biome-ignore|deno-lint-ignore|istanbul ignore next|c8 ignore next|v8 ignore next)\b/;
+
+/** The row a block for the definition on `row` goes above: that row, or the first of the directives right above it. */
+function blockRow(base: readonly Line[], row: number): number {
+  let at = row;
+  while (at > 0 && NEXT_LINE_DIRECTIVE.test(base[at - 1]!.text)) at -= 1;
+  return at;
 }
 
 // ── planning one file ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -529,8 +547,9 @@ function planFile(t: Target, facts: GraphFacts, direction: Direction): FilePlan 
     const key = `${row}\0${fn.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (tree && insideNonCode(tree.rootNode, row)) {
-      skipped.push({ file, definition: fn.name, reason: "unsafe-position", detail: "its line starts inside a string, template, heredoc, comment or macro, where a comment line would become part of it" });
+    const at = blockRow(base, row);
+    if (tree && (insideNonCode(tree.rootNode, row) || insideNonCode(tree.rootNode, at))) {
+      skipped.push({ file, definition: fn.name, reason: "unsafe-position", detail: "its line starts inside a string, template, heredoc, comment, macro or the text of a JSX element, where a comment line would become part of it" });
       continue;
     }
     const first = !fileLinesPlaced;
@@ -544,9 +563,9 @@ function planFile(t: Target, facts: GraphFacts, direction: Direction): FilePlan 
     const inner = innerLines(fn, facts, direction, first);
     if (inner.length === 0) continue;
     const lines = blockLines(leader, inner).map((l) => ({ text: indent + l, eol }));
-    const list = insertions.get(row) ?? [];
+    const list = insertions.get(at) ?? [];
     list.push(...lines);
-    insertions.set(row, list);
+    insertions.set(at, list);
     definitions += 1;
     blocksAfter += 1;
   }

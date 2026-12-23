@@ -522,3 +522,61 @@ describe("stripContent (unit)", () => {
     expect(stripContent(mixed).content).toBe(mixed);
   });
 });
+
+describe("where a block may not go", () => {
+  const JSX = [
+    "function Row(p: { n: number }) { return p.n; }",
+    "export function List() {",
+    "  return (",
+    "    <ul>",
+    "      {wrap({ item(n: number) { return Row({ n }); } })}",
+    "    </ul>",
+    "  );",
+    "}",
+    "export function Code() {",
+    "  return (",
+    "    <ul>",
+    "      {",
+    "        wrap({ inner(n: number) { return Row({ n }); } })",
+    "      }",
+    "    </ul>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+
+  it("a definition on a line that is JSX text gets no block and is listed; one inside braces gets it [anchor-jsx-text]", () => {
+    const p = makeProject({ "a.tsx": JSX });
+    const r = egr(p, ["anchor", p.proj, "--json"]);
+    expect(r.status, r.stderr).toBe(0);
+    const text = readFileSync(join(p.proj, "a.tsx"), "utf8");
+    // Between <ul> and {wrap...: the line the block would have gone to is what the page shows.
+    expect(text).toContain("    <ul>\n      {wrap({ item(");
+    expect(text).toMatch(/egr:anchor v1 end [0-9a-f]{8}\n {8}wrap\(\{ inner/);
+    expect(r.stdout).toContain('"unsafe-position"');
+    expect(egr(p, ["anchor", "--strip", p.proj]).status).toBe(0);
+    expect(readFileSync(join(p.proj, "a.tsx"), "utf8")).toBe(JSX);
+  });
+
+  it("a block goes above a comment that is about the next line, not between the two [anchor-next-line-directive]", () => {
+    const src = [
+      "// plain comment",
+      "export function a() { return 1; }",
+      "// @ts-expect-error old signature",
+      "// eslint-disable-next-line no-unused-vars",
+      "export function b() { return a(); }",
+      "",
+    ].join("\n");
+    const p = makeProject({ "a.ts": src });
+    expect(egr(p, ["anchor", p.proj]).status).toBe(0);
+    const text = readFileSync(join(p.proj, "a.ts"), "utf8");
+    expect(text).toContain("// @ts-expect-error old signature\n// eslint-disable-next-line no-unused-vars\nexport function b()");
+    expect(text).toMatch(/end [0-9a-f]{8}\n\/\/ @ts-expect-error/);
+    expect(text).toMatch(/^\/\/ plain comment\n\/\/ egr:anchor v1 begin/); // an ordinary comment is not moved around
+    reindex(p);
+    expect(egr(p, ["anchor", p.proj]).status).toBe(0);
+    expect(readFileSync(join(p.proj, "a.ts"), "utf8")).toBe(text); // the second run writes the same bytes
+    expect(egr(p, ["anchor", "--strip", p.proj]).status).toBe(0);
+    expect(readFileSync(join(p.proj, "a.ts"), "utf8")).toBe(src);
+  });
+});

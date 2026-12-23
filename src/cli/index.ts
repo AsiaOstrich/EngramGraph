@@ -21,6 +21,7 @@ import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { attemptNote, incompleteNote, readIndexHealth, staleNote, describeDefinitionScope, explore, formatExplore, DEFAULT_EXPLORE_LIMIT, DEFAULT_EXPLORE_MAX_CHARS, type IndexHealth } from "../code-graph/index.js";
 import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
+import { olderCallRulesNotice } from "./call-rules.js";
 import { newerGraphVersion, newerGraphWarning } from "../code-graph/egr-version.js";
 import { formatLint } from "../knowledge-graph/lint.js";
 import { unresolvedIdClusters, type DocIdConflict, type ReplacedDocument } from "../knowledge-graph/parser.js";
@@ -553,6 +554,12 @@ function warnIfGraphIsNewer(dbPath: string): void {
   if (newer !== null) process.stderr.write(newerGraphWarning(newer, VERSION) + "\n");
 }
 
+/** A graph whose calls were linked by older rules answers, but may name another function: say so, with what to run. */
+function warnIfOlderCallRules(dbPath: string): void {
+  const older = olderCallRulesNotice(readManifest(manifestPathForDb(dbPath)));
+  if (older) process.stderr.write(`[egr] warning: ${older.detail}. Run: ${older.fix}\n`);
+}
+
 /**
  * The writable connection this process opened, once it has one. `main().catch` below uses it:
  * a command that fails after it has written (an `index` whose `--scip` file is missing, say)
@@ -803,8 +810,9 @@ async function main(): Promise<void> {
         // Grouped by package (TypeScript and TSX are one package) so nine missing grammars are nine lines, and the
         // fix, which is the same for all of them, is said once.
         const groups = new Map<string, DoctorResult["problems"]>();
-        for (const p of t.problems) groups.set(`${p.kind}\u0000${p.package}`, [...(groups.get(`${p.kind}\u0000${p.package}`) ?? []), p]);
-        lines.push("", `problems: ${groups.size} — to act on, not to read past`);
+        for (const p of t.problems.filter((p) => p.package !== undefined)) groups.set(`${p.kind}\u0000${p.package}`, [...(groups.get(`${p.kind}\u0000${p.package}`) ?? []), p]);
+        const olderRules = t.problems.filter((p) => p.kind === "graph-older-call-rules");
+        lines.push("", `problems: ${groups.size + olderRules.length} — to act on, not to read past`);
         const fixes = new Set<string>();
         for (const g of groups.values()) {
           const first = g[0]!;
@@ -818,7 +826,8 @@ async function main(): Promise<void> {
           fixes.add(first.fix);
         }
         for (const f of fixes) lines.push(`  fix: ${f}`);
-        lines.push(
+        for (const p of olderRules) lines.push(`  ✗ ${p.detail}`, `  fix: ${p.fix}`);
+        if (groups.size > 0) lines.push(
           "",
           "An unavailable language means its native module could not be loaded here —",
           "usually because this platform has no prebuilt binary for it (or a wrong one) and the machine",
@@ -917,6 +926,7 @@ async function main(): Promise<void> {
 
   // Data commands: open graph, run, print, exit.
   warnIfGraphIsNewer(resolveDbPath(loc));
+  if (cmd !== "index") warnIfOlderCallRules(resolveDbPath(loc));
   const conn = await openGraph(loc, { readOnly: READ_ONLY_COMMANDS.has(cmd) });
   if (!conn.readOnly) openedForWriting = conn;
   // Set by a command whose RESULT is a failure verdict although it ran fine

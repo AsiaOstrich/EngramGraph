@@ -56,6 +56,7 @@ import {
   type IndexAttempt,
   type ParseHealthSummary,
 } from "../code-graph/parse-manifest.js";
+import { olderCallRulesNotice } from "./call-rules.js";
 import {
   applyDelta,
   dropRootState,
@@ -1427,11 +1428,16 @@ export interface DoctorProblem {
   /**
    * `language-unavailable`: this installation has no grammar for the language, so its files are skipped at index time.
    * `graph-needs-reindex`: the grammar is here now, but the graph was indexed without it and still lacks those files.
+   * `graph-older-call-rules`: the graph was indexed by an egr that chose the target of a call by older rules, so
+   * `callers` can name the wrong function; it is about directories and not about a language.
    */
-  kind: "language-unavailable" | "graph-needs-reindex";
-  language: SupportedLanguage;
-  label: string;
-  package: string;
+  kind: "language-unavailable" | "graph-needs-reindex" | "graph-older-call-rules";
+  /** The three below are absent for `graph-older-call-rules`. */
+  language?: SupportedLanguage;
+  label?: string;
+  package?: string;
+  /** The indexed directories concerned; only for `graph-older-call-rules`. */
+  roots?: string[];
   /** What the problem is, in one sentence. */
   detail: string;
   /** What to run. */
@@ -1492,7 +1498,8 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
 
   // What the graph itself lacks (its manifest records the languages an index run had to skip). Read without the
   // graph connection, like everything else here: doctor must work when the graph is the broken part.
-  const recorded = new Map(skippedSummary(readManifest(manifestPathForDb(dbPath))).map((l) => [l.language, l]));
+  const manifest = readManifest(manifestPathForDb(dbPath));
+  const recorded = new Map(skippedSummary(manifest).map((l) => [l.language, l]));
   const problems: DoctorProblem[] = [];
   for (const l of languages) {
     const inGraph = recorded.get(l.language)?.files;
@@ -1520,6 +1527,9 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
       });
     }
   }
+
+  const older = olderCallRulesNotice(manifest);
+  if (older) problems.push({ kind: "graph-older-call-rules", ...older });
 
   // Read the same resolver the three commands use, instead of restating a list
   // (XSPEC-457 R3): the list said "needs network" on machines where it never did.
