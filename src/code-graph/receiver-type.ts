@@ -193,6 +193,13 @@ function unwrap(node: Parser.SyntaxNode): Parser.SyntaxNode {
   return n;
 }
 
+/** `this.run = this.run.bind(this)`: `run` stays the method it was, so this makes no field of it. */
+function isOwnBind(left: Parser.SyntaxNode, right: Parser.SyntaxNode): boolean {
+  const bind = right.type === "call_expression" ? right.childForFieldName("function") : null;
+  const bound = bind?.type === "member_expression" && bind.childForFieldName("property")?.text === "bind" ? bind.childForFieldName("object") : null;
+  return bound?.type === "member_expression" && bound.childForFieldName("object")?.type === "this" && left.childForFieldName("object")?.type === "this" && bound.childForFieldName("property")?.text === left.childForFieldName("property")?.text;
+}
+
 /** One write to a name: what the source says is put there. */
 interface Write {
   annotation?: Parser.SyntaxNode;
@@ -559,6 +566,7 @@ class Bindings {
       if (a.type === "augmented_assignment_expression" && !a.children.some((c) => c.type === "??=" || c.type === "||=" || c.type === "&&=")) continue;
       if (left.type === "identifier") this.assign(a, left.text, { value: right }, ECMA_SCOPES);
       else if (left.type === "member_expression") {
+        if (isOwnBind(left, unwrap(right))) continue;
         const owner = left.childForFieldName("object")?.type === "this" ? this.thisClass(a) : undefined;
         if (typeof owner === "object") this.add(owner, `this.${left.childForFieldName("property")?.text}`, { value: right });
       } else for (const n of patternNames(left)) this.assign(a, n.text, { opaque: true }, ECMA_SCOPES);

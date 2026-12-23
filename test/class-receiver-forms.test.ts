@@ -160,3 +160,39 @@ export class Zed { save() { return 0; } }
     expect(answers(p, "ownPartial")).toEqual({ ownPartial: ["own.ts#Partial.save"] });
   });
 });
+
+describe("a method bound in the constructor", () => {
+  it("`this.run = this.run.bind(this)` leaves `run` the method it was, inherited or not [bind-in-constructor]", () => {
+    const p = egr.indexed({
+      "base.ts": "export class Base { run() { return 1; } }\nexport class Zed { run() { return 0; } }\n",
+      "a.ts": `import { Base } from "./base";
+export class A extends Base {
+  constructor() { super(); this.run = this.run.bind(this); }
+  inherited() { this.run(); }
+}
+`,
+      "b.js": `class Base { run() { return 1; } }
+class B extends Base {
+  constructor() { super(); this.run = this.run.bind(this); }
+  sameFile() { this.run(); }
+}
+class C {
+  constructor() { this.run = this.run.bind(this); }
+  run() { return 2; }
+  own() { this.run(); }
+}
+class D extends Base {
+  constructor(other) { super(); this.run = other.run.bind(other); }
+  somebodyElses() { this.run(); }
+}
+class Zed { run() { return 0; } }
+`,
+    });
+    expect(answers(p, "inherited", "sameFile", "own", "somebodyElses")).toEqual({
+      inherited: ["base.ts#Base.run"],
+      sameFile: ["b.js#Base.run"],
+      own: ["b.js#C.run"],
+      somebodyElses: [],
+    });
+  });
+});
