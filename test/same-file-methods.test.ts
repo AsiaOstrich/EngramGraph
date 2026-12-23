@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -455,6 +455,15 @@ export function viaVar() { const o = new Base(); return o.shared(); }
 export class Other { shared() { return 8; } }
 export class Zed { shared() { return 0; } }
 `;
+
+  it("a state an older egr wrote is not diffed against: every file is parsed again", () => {
+    const p = project({ "base.ts": `export class Base { shared() { return 2; } }\n` });
+    p.index();
+    const state = join(work, `p${n}`, "g.incremental-state.json");
+    writeFileSync(state, readFileSync(state, "utf8").replace(/"version":\d+/, '"version":5'));
+    // diffing that state with the new rules would leave the older egr's edges in the graph
+    expect(p.index("--incremental")).toContain("state version 5, now 6");
+  });
 
   it("a change to what the parent extends moves the calls of an unchanged file", () => {
     const p = project({
