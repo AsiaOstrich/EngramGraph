@@ -323,8 +323,14 @@ class Project:
         if isinstance(expr, ast.Name):
             return self.class_named(scope, expr.id, depth)
         if isinstance(expr, ast.Subscript):
-            head = expr.value.id if isinstance(expr.value, ast.Name) else None
-            return self.class_of(scope, expr.slice, depth) if head == "Optional" else self.class_of(scope, expr.value, depth)
+            head = self.class_of(scope, expr.value, depth)
+            inside = expr.slice.elts if isinstance(expr.slice, ast.Tuple) else [expr.slice]
+            if head in (("outside", "Union", "typing"), ("outside", "Union", "typing_extensions")):
+                return self.either(scope, inside, depth)
+            of_typing = head[0] == "outside" and head[2] in ("typing", "typing_extensions") and head[1] in ("Optional", "Type", "Annotated", "ClassVar", "Final")
+            return self.class_of(scope, inside[0], depth) if of_typing or head == ("outside", "type", None) else head
+        if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitOr):
+            return self.either(scope, [expr.left, expr.right], depth)
         if isinstance(expr, ast.Attribute):
             dotted = ast.unparse(expr.value)
             head = dotted.split(".")[0]
@@ -340,6 +346,12 @@ class Project:
                 target = self.file_of(scope.module, node, name)
                 return self.exported(target, expr.attr, depth) if target else ("outside", expr.attr, name)
         return ("unknown",)
+
+    def either(self, scope, types, depth):
+        """The class of an object that has one of these types, when all but one are None or a type of the language."""
+        some = [self.class_of(scope, t, depth) for t in types if not (isinstance(t, ast.Constant) and t.value is None)]
+        classes = [t for t in some if not (t[0] == "outside" and t[2] is None)]
+        return ("unknown",) if len(classes) > 1 else (classes or some or [("unknown",)])[0]
 
     def class_named(self, scope, name, depth=0):
         where = binding_scope(scope, name)

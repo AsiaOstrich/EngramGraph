@@ -118,39 +118,66 @@ function chain(node: Parser.SyntaxNode | null | undefined): string | undefined {
   return undefined;
 }
 
-/** Python's wrappers around a type that leave the object what it is. */
-const TRANSPARENT = new Set(["Optional", "ClassVar", "Final", "Annotated"]);
+/** Wrappers around a type that leave the object what it is, or a class of it: Python's, then TypeScript's and its test libraries'. */
+const PYTHON_WRAPPERS = new Set(["Optional", "ClassVar", "Final", "Annotated", "Type", "type"]);
+const ECMA_WRAPPERS = new Set(["Readonly", "Partial", "Required", "NonNullable", "Mocked", "MockedObject"]);
 
-/** The class a type annotation names; `undefined` when it names none or more than one. */
-function annotatedClass(node: Parser.SyntaxNode | null | undefined): string | undefined {
+/** Python: an annotation that says of the object only that it is one. */
+const SAYS_NOTHING = new Set(["Any", "object"]);
+
+/** What {@link annotatedClass} gives for Python's `Self`: no name a class can have. */
+const SELF_TYPE = "<Self>";
+
+/**
+ * The class a type annotation names; `undefined` when it names none or more than one.
+ *
+ * @param known what a name means when it is one of the language's own type names (`t.Optional` -> `Optional`), and not a
+ *              class or import of the file that is called the same
+ */
+function annotatedClass(node: Parser.SyntaxNode | null | undefined, known: (name: string) => string | undefined): string | undefined {
   if (!node) return undefined;
+  const wrapped = (head: string | undefined, inside: Parser.SyntaxNode[]): { cls: string | undefined } | undefined => {
+    const wrapper = head === undefined ? undefined : known(head);
+    if (wrapper === undefined) return undefined;
+    if (wrapper === "Union") return { cls: oneOf(inside, known) };
+    return PYTHON_WRAPPERS.has(wrapper) || ECMA_WRAPPERS.has(wrapper) ? { cls: annotatedClass(inside[0], known) } : undefined;
+  };
+  const named = (name: string | undefined): string | undefined => {
+    const own = name === undefined ? undefined : known(name);
+    if (own === "Self") return SELF_TYPE;
+    return own !== undefined && SAYS_NOTHING.has(own) ? undefined : name;
+  };
   switch (node.type) {
     case "type_annotation":
     case "type":
-      return annotatedClass(node.namedChild(0));
+      return annotatedClass(node.namedChild(0), known);
     case "generic_type": {
-      // TypeScript `C<T>`; Python `Optional[C]`
-      const head = node.childForFieldName("name") ?? node.namedChild(0);
-      if (head && TRANSPARENT.has(head.text)) {
-        const arg = node.namedChildren.find((c) => c.type === "type_parameter")?.namedChild(0);
-        return annotatedClass(arg);
-      }
-      return chain(head);
+      // TypeScript `C<T>`, `Readonly<C>`; Python `Optional[C]`
+      const head = chain(node.childForFieldName("name") ?? node.namedChild(0));
+      const inside = (node.childForFieldName("type_arguments") ?? node.namedChildren.find((c) => c.type === "type_parameter"))?.namedChildren ?? [];
+      const of = wrapped(head, inside);
+      return of ? of.cls : head;
     }
-    case "subscript":
-      return TRANSPARENT.has(node.childForFieldName("value")?.text ?? "") ? annotatedClass(node.childForFieldName("subscript")) : undefined;
+    case "subscript": // Python `typing.Optional[C]`, `type[C]`
+      return wrapped(chain(node.childForFieldName("value")), node.namedChildren.slice(1))?.cls;
     case "union_type":
-    case "binary_operator": {
-      const parts = node.namedChildren.filter((c) => !isNothing(c));
-      return parts.length === 1 ? annotatedClass(parts[0]) : undefined;
-    }
+    case "binary_operator":
+      return oneOf(node.namedChildren, known);
     case "string": {
       const text = node.text.slice(1, -1);
-      return /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/.test(text) ? text : undefined;
+      return /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/.test(text) ? named(text) : undefined;
     }
     default:
-      return chain(node);
+      return named(chain(node));
   }
+}
+
+/** The class an object of one of several types has, when only one of them can be a class of the project. */
+function oneOf(types: Parser.SyntaxNode[], known: (name: string) => string | undefined): string | undefined {
+  const some = types.filter((t) => !isNothing(t));
+  const classes = some.filter((t) => t.type !== "predefined_type" && !PYTHON_TYPES.has(t.text));
+  // `str | bytes`: any of them says it, no class of the project
+  return classes.length > 1 ? undefined : annotatedClass(classes[0] ?? some[0], known);
 }
 
 function isNothing(node: Parser.SyntaxNode): boolean {
@@ -718,9 +745,10 @@ class Bindings {
     if (live.length > 1 || depth > 3) return DECLARED_UNKNOWN;
     // another name of a class: `type R = Repo`, `<T extends Repo>`, `Client = _Client`, `const C = class { ... }`
     if (last.type) {
-      const target = annotatedClass(last.annotation);
+      const scope = last.annotation ? this.enclosing(last.annotation, this.scopeTypes) : null;
+      const target = annotatedClass(last.annotation, (n) => this.ownTypeName(scope, n));
       if (target === undefined || target === name) return NAMED_TYPE;
-      const ref = this.meaning(this.enclosing(last.annotation!, this.scopeTypes), target, true, depth + 1);
+      const ref = this.meaning(scope, target, true, depth + 1);
       return ref === DECLARED_UNKNOWN ? NAMED_TYPE : ref;
     }
     const value = last.value && !last.annotation && !last.opaque ? unwrap(last.value) : undefined;
@@ -742,11 +770,32 @@ class Bindings {
     return /^[?!~{:]/.test(ref) ? ref : `:${ref}`;
   }
 
+  /** What a type name read from `scope` means when it is not the file's: see {@link annotatedClass}. */
+  private ownTypeName(scope: Parser.SyntaxNode | null, name: string): string | undefined {
+    const [head, ...rest] = name.split(".") as [string, ...string[]];
+    if (rest.length > 1) return undefined;
+    const writes = this.find(scope, head, this.family === "ecmascript")?.writes;
+    const from = writes?.length === 1 ? writes[0]!.imported : undefined;
+    if (this.family === "ecmascript") {
+      const own = rest[0] ?? head;
+      if (!ECMA_WRAPPERS.has(own) || (rest.length > 0 && head !== "jest" && head !== "vi")) return undefined;
+      return !writes || (from && !from[1].startsWith(".")) ? own : undefined;
+    }
+    if (from && (from[1] === "typing" || from[1] === "typing_extensions")) return from[2] === "" ? rest[0] : rest.length === 0 ? from[2] : undefined;
+    // a star import can have brought it, or it is the language's (`object`, `type`)
+    return !writes && rest.length === 0 ? head : undefined;
+  }
+
   private annotated(w: Write): string {
-    const name = annotatedClass(w.annotation);
+    const scope = w.annotationScope ?? this.enclosing(w.annotation!, this.scopeTypes);
+    const name = annotatedClass(w.annotation, (n) => this.ownTypeName(scope, n));
     if (name === undefined) return DECLARED_UNKNOWN;
+    if (name === SELF_TYPE) {
+      for (let around = scope; around; around = this.enclosing(around, PYTHON_SCOPES)) if (around.type === "class_definition") return `:#${this.keyOf([around])}`;
+      return DECLARED_UNKNOWN;
+    }
     if (w.typeParameters?.has(name)) return this.find(w.annotationScope ?? null, name)?.writes.some((o) => o.cls || o.imported) ? NOT_BY_NAME : NAMED_TYPE;
-    return Bindings.orSubclass(this.meaning(w.annotationScope ?? this.enclosing(w.annotation!, this.scopeTypes), name, this.family === "ecmascript"));
+    return Bindings.orSubclass(this.meaning(scope, name, this.family === "ecmascript"));
   }
 
   /** The class of the object an expression gives: a construction, a cast, another variable. */
