@@ -159,10 +159,39 @@ export async function suggestModules(conn: GraphConnection, path: string, limit 
   return near.flatMap((b) => byBase.get(b) ?? []).slice(0, limit);
 }
 
-/** Throws {@link NotInGraphError} unless a Spec with this id exists. */
-export async function requireSpec(conn: GraphConnection, id: string): Promise<void> {
+/**
+ * A spec was asked for, and the graph holds this id as another kind of node: `ADR-001` is there, as a Decision.
+ * A {@link NotInGraphError} still (no SPEC with this id is in the graph, and a caller that catches that class keeps
+ * catching it), with a message that does not say the id is unknown.
+ */
+export class NotASpecError extends NotInGraphError {
+  readonly label: string;
+
+  constructor(id: string, label: string, asker: string) {
+    super("spec", id, []);
+    this.name = "NotASpecError";
+    this.label = label;
+    this.message = `"${id}" is in the graph as a ${label} node, not a Spec — \`${asker}\` takes a spec id. To see what is connected to it, run \`egr related ${id}\`.`;
+  }
+}
+
+/** Throws {@link NotASpecError} when `id` is not a Spec but some other kind of node has it. */
+export async function refuseOtherKind(conn: GraphConnection, id: string, asker: string): Promise<void> {
+  for (const table of NODE_TABLES) {
+    if (table === "Spec") continue;
+    const rows = await conn.query(`MATCH (n:${table} {id: $id}) RETURN n.id AS id LIMIT 1`, { id });
+    if (rows.length > 0) throw new NotASpecError(id, table, asker);
+  }
+}
+
+/**
+ * Throws {@link NotInGraphError} unless a Spec with this id exists. `asker` is the command or tool that wanted it,
+ * named in the message when the id turns out to be something else ({@link NotASpecError}).
+ */
+export async function requireSpec(conn: GraphConnection, id: string, asker = "this query"): Promise<void> {
   const rows = await conn.query(`MATCH (s:Spec {id: $id}) RETURN s.id AS id LIMIT 1`, { id });
   if (rows.length > 0) return;
+  await refuseOtherKind(conn, id, asker);
   throw new NotInGraphError("spec", id, await suggestSpecs(conn, id));
 }
 

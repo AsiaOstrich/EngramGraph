@@ -442,6 +442,10 @@ egr impact SPEC-001 --max-hops 5 --json
 
 每条结果显示决策 `id`、抵达方式（`direct` | `supersedes`）与其 `title`。
 
+`impact` 与 `implementers` 只接受 **spec** 的 id。图里有这个 id、但它是别种节点时
+（例如决策 `ADR-001`、文档、函数），会以 `1` 结束、说明它是哪一类节点，并指向
+`egr related <id>`（列出与它相连的节点）。没有任何节点用这个 id 时，才报告它不在图里。
+
 ### `feedback <type> <node-id> [--label L]`
 
 按一个反馈事件演化某节点的 SAGE 置信度。

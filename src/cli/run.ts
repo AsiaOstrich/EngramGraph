@@ -29,6 +29,7 @@ import {
   requireFunction,
   requireNode,
   requireSpec,
+  refuseOtherKind,
   suggestModules,
   suggestSpecs,
   type CallNode,
@@ -1013,7 +1014,10 @@ export async function cmdCallees(conn: GraphConnection, symbol: string, depth = 
  */
 export async function cmdImplementers(conn: GraphConnection, specId: string): Promise<ImplementersResult> {
   const result = await implementers(conn, specId);
-  if (result.origin === null) throw new NotInGraphError("spec", specId, await suggestSpecs(conn, specId));
+  if (result.origin === null) {
+    await refuseOtherKind(conn, specId, "implementers");
+    throw new NotInGraphError("spec", specId, await suggestSpecs(conn, specId));
+  }
   return result;
 }
 
@@ -1037,7 +1041,7 @@ export async function cmdImplementedSpecs(conn: GraphConnection, moduleId: strin
 
 /** `egr impact <spec-id> [--max-hops N]`. A spec id the graph has never seen throws. */
 export async function cmdImpact(conn: GraphConnection, nodeId: string, maxHops = 3) {
-  await requireSpec(conn, nodeId);
+  await requireSpec(conn, nodeId, "impact");
   return impactAnalysis(conn, nodeId, maxHops);
 }
 

@@ -754,6 +754,11 @@ egr impact SPEC-001 --max-hops 5 --json
 Each result row shows the decision `id`, how it was reached (`direct` |
 `supersedes`), and its `title`.
 
+`impact` and `implementers` take a **spec** id only. For an id the graph holds as
+something else (a decision such as `ADR-001`, a doc, a function) they exit `1`,
+say which kind of node it is, and point to `egr related <id>`, which lists what
+is connected to it. An id no node has is reported as not in the graph.
+
 ### `feedback <type> <node-id> [--label L]`
 
 Evolve a node's SAGE confidence from one feedback event.
