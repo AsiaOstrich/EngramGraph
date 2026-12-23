@@ -8,10 +8,10 @@
 
 import { parseArgs } from "node:util";
 import { createServer as createHttpServer } from "node:http";
-import { Readable } from "node:stream";
 
 import pkg from "../../package.json" with { type: "json" };
 import { graphFollowsBranch, openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
+import { nodeRequestListener } from "../api/node-bridge.js";
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
 import { TOOLCHAIN_FIX } from "../../language-support.js";
@@ -909,21 +909,7 @@ async function main(): Promise<void> {
     process.on("SIGTERM", stop);
     const app = createServer({ connection: conn, manifestPath: manifestPathForDb(resolveDbPath(loc)) });
     const port = num(values.port, 3000);
-    createHttpServer(async (req, res) => {
-      const url = `http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`;
-      const method = req.method ?? "GET";
-      const hasBody = method !== "GET" && method !== "HEAD";
-      const init: RequestInit & { duplex?: "half" } = {
-        method,
-        headers: req.headers as Record<string, string>,
-        body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
-      };
-      if (hasBody) init.duplex = "half";
-      const response = await app.fetch(new Request(url, init));
-      res.statusCode = response.status;
-      response.headers.forEach((value, key) => res.setHeader(key, value));
-      res.end(await response.text());
-    }).listen(port, () => {
+    createHttpServer(nodeRequestListener((request) => app.fetch(request))).listen(port, () => {
       process.stdout.write(`EngramGraph REST on http://localhost:${port} (db: ${resolveDbPath(loc)})\n`);
     });
     return;
@@ -1468,5 +1454,5 @@ main().catch((err) => {
   // by another process this cannot take the lock either.
   const writer = openedForWriting;
   const folded = writer ? checkpointOrWarn(writer, () => undefined).catch(() => undefined) : Promise.resolve();
-  folded.finally(() => void exitAfterFlush(1));
+  void folded.finally(() => void exitAfterFlush(1));
 });
