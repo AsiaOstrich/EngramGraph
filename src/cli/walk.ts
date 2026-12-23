@@ -35,7 +35,7 @@
  */
 
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { extname, join, relative } from "node:path";
+import { extname, join, relative, sep } from "node:path";
 
 import type { ExcludeMatcher } from "./exclude.js";
 
@@ -253,7 +253,9 @@ export interface WalkResult {
   skippedWorktrees: { paths: string[]; files: number };
   /**
    * Files matched by extension but not readable (XSPEC-373 B7), with the OS
-   * error. Permission-denied, a race with a delete, an I/O error.
+   * error. Permission-denied, a race with a delete, an I/O error. Also every
+   * entry, of any extension, whose name holds a backslash on a system where
+   * that is an ordinary character (see {@link BACKSLASH_NAME_REASON}).
    */
   unreadable: Array<{ path: string; reason: string }>;
   /**
@@ -428,6 +430,10 @@ export function walkFiles(
           continue;
         }
       }
+      if (sep !== "\\" && entry.name.includes("\\")) {
+        unreadable.push({ path: relative(root, full), reason: BACKSLASH_NAME_REASON });
+        continue;
+      }
       if (entry.isDirectory()) {
         // A linked git worktree is a second copy of a repository already in the index (checked
         // only here, on subdirectories: an index ROOT that is a worktree is walked normally).
@@ -498,6 +504,13 @@ export function walkFiles(
   if (excluded) for (const t of excluded.byPattern) t.nothingMatched = t.paths === 0;
   return { files, skippedSymlinkDirs, skippedWorktrees, unreadable, unindexed, ...(excluded ? { excluded } : {}) };
 }
+
+/**
+ * Graph ids are `/`-separated, and a backslash is read as a separator ({@link toPosixPath}, for paths that come from
+ * Windows). Where a backslash is an ordinary character of a name, `a\\b.ts` would become `a/b.ts`: the graph would
+ * name a file that does not exist, or merge it with one that does. Such a name is reported instead of indexed.
+ */
+const BACKSLASH_NAME_REASON = "its name holds a backslash, which egr reads as a folder separator; rename it to index it";
 
 /** Default cap on how many distinct extensions {@link summarizeUnindexed} reports (XSPEC-414 R1). */
 export const UNINDEXED_TOP_N = 10;

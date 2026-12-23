@@ -524,10 +524,9 @@ export function collectComments(root: Parser.SyntaxNode): string[] {
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (COMMENT_NODE_TYPES.has(node.type)) texts.push(node.text);
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child) stack.push(child);
-    }
+    // All children at once: `child(i)` walks to the i-th one, and an error node can hold every token of the file.
+    const children = node.children;
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]!);
   }
   return texts;
 }

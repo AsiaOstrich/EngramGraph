@@ -608,11 +608,12 @@ async function indexCodeIncrementally(
 export function collectKnowledgeDocs(
   dir: string,
   exclude?: ExcludeMatcher,
-): { docs: KnowledgeDoc[]; files: Array<{ path: string; source: string }> } {
+): { docs: KnowledgeDoc[]; files: Array<{ path: string; source: string }>; unreadable: Array<{ path: string; reason: string }> } {
   const root = resolve(dir);
-  const files = walkFiles(dir, [".md"], { exclude }).files;
+  const { files, unreadable } = walkFiles(dir, [".md"], { exclude });
   return {
     files,
+    unreadable,
     docs: files.map((f) => ({ content: f.source, fallbackId: f.path, source: canonicalFilePath(join(root, f.path)) })),
   };
 }
@@ -891,7 +892,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     };
   }
   if (opts.docs) {
-    const { docs, files: docFiles } = collectKnowledgeDocs(opts.dir, exclude);
+    const { docs, files: docFiles, unreadable: unreadDocs } = collectKnowledgeDocs(opts.dir, exclude);
     // `docs` is every document under `opts.dir`, so one an earlier index read from here and this run did not is gone.
     result.knowledge = await indexKnowledgeDocs(conn, docs, { pruneUnder: opts.dir });
     // XSPEC-457 R7: the code walk saw every `.md` as "not covered by any
@@ -902,6 +903,10 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     // relative to the same root in both walks.
     const taken = new Set(docFiles.map((f) => f.path));
     result.unindexedCode = summarizeUnindexed(codeWalk.unindexed.filter((u) => !taken.has(u.path)));
+    // A document that could not be read is not in the graph either, and only the docs walk tries to read it.
+    const said = new Set(codeWalk.unreadable.map((u) => u.path));
+    const more = unreadDocs.filter((u) => !said.has(u.path));
+    if (more.length > 0) result.unreadableFiles = [...codeWalk.unreadable, ...more];
   }
   if (opts.scip) {
     result.scip = await ingestScipOverlay(conn, opts.dir, opts.scip, codeFiles);

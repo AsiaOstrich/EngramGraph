@@ -38,7 +38,7 @@ const nodeGlobals = Object.fromEntries(
 
 export default defineConfig(
   {
-    ignores: ["dist/**", "dist-test-*/**", "coverage/**", "test/fixtures/**"],
+    ignores: ["dist/**", "dist-test-*/**", "coverage/**"], // build and report output only
   },
   // A disable comment that no longer silences anything fails the run, so exceptions cannot outlive their reason.
   { linterOptions: { reportUnusedDisableDirectives: "error" } },

@@ -110,10 +110,8 @@ export function measureErrorSpan(root: Parser.SyntaxNode): { errorNodes: number;
       errorExtent += node.endIndex - node.startIndex;
       continue; // the whole error subtree counts once — do not descend
     }
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child) stack.push(child);
-    }
+    const children = node.children; // at once: see `collectComments` in tag-query-engine.ts
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]!);
   }
   return { errorNodes, errorExtent };
 }
