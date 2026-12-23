@@ -81,6 +81,36 @@ const MAX_PARENTS_DEEP = 200;
 /** Parents that bring no method a call could mean: with one of them the order is as known as without. */
 const EMPTY_PARENTS = new Set(["object", "abc.ABC", "typing.Generic", "typing.Protocol", "typing_extensions.Generic", "typing_extensions.Protocol"]);
 
+/**
+ * What `unittest.TestCase` brings itself. It is the one parent from outside that stands before a class of the project
+ * all the time (`class T(TestCase, ChecksMixin)`), and it is known which names it answers to (Python 3.15, with those
+ * older versions had): any other is looked up behind it.
+ */
+const TEST_CASE = /^unittest\.(case\.|async_case\.)?(TestCase|IsolatedAsyncioTestCase)$/;
+const TEST_CASE_HAS = new Set(
+  `
+    _addDuration _addExpectedFailure _addUnexpectedSuccess _assertNotWarns _baseAssertEqual _callAsync _callCleanup
+    _callMaybeAsync _callSetUp _callTearDown _callTestMethod _classSetupFailed _class_cleanups _cleanups
+    _diffThreshold _formatMessage _getAssertEqualityFunc _outcome _setupAsyncioRunner _subtest _tail_type_check
+    _tearDownAsyncioRunner _testMethodDoc _testMethodName _truncateMessage _type_equality_funcs addAsyncCleanup
+    addClassCleanup addCleanup addTypeEqualityFunc assertAlmostEqual assertAlmostEquals assertCountEqual
+    assertDictContainsSubset assertDictEqual assertEndsWith assertEqual assertEquals assertFalse assertGreater
+    assertGreaterEqual assertHasAttr assertIn assertIs assertIsInstance assertIsNone assertIsNot assertIsNotNone
+    assertIsSubclass assertItemsEqual assertLess assertLessEqual assertListEqual assertLogs assertMultiLineEqual
+    assertNoLogs assertNotAlmostEqual assertNotAlmostEquals assertNotEndsWith assertNotEqual assertNotEquals
+    assertNotHasAttr assertNotIn assertNotIsInstance assertNotIsSubclass assertNotRegex assertNotRegexpMatches
+    assertNotStartsWith assertRaises assertRaisesRegex assertRaisesRegexp assertRegex assertRegexpMatches
+    assertSequenceEqual assertSetEqual assertStartsWith assertTrue assertTupleEqual assertWarns assertWarnsRegex
+    assert_ asyncSetUp asyncTearDown countTestCases debug defaultTestResult doClassCleanups doCleanups
+    enterAsyncContext enterClassContext enterContext fail failIf failIfAlmostEqual failIfEqual failUnless
+    failUnlessAlmostEqual failUnlessEqual failUnlessRaises failureException id longMessage loop_factory maxDiff run
+    setUp setUpClass shortDescription skipTest subTest tearDown tearDownClass
+`.trim().split(/\s+/),
+);
+
+/** Whether a method `name` may be the one of a class that is not in the project, or cannot be told. */
+const mayAnswer = (step: Unseen, name: string): boolean => step.outside === null || !TEST_CASE.test(step.outside) || TEST_CASE_HAS.has(name) || name.startsWith("__");
+
 /** The C3 merge of several parents' orders; where no consistent order exists, what is settled so far stands. */
 function merge(lines: Step[][]): Step[] {
   const out: Step[] = [];
@@ -249,7 +279,10 @@ export class ClassIndex {
   private method(cls: ClassRef, name: string, after?: ClassRef): { id: string; file: FileFacts; weak: boolean } | undefined {
     const order = this.order(cls) ?? [cls]; // a looping class still has its own methods
     for (const step of after ? order.slice(order.findIndex((s) => same(s, after)) + 1) : order) {
-      if (!isClass(step)) return undefined;
+      if (!isClass(step)) {
+        if (mayAnswer(step, name)) return undefined;
+        continue;
+      }
       const c = this.classesOf(step.file).classes.get(step.key);
       const id = c?.methods.get(name);
       if (id !== undefined) return { id, file: step.file, weak: (step.weak ?? cls.weak) === true };

@@ -905,7 +905,23 @@ class Bindings {
         parents.push(/^[?~]/.test(ref) ? NOT_BY_NAME : ref);
       }
     }
+    if (this.family === "python") for (const cls of this.classes) this.addMethodAliases(cls);
     return this.classes.map((cls) => this.facts.get(cls.id)!);
+  }
+
+  /** `visit_AsyncFor = visit_For`, `check = Other.check` in a Python class body: the class has that method under this name too. */
+  private addMethodAliases(cls: ClassNode): void {
+    const methods = this.facts.get(cls.id)![2];
+    const nameOf = (m: MethodFact): string => (typeof m === "string" ? m : m[0]);
+    for (const [name, writes] of this.scopes.get(cls.id) ?? []) {
+      const target = writes.length === 1 && !name.includes(".") && writes[0]!.value ? chain(unwrap(writes[0]!.value)) : undefined;
+      if (target === undefined || methods.some((m) => nameOf(m) === name)) continue;
+      const dot = target.lastIndexOf(".");
+      const ref = dot < 0 ? `#${this.keys.get(cls.id)}` : this.meaning(cls, target.slice(0, dot));
+      const owner = this.classes.map((c) => this.facts.get(c.id)!).find((f) => ref === `#${f[0]}`);
+      const method = owner?.[2].find((m) => nameOf(m) === target.slice(dot + 1));
+      if (owner && method !== undefined) methods.push([name, typeof method === "string" ? `${this.module}#${owner[0]}.${method}` : method[1]]);
+    }
   }
 
   /** `class X(X)`: what `X` was before this class. */

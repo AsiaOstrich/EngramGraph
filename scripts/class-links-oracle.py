@@ -29,17 +29,19 @@ NOT_IMPORTED = {"antigravity", "this", "idlelib", "turtledemo", "turtle", "lib2t
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def is_class(module, name):
-    """Whether `name` of a module from outside the files is a class; None when that cannot be asked."""
+def standard_class(module, name):
+    """The class `name` of a module of the standard library (of the language itself without one), else None."""
     if module is None:
-        return inspect.isclass(getattr(builtins, name, None))
+        found = getattr(builtins, name, None)
+        return found if inspect.isclass(found) else None
     top = module.split(".")[0]
     if top not in sys.stdlib_module_names or top in NOT_IMPORTED:
         return None
     try:
-        return inspect.isclass(getattr(importlib.import_module(module), name))
+        found = getattr(importlib.import_module(module), name)
     except Exception:
         return None
+    return found if inspect.isclass(found) else None
 
 
 class Scope:
@@ -359,7 +361,7 @@ class Project:
             if isinstance(expr.func, ast.Name) and expr.func.id in ("super", "cls", "type"):
                 return ("unknown",)
             made = self.class_of(scope, expr.func)
-            return ("unknown",) if made[0] == "outside" and not is_class(made[2], made[1]) else made  # a function can give anything
+            return ("unknown",) if made[0] == "outside" and standard_class(made[2], made[1]) is None else made  # a function can give anything
         if isinstance(expr, ast.Name):
             owner = own_class(scope, expr.id) if expr.id in ("self", "cls") else None
             if owner:
@@ -416,12 +418,22 @@ class Project:
                 continue
             else:
                 key = ("outside", last) if found[0] == "outside" else ("untold", id(node), i)
-                bases.append(self.built.setdefault(key, type(str(last), (), {"_outside" if found[0] == "outside" else "_untold": True})))
+                bases.append(self.built.setdefault(key, type(str(last), (), {"_outside": standard_class(found[2], found[1])} if found[0] == "outside" else {"_untold": True})))
         cls = type(node.name, tuple(bases), {"_node": (module, node)})
         self.built[node] = cls
         return cls
 
-    def reached(self, classes, method, above=False):
+    def alias(self, scope, found, depth):
+        """`name = method` or `name = Other.method` in a class body."""
+        value = found[0].value if len(found) == 1 and isinstance(found[0], ast.Assign) else None
+        if isinstance(value, ast.Name):
+            return [(scope.module.path, f.lineno) for f in scope.bindings.get(value.id, []) if isinstance(f, FUNCTIONS)]
+        if isinstance(value, ast.Attribute) and depth < 4:
+            owner = self.class_of(scope, value.value)
+            return (self.reached(owner[1], value.attr, depth=depth + 1) or []) if owner[0] == "class" else []
+        return []
+
+    def reached(self, classes, method, above=False, depth=0):
         """The `def` lines a call of `method` on an object of the class can reach; None when that cannot be told."""
         lines = set()
         for module, node in classes:
@@ -429,7 +441,11 @@ class Project:
             for cls in order[1:] if above else order:
                 if "_untold" in cls.__dict__:
                     return None
-                if "_outside" in cls.__dict__ or cls is object:
+                if cls is object:
+                    break
+                if "_outside" in cls.__dict__:
+                    if cls.__dict__["_outside"] and not hasattr(cls.__dict__["_outside"], method):
+                        continue
                     break
                 m, n = cls.__dict__["_node"]
                 hits = [f for f in m.scopes[n].bindings.get(method, []) if isinstance(f, FUNCTIONS) or (isinstance(f, ast.Assign) and isinstance(f.value, ast.Lambda))]
@@ -437,6 +453,7 @@ class Project:
                     lines.update((m.path, h.value.lineno if isinstance(h, ast.Assign) else h.lineno) for h in hits)
                     break
                 if method in m.scopes[n].bindings:
+                    lines.update(self.alias(m.scopes[n], m.scopes[n].bindings[method], depth))
                     break
         return sorted(lines)
 

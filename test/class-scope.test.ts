@@ -182,7 +182,7 @@ class Outer:
 describe("a parent from outside the project", () => {
   it("what stands behind it is not picked, what is sure to stand before it is [parent-outside-order]", () => {
     const p = egr.indexed({
-      "m.py": `from unittest import TestCase
+      "m.py": `from ext import Ext
 
 
 class Root:
@@ -195,7 +195,7 @@ class First(Root):
         return 1
 
 
-class Behind(TestCase, First):
+class Behind(Ext, First):
     def via_super_behind(self):
         return super().save()
 
@@ -203,7 +203,7 @@ class Behind(TestCase, First):
         return self.save()
 
 
-class Before(First, TestCase):
+class Before(First, Ext):
     def via_super_before(self):
         return super().save()
 
@@ -295,6 +295,50 @@ class Zed:
 `,
     });
     expect(sent(p, "via_self", "save")).toEqual(["m.py#Mixin.save"]);
+  });
+
+  it("`TestCase` is looked past for a name it does not have, and answers itself for one it has [parent-test-case]", () => {
+    const p = egr.indexed({
+      "m.py": `import unittest
+
+
+class Checks:
+    def check_all(self):
+        return 1
+
+    def setUp(self):
+        return 1
+
+    def assertEqual(self, a, b):
+        return 1
+
+    def assertSame(self):
+        return 1
+
+
+class T(unittest.TestCase, Checks):
+    def via_check(self):
+        return self.check_all()
+
+    def via_setup(self):
+        return super().setUp()
+
+    def via_assert(self):
+        return self.assertEqual(1, 1)
+
+    def via_own_assert(self):
+        return self.assertSame()
+
+
+class Zed:
+    def check_all(self):
+        return 0
+`,
+    });
+    expect(sent(p, "via_check", "check_all")).toEqual(["m.py#Checks.check_all"]);
+    expect(sent(p, "via_setup", "setUp")).toEqual([]);
+    expect(sent(p, "via_assert", "assertEqual")).toEqual([]);
+    expect(sent(p, "via_own_assert", "assertSame")).toEqual(["m.py#Checks.assertSame"]);
   });
 
   it("a base class and a mixin reach what only their subclass brings; two different answers give none [parent-through-subclass]", () => {
@@ -841,6 +885,55 @@ export class Zed { send() { return 0; } }
     expect(sent(p, "own", "extra")).toEqual(["extended.py#Client.extra"]);
     // an unnamed class is not in its method's id
     expect(sent(p, "expression")).toEqual(["zed.ts#send"]);
+  });
+
+  it("Python: a method under a second name in the class body [names-method-alias]", () => {
+    const p = egr.indexed({
+      "m.py": `class Other:
+    def check(self):
+        return 1
+
+
+class A:
+    def visit_for(self):
+        return 1
+
+    visit_async_for = visit_for
+    check = Other.check
+
+    def via_own(self):
+        return self.visit_async_for()
+
+    def via_other(self):
+        return self.check()
+
+
+class Zed:
+    def check(self):
+        return 0
+
+    def visit_async_for(self):
+        return 0
+`,
+    });
+    expect(p.callees("via_own")).toEqual(["m.py#A.visit_for"]);
+    expect(p.callees("via_other")).toEqual(["m.py#Other.check"]);
+  });
+
+  it("TypeScript: a class through a package name or a path alias is the project's only one of the name, as a name match [names-alias-path]", () => {
+    const p = egr.indexed({
+      "lib/client.ts": CLIENT_TS,
+      "use.ts": `import { Client } from "@app/client";
+export function use(c: Client) { return c.send(); }
+export function made() { return new Client().send(); }
+export class Zed { other() { return 0; } }
+`,
+    });
+    expect(sent(p, "use")).toEqual(["lib/client.ts#Client.send"]);
+    expect(sent(p, "made")).toEqual(["lib/client.ts#Client.send"]);
+    p.put("lib2/client.ts", CLIENT_TS);
+    p.index();
+    expect(sent(p, "made")).toEqual([]);
   });
 
   it("a field that holds a function is not another class's method of that name [names-field-function]", () => {
