@@ -948,22 +948,6 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
 }
 
 /**
- * Ask a symbol question only after the graph has confirmed it knows the symbol
- * (XSPEC-457 R4).
- *
- * `callers(X)` and `callees(X)` both return `[]` for "X is in the graph and has
- * none" and for "X is not in the graph" — and the CLI printed `(none)` and
- * exited 0 for both, so a mistyped name read as "nothing calls it, safe to
- * delete". Unknown symbols now throw {@link NotInGraphError}, which the CLI
- * turns into a non-zero exit, like `top BogusLabel`. A known symbol with no
- * callers still prints `(none)` and exits 0.
- */
-async function knownSymbol<T>(conn: GraphConnection, symbol: string, ask: () => Promise<T>): Promise<T> {
-  await requireFunction(conn, symbol);
-  return ask();
-}
-
-/**
  * What `egr callers` / `egr callees` answer: the nodes and the definitions they
  * were made from (XSPEC-514 R1). A name reused by several functions is answered,
  * and the answer says so — `scope.mergedDefinitions` and `scope.definitions`.

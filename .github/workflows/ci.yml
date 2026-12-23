@@ -44,6 +44,10 @@ jobs:
       # 「CI 綠而發版紅」變成可能，而那正是這支 workflow 要消除的落差。
       - run: npm install --legacy-peer-deps
 
+      # Rules that point at probable defects only (eslint.config.js): unhandled promises, unused names, unreachable code.
+      # It needs no build and no engine extension, so it runs before the slow steps.
+      - run: npm run lint
+
       # 🔴 ryugraph 的 ALGO 擴充是從 extension.ryugraph.io 下載的,而那個主機不可靠。
       #    `god-nodes` / `communities` / `related` 三個指令要它,
       #    而在 CI 上那個下載會靜靜地掛住——不是報錯,是等到測試逾時為止。
