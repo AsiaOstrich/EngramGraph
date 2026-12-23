@@ -338,8 +338,8 @@ const edgeKey = (e: GraphEdge): string => `${e.label}\u0000${e.from}\u0000${e.to
 /** An edge with its properties, for "did this edge's call_count/confidence change". */
 const edgeFull = (e: GraphEdge): string => `${edgeKey(e)}\u0000${JSON.stringify(e.properties ?? {})}`;
 
-/** The nodes and edges `facts` describe — what a full index of those files would write. */
-export function deriveGraph(facts: readonly FileFacts[]): DerivedGraph {
+/** The nodes and edges `facts` describe — what a full index of those files, below that root, would write. */
+export function deriveGraph(facts: readonly FileFacts[], root?: string): DerivedGraph {
   const g: DerivedGraph = { functions: new Set(), classes: new Set(), modules: new Set(), specs: new Set(), edges: new Map() };
   const add = (e: GraphEdge): void => void g.edges.set(edgeKey(e), e);
   for (const f of facts) {
@@ -355,7 +355,7 @@ export function deriveGraph(facts: readonly FileFacts[]): DerivedGraph {
       add({ label: "IMPLEMENTS", fromLabel: "Module", from: moduleId, toLabel: "Spec", to: id });
     }
   }
-  const { calls, imports } = resolveFacts(facts);
+  const { calls, imports } = resolveFacts(facts, root);
   for (const e of calls) add(e);
   for (const e of imports) add(e);
   return g;
@@ -404,16 +404,17 @@ export async function deleteOrphanSpecStub(conn: GraphConnection, id: string): P
  * written, so a moved `start_line` lands); unchanged files' nodes are not
  * touched, which also leaves SAGE's accumulated `confidence` on them alone.
  * A function that still exists in a changed file is MERGEd in place, never
- * deleted and re-created, for the same reason.
+ * deleted and re-created, for the same reason. `root` is the directory both sets of facts are of.
  */
 export async function applyDelta(
   conn: GraphConnection,
   prev: readonly FileFacts[],
   next: readonly FileFacts[],
   freshNodes: GraphFragment["nodes"],
+  root?: string,
 ): Promise<DeltaStats> {
-  const before = deriveGraph(prev);
-  const after = deriveGraph(next);
+  const before = deriveGraph(prev, root);
+  const after = deriveGraph(next, root);
   const stats: DeltaStats = { nodesRemoved: 0, nodesAdded: 0, edgesRemoved: 0, edgesWritten: 0 };
   for (const [now, was] of [[after.functions, before.functions], [after.classes, before.classes], [after.modules, before.modules]] as const) {
     for (const id of now) if (!was.has(id)) stats.nodesAdded += 1;

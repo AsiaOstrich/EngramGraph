@@ -281,6 +281,11 @@ def own_class(scope, name):
 class Project:
     def __init__(self, root, files):
         self.modules, self.unparsed, self.built, self.all = {}, [], {}, None
+        # the package the root is, by the names Python gives it: `pkg/inner/`, or "" when it is not one
+        self.package, above = "", os.path.abspath(root)
+        while os.path.isfile(os.path.join(above, "__init__.py")):
+            above, name = os.path.split(above)
+            self.package = f"{name}/{self.package}"
         for path in files:
             try:
                 source = open(os.path.join(root, path), "rb").read()
@@ -301,6 +306,10 @@ class Project:
             stem = os.path.normpath(os.path.join(base, (name or "").replace(".", "/")))
         else:
             stem = (name or "").replace(".", "/")
+            if self.package and f"{stem}/".startswith(self.package):
+                stem = stem[len(self.package):]
+                inside = f"{stem}.py" if f"{stem}.py" in self.modules else f"{stem}/__init__.py".lstrip("/")
+                return self.modules.get(inside)
         near = os.path.join(os.path.dirname(module.path), stem)
         for candidate in (f"{stem}.py", f"{stem}/__init__.py", f"{near}.py", f"{near}/__init__.py"):
             if os.path.normpath(candidate) in self.modules:

@@ -535,7 +535,7 @@ async function indexCodeIncrementally(
     // The state (if one is left) describes the graph as it was; this run edits it, and must not leave that behind if it dies
     // in the middle - the same rule the incremental branch below and a plain full index follow.
     if (statePath) dropRootState(statePath, root);
-    const extraction = extractProjectDetailed(codeFiles, { hash: true });
+    const extraction = extractProjectDetailed(codeFiles, { hash: true, root });
     await writeFragment(conn, extraction.fragment);
     return {
       extraction,
@@ -561,6 +561,7 @@ async function indexCodeIncrementally(
   const remembered = prev.files;
   const trusted = changedFrom !== undefined ? gitChangedPaths(dir, changedFrom) : null;
   const extraction = extractProjectDetailed(codeFiles, {
+    root,
     reuse: (file, language, hash) => {
       const path = toPosixPath(file.path);
       const old = remembered[path];
@@ -579,7 +580,7 @@ async function indexCodeIncrementally(
   // The state describes the graph as of the last run; from here on the graph is being edited, so it
   // must not survive a crash (see the module doc of code-graph/incremental.ts).
   if (statePath) dropRootState(statePath, root);
-  const delta = await applyDelta(conn, Object.values(remembered), extraction.facts, extraction.fragment.nodes);
+  const delta = await applyDelta(conn, Object.values(remembered), extraction.facts, extraction.fragment.nodes, root);
 
   return {
     extraction,
@@ -830,7 +831,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
       parseHealth: health,
       droppedCalls: dropped,
       ...stats
-    } = extractProjectDetailed(idFiles, { hash: true });
+    } = extractProjectDetailed(idFiles, { hash: true, root });
     await writeFragment(conn, fragment);
     wholeFragment = fragment;
     parseHealth = health;

@@ -144,3 +144,101 @@ describe("a class an import of the project's own leads to in steps", () => {
     expect(answers(p, "go", "made")).toEqual({ go: ["m.py#Outer.Mgr.save"], made: ["m.py#Outer.Mgr.save"] });
   });
 });
+
+describe("the index root is itself a Python package", () => {
+  const files = {
+    "mypkg/__init__.py": "",
+    "mypkg/base.py": "class Base:\n    def save(self):\n        return 1\n\n\ndef helper():\n    return 1\n",
+    "mypkg/zed.py": "class Zed:\n    def save(self):\n        return 0\n\n\ndef helper():\n    return 0\n\n\nclass Made:\n    def only(self):\n        return 1\n",
+    "mypkg/sub/__init__.py": "from mypkg.base import Base\n",
+    "mypkg/sub/deep.py": "from mypkg.sub import Base\nimport mypkg.base\n\n\ndef passed_on():\n    return Base().save()\n\n\ndef dotted():\n    return mypkg.base.Base().save()\n",
+    "mypkg/a.py": `from mypkg.base import Base, helper
+from mypkg.generated import Made
+from otherpkg.base import Base as Foreign
+
+
+class A(Base):
+    def go(self):
+        return self.save()
+
+    def over(self):
+        return super().save()
+
+
+class F(Foreign):
+    def foreign(self):
+        return self.save()
+
+
+def made():
+    b = Base()
+    return b.save()
+
+
+def typed(b: Base):
+    return b.save()
+
+
+def bare():
+    return helper()
+
+
+def no_such_file(m: Made):
+    return m.only()
+`,
+  };
+  const callers = ["go", "over", "made", "typed", "passed_on", "dotted", "bare", "foreign", "no_such_file"];
+  const expected = (dir: string): Record<string, string[]> => {
+    const saved = [`${dir}base.py#Base.save`];
+    return { go: saved, over: saved, made: saved, typed: saved, passed_on: saved, dotted: saved, bare: [`${dir}base.py#helper`], foreign: [],
+      // a module of the package that was not indexed: the class is the project's, so the method's name still counts
+      no_such_file: [`${dir}zed.py#Made.only`] };
+  };
+
+  it("its absolute imports of itself are followed, as when the directory above is indexed [package-root]", () => {
+    const inside = egr.project(files);
+    inside.indexDir("mypkg");
+    expect(answers(inside, ...callers)).toEqual(expected(""));
+    expect(inside.callers("save", "--file", "base.py")).toEqual(["a.py#A.go", "a.py#A.over", "a.py#made", "a.py#typed", "sub/deep.py#dotted", "sub/deep.py#passed_on"]);
+    expect(inside.callers("save", "--file", "zed.py")).toEqual([]);
+    const above = egr.indexed(files);
+    expect(answers(above, ...callers)).toEqual(expected("mypkg/"));
+  });
+
+  it("a package inside a package, which its files name in full [package-root-nested]", () => {
+    const p = egr.project({
+      "pip/__init__.py": "",
+      "pip/_internal/__init__.py": "",
+      "pip/_internal/base.py": "class Base:\n    def save(self):\n        return 1\n",
+      "pip/_internal/zed.py": "class Zed:\n    def save(self):\n        return 0\n",
+      "pip/_internal/a.py": "from pip._internal.base import Base\nfrom pip._vendor.base import Base as Vendored\n\n\ndef made():\n    return Base().save()\n\n\ndef vendored():\n    return Vendored().save()\n",
+    });
+    p.indexDir("pip/_internal");
+    expect(answers(p, "made", "vendored")).toEqual({ made: ["base.py#Base.save"], vendored: [] });
+  });
+
+  it("an incremental index gives what a new one gives, when a module moves and when the root stops being a package [package-root-incremental]", () => {
+    const p = egr.project(files);
+    p.indexDir("mypkg");
+    const steps: Array<[string, (q: EgrProject) => void]> = [
+      ["the method moves to a parent in another module", (q) => {
+        q.put("mypkg/root.py", "class Root:\n    def save(self):\n        return 3\n");
+        q.put("mypkg/base.py", "from mypkg.root import Root\n\n\nclass Base(Root):\n    pass\n");
+      }],
+      ["the root is no package", (q) => q.remove("mypkg/__init__.py")],
+      ["the root is one again", (q) => q.put("mypkg/__init__.py", "")],
+    ];
+    const seen: Array<Record<string, string[]>> = [];
+    steps.forEach(([what, step], i) => {
+      step(p);
+      expect(p.indexDir("mypkg", "--incremental"), what).toContain("incremental");
+      const fresh = egr.project(files);
+      for (const [, before] of steps.slice(0, i + 1)) before(fresh);
+      fresh.indexDir("mypkg");
+      const now = answers(p, ...callers);
+      expect(now, what).toEqual(answers(fresh, ...callers));
+      seen.push(now);
+    });
+    expect(seen.map((s) => s.go)).toEqual([["root.py#Root.save"], [], ["root.py#Root.save"]]);
+  });
+});

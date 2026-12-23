@@ -19,6 +19,17 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
+/** `use` calls `A.send`; `A` comes from the file the package names in full, and the package itself is what is checked. */
+function packageItself(): string {
+  const dir = join(work, "outer", "pkg");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(work, "outer", "__init__.py"), "");
+  writeFileSync(join(dir, "__init__.py"), "");
+  writeFileSync(join(dir, "base.py"), "class A:\n    def send(self):\n        return 1\n");
+  writeFileSync(join(dir, "m.py"), "\n\n\n\n\nclass B:\n    def send(self):\n        return 2\n\nfrom outer.pkg.base import A\ndef use():\n    return A().send()\n");
+  return dir;
+}
+
 /** A build whose `extractProject` gives the project's functions and these calls of `use`. */
 function build(name: string, targets: Array<[string, number]>): string {
   const dir = join(work, name);
@@ -52,6 +63,9 @@ describe("check-class-links", () => {
     expect(against([], [["A.send", 0.4]])).toEqual({ status: 1, goneRight: ["m.py#A.send"], newWrong: [] });
     expect(against([["B.send", 0.4]], [])).toEqual({ status: 1, goneRight: [], newWrong: ["m.py#B.send"] });
     expect(against([["A.send", 0.8]], [["B.send", 0.8]])).toEqual({ status: 0, goneRight: [], newWrong: [] });
+    // the package named in full by a file of its own: A's `send` is in base.py, so the one of m.py is wrong
+    const inside = run(packageItself(), "--dist", build("inside", [["B.send", 0.8]]), "--json");
+    expect((JSON.parse(inside.stdout) as Array<{ wrong: Array<{ expected: string[] }> }>)[0]!.wrong.map((w) => w.expected)).toEqual([["base.py:2"]]);
     // what both have is no change
     expect(against([["B.send", 0.4]], [["B.send", 0.4]])).toEqual({ status: 0, goneRight: [], newWrong: [] });
   });

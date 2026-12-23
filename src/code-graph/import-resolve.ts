@@ -29,7 +29,8 @@
  *    looked up by the dotted name each Python file answers to, computed from its own package root (the first
  *    directory from which every directory down to the file has an `__init__.py`) and from the index root. The
  *    package root, not the index root, because `egr index` is often pointed at a repository whose package sits
- *    under `src/`;
+ *    under `src/`. Pointed at the package itself, the index root is a directory of that dotted name, which no path below
+ *    it shows ({@link belowRoot});
  *  - TypeScript / JavaScript: only relative specifiers (`./x`, `../y.js`), tried as the file itself, with each
  *    TypeScript / JavaScript extension, and as `<dir>/index.<ext>`. A package name or a `tsconfig` path alias is not
  *    resolved: a function stays ambiguous (documented limit). For a class, {@link filesByTail} says which files of the
@@ -58,13 +59,16 @@ export interface ImportIndex {
    * project, however the project's packages are laid out (see {@link isOutsideModule}).
    */
   pythonNames: Set<string>;
+  /** The names of the directories down to the index root, when that is itself a Python package (it holds an `__init__.py`). */
+  rootPackage?: readonly string[];
   /** Last path segment, without extension -> the TypeScript / JavaScript files a specifier that ends so can name. Built when first asked for. */
   ecmaByStem?: Map<string, Array<{ stem: string; file: FileFacts }>>;
 }
 
 const ECMA_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
-export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
+/** @param root the directory the paths of `facts` are relative to, when it is known */
+export function buildImportIndex(facts: readonly FileFacts[], root?: string): ImportIndex {
   const byPath = new Map<string, FileFacts>();
   const fnIds = new Map<FileFacts, Set<string>>();
   const classNames = new Map<FileFacts, Set<string>>();
@@ -103,10 +107,26 @@ export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
     while (start > 0 && packageDirs.has(chain.slice(0, start).join("/"))) start -= 1;
     if (start > 0) add(parts.slice(start).join("."), f);
   }
-  return { byPath, pythonModules, fnIds, classNames, pythonNames };
+  const rootPackage = root !== undefined && packageDirs.has(".") ? root.split(/[\\/]/).filter((p) => p !== "") : [];
+  return { byPath, pythonModules, fnIds, classNames, pythonNames, ...(rootPackage.length > 0 ? { rootPackage } : {}) };
 }
 
 // -- spec -> file ---------------------------------------------------------------------------------------------------
+
+/**
+ * What an absolute Python module name names below the index root, when the root is a package and the name starts with it:
+ * `pkg.base` -> `base`, `pkg` -> `""` for the root `.../pkg`; `pkg.inner.x` -> `x` for the root `.../pkg/inner`. Decided by
+ * the root's path and the files alone, which an incremental run knows for both sides of its difference.
+ */
+function belowRoot(ix: ImportIndex, spec: string): string | undefined {
+  const root = ix.rootPackage;
+  if (!root) return undefined;
+  const parts = spec.split(".");
+  for (let n = Math.min(parts.length, root.length); n > 0; n--) {
+    if (root.slice(-n).every((dir, i) => dir === parts[i])) return parts.slice(n).join(".");
+  }
+  return undefined;
+}
 
 function resolvePythonModule(ix: ImportIndex, from: FileFacts, spec: string): FileFacts | undefined {
   const dots = /^\.*/.exec(spec)![0].length;
@@ -119,6 +139,12 @@ function resolvePythonModule(ix: ImportIndex, from: FileFacts, spec: string): Fi
     const init = ix.byPath.get(`${norm === "." ? "" : `${norm}/`}__init__.py`);
     // `from . import x` names the package itself, never a sibling module that happens to share its directory's name
     return rest === "" ? init : (ix.byPath.get(`${norm}.py`) ?? init);
+  }
+  const below = belowRoot(ix, rest);
+  if (below !== undefined) {
+    const stem = below.replace(/\./g, "/");
+    const own = below === "" ? ix.byPath.get("__init__.py") : (ix.byPath.get(`${stem}.py`) ?? ix.byPath.get(`${stem}/__init__.py`));
+    if (own && own !== from) return own;
   }
   const hits = (ix.pythonModules.get(rest) ?? []).filter((h) => h !== from);
   if (hits.length <= 1) return hits[0];
@@ -268,7 +294,7 @@ function moduleIdOfFacts(f: FileFacts): string {
 /**
  * True when Python module `spec`, as imported by `from`, is certainly not a file of this project: an absolute name
  * (no leading dot) that resolves to no file of the batch AND whose first segment is no directory or file name of
- * any Python file of the batch (`urllib.parse`, `base64`, `json` in a project that has no `urllib` / `base64` /
+ * any Python file of the batch, nor the index root's own when that is a package (`urllib.parse`, `base64`, `json` in a project that has no `urllib` / `base64` /
  * `json` anywhere). A relative import, or an absolute one whose first segment the project does use (a namespace
  * package without `__init__.py`, a `sys.path` layout this resolver does not model), is not claimed: those may be
  * the project's own modules, and dropping a call to one would lose a true caller.
@@ -280,7 +306,7 @@ function isOutsideModule(ix: ImportIndex, from: FileFacts, spec: string): boolea
   if (importFamilyOf(from.language) !== "python") return false;
   if (spec === "" || spec.startsWith(".")) return false;
   if (resolvePythonModule(ix, from, spec) !== undefined) return false;
-  return !ix.pythonNames.has(spec.split(".")[0]!);
+  return belowRoot(ix, spec) === undefined && !ix.pythonNames.has(spec.split(".")[0]!);
 }
 
 /**

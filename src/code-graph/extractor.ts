@@ -869,9 +869,11 @@ export interface ProjectExtraction {
  * and skipped, and every OTHER file is still indexed — a single bad file no
  * longer aborts the whole index run (which is what happened before: the old
  * `files.map(collectExtraction)` let one throw propagate out of the batch).
+ *
+ * `opts.root`: see {@link DetailedExtractOptions.root}.
  */
-export function extractProject(files: ProjectFile[]): ProjectExtraction {
-  const { facts: _facts, freshPaths: _fresh, parsed: _parsed, reused: _reused, ...extraction } = extractProjectDetailed(files);
+export function extractProject(files: ProjectFile[], opts: { root?: string } = {}): ProjectExtraction {
+  const { facts: _facts, freshPaths: _fresh, parsed: _parsed, reused: _reused, ...extraction } = extractProjectDetailed(files, opts);
   return extraction;
 }
 
@@ -1035,9 +1037,10 @@ export type DroppedCalls = Record<string, { ambiguous?: number; topLevel?: numbe
  *
  * Pure: the same facts always give the same edges, in the same order. The
  * incremental index relies on that — it resolves the facts of the PREVIOUS run
- * and of THIS run and writes only the difference.
+ * and of THIS run and writes only the difference. For the same reason both have to be given the same `root`
+ * ({@link DetailedExtractOptions.root}).
  */
-export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
+export function resolveFacts(facts: readonly FileFacts[], root?: string): ResolvedEdges {
   const localByFile = new Map<string, Map<string, string>>();
   const nestedByFile = new Map<string, Array<[string, string]>>();
   const globalIndex = new Map<string, Set<string>>();
@@ -1058,7 +1061,7 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
     }
   }
 
-  const importIndex = buildImportIndex(facts);
+  const importIndex = buildImportIndex(facts, root);
   const classes = new ClassIndex(importIndex);
   // `f.names` keeps one definition per name, the file's last. Where several classes of a file have a method of the
   // name, a call from ANOTHER file would find that one alone and take it for the only one in the project: all of
@@ -1216,6 +1219,11 @@ export interface DetailedProjectExtraction extends ProjectExtraction {
 
 /** Options for {@link extractProjectDetailed}. */
 export interface DetailedExtractOptions {
+  /**
+   * The absolute path of the directory the files' paths are relative to. Only its last names are read, and only when it is
+   * itself a Python package: `from pkg.base import Base` then names `base.py` of an index of `.../pkg`.
+   */
+  root?: string;
   /** Hash every file's source into `FileFacts.hash`. Implied by `reuse`, which hashes the files it asks about. */
   hash?: boolean;
   /**
@@ -1410,7 +1418,7 @@ export function extractProjectDetailed(files: ProjectFile[], opts: DetailedExtra
 
   // Cross-file CALLS / IMPORTS: one resolution over every file's facts, the
   // freshly parsed and (with `reuse`) the reused alike.
-  const { calls, imports: importEdges, ambiguous, unresolved, dropped } = resolveFacts(facts);
+  const { calls, imports: importEdges, ambiguous, unresolved, dropped } = resolveFacts(facts, opts.root);
 
   const fnCount = facts.reduce((n, f) => n + f.fnIds.length, 0);
   const classCount = facts.reduce((n, f) => n + f.classIds.length, 0);
