@@ -370,20 +370,46 @@ A call on a receiver goes by the class of the receiver where the source says it
 - `new C().x()`, `C().x()`, `C.x()`, a local variable or parameter whose class is
   written down (`const o = new C()`, `o = C()`, `o: C`, `C | null`,
   `Optional[C]`) and `this.f.x()` / `self.f.x()` whose field's class is written
-  down go to the method of `C`, or of what `C` extends.
+  down (in Python also as an annotation in the class body, `f: C`) go to the
+  method of `C`, or of what `C` extends. A variable or field that has an
+  annotation and is written more than once is of the annotated class.
+- Which class the name `C` means is read from the scopes around the call, as the
+  language does it. A class inside a function is meant only there, and a
+  parameter, a variable, an import in the function or a type parameter called `C`
+  hides the class `C` further out.
+
+No method is picked in these cases, and the call is counted as `ambiguous` when
+the project has a function of the name:
+
+- the class is known and neither it nor what it extends has a method `x`;
+- a class from outside the project comes first among the parents: it may have `x`
+  itself (`class T(Ext, Mixin)` and `super().x()`). What is sure to come before it
+  is still found, and Python's `object`, `ABC`, `Generic`, `Protocol` and
+  `unittest.TestCase` are looked past for a method they do not have;
+- `C` is hidden by something that is not a class, is bound to a class and to
+  something else in one scope (`C = wrap(C)`, `try: from fast import C` with a
+  class in the `except`), or is imported from outside the project;
+- a class defined twice in one scope (`if` / `else`) and only one of the two has
+  the method.
+
+A base class or mixin that calls a method only its subclasses have is linked when
+all of them have the same one, with `confidence` 0.4.
 
 A variable written with two classes, or with something that cannot be read and no
 annotation, is not guessed. When the class cannot be told and the caller's own
 file has two or more class methods called `x`, none of them is picked: the call is
 counted as `ambiguous` (and `affected-tests` says so), unless an import names one
 (`util.x()`). The same holds for a call from another file, when one file has two or
-more class methods called `x`. With one such method it is linked as before. An interface is not a
-class: a receiver typed by one is not told. A parent or class brought in by a
-`require`, a package name, a `tsconfig` path alias or a default export passed
-through a barrel file is not followed. Before this, every such call went to the
-file's last function named `x`. Go, PHP, C#, Java, Ruby and the other languages
-do not have these rules: a call there is still matched by name, so in a file where
-two classes have a method of one name it can reach the wrong one.
+more class methods called `x`. With one such method it is linked as before. An
+interface is not a class: on a receiver typed by one, or by a class egr does not
+find, the call is matched by name, with `confidence` 0.4. A class brought in by a
+package name or a `tsconfig` path alias is taken to be the project's one class of
+that name, if there is just one, also with 0.4; one brought in by a `require` or a
+default export passed through a barrel file is not followed. Before this, every
+such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
+the other languages do not have these rules: a call there is still matched by
+name, so in a file where two classes have a method of one name it can reach the
+wrong one.
 
 A call on a receiver whose type nothing here can tell (`value.decode()`,
 `transport.handle_request()`, `f().decode()`) is still linked when only one

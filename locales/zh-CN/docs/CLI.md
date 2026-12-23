@@ -172,14 +172,31 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   `super.x()` / `super().x()` 从父类查起。父类在同一文件内查找，也会沿项目内的 import 查找；
   Python 多重继承按 Python 的顺序查找。
 - `new C().x()`、`C().x()`、`C.x()`，类有写明的局部变量或参数（`const o = new C()`、`o = C()`、
-  `o: C`、`C | null`、`Optional[C]`），以及字段类有写明的 `this.f.x()` / `self.f.x()`，
-  连到 `C`（或 `C` 所继承类）的方法。
+  `o: C`、`C | null`、`Optional[C]`），以及字段类有写明的 `this.f.x()` / `self.f.x()`
+  （Python 也包括类体里的标注 `f: C`），连到 `C`（或 `C` 所继承类）的方法。
+  变量或字段有类型标注、又被写入不止一次时，用标注的类。
+- 名称 `C` 指哪个类，按调用处外围的作用域来读，与语言本身的规则相同。函数内的类只在那个函数里有效；
+  名叫 `C` 的参数、变量、函数内 import 或类型参数，会遮住外层的类 `C`。
+
+下列情况一个方法都不挑；项目里有同名函数时记为 `ambiguous`：
+
+- 类已知，而它与它继承的类都没有方法 `x`；
+- 父类当中，项目外的类排在前面：它自己可能就有 `x`（`class T(Ext, Mixin)` 的 `super().x()`）。
+  确定排在它前面的仍然会找到；Python 的 `object`、`ABC`、`Generic`、`Protocol` 与 `unittest.TestCase`
+  没有该方法时，会越过它们继续找；
+- `C` 被不是类的东西遮住；或在同一个作用域里既是类又是别的东西（`C = wrap(C)`，或
+  `try: from fast import C` 而 `except` 里另有类）；或是从项目外 import 的；
+- 同一个作用域里定义了两次的类（`if` / `else`），而只有其中一个有这个方法。
+
+父类或 mixin 调用只有子类才有的方法时，所有子类指向同一个方法才连，`confidence` 是 0.4。
 
 同一个变量被写入两个类，或被写入读不出类的值而且没有类型标注时，不猜。类判断不出来、而调用方自己的
 文件里有两个以上名叫 `x` 的类方法时，一个都不挑：记为 `ambiguous`（`affected-tests` 会说出来），
-除非有 import 指明是哪一个（`util.x()`）。从别的文件调用、而某一个文件有两个以上名叫 `x` 的类方法时也一样。只有一个同名方法时照旧连上。接口不是类：以接口标注的接收者
-判断不出来。用 `require`、包名、`tsconfig` 路径别名，或经 barrel 文件转出的
-default export 引入的父类或类不会追踪。以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby
+除非有 import 指明是哪一个（`util.x()`）。从别的文件调用、而某一个文件有两个以上名叫 `x` 的类方法时也一样。
+只有一个同名方法时照旧连上。接口不是类：接收者以接口标注、或以 egr 找不到的类标注时，按名称匹配，
+`confidence` 是 0.4。用包名或 `tsconfig` 路径别名引入的类，项目里刚好只有一个同名类时就当作是它，
+同样是 0.4；用 `require`，或经 barrel 文件转出的 default export 引入的类不会追踪。
+以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby
 与其他语言没有这些规则：调用仍按名称匹配，所以同一文件有两个类的方法同名时，可能连错。
 
 在类型无从判断的接收者上调用（`value.decode()`、`transport.handle_request()`、`f().decode()`），

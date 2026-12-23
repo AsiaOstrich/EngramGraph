@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { extractProject } from "../src/index.js";
 import { egrProjects, type EgrProject, type EgrProjects } from "./helpers/egr-project.js";
 
 /**
@@ -956,6 +957,56 @@ class B:
 `,
     });
     expect(sent(p, "via_field", "handler")).toEqual(["m.py#handler"]);
+  });
+});
+
+describe("how sure an edge says it is", () => {
+  it("0.8 and 0.7 for a method of the receiver's class, 0.4 when only a name or a subclass led there [confidence-of-class-links]", () => {
+    const { fragment } = extractProject([
+      { path: "a.py", source: CLIENT_PY },
+      {
+        path: "use.py",
+        source: `from a import Client
+
+
+class Base:
+    def template(self):
+        return self.hook()
+
+    def own(self):
+        return self.template()
+
+
+class Kid(Base):
+    def hook(self):
+        return 1
+
+
+def imported():
+    return Client().send()
+`,
+      },
+      { path: "lib/shape.ts", source: "export class Square { area() { return 4; } }\n" },
+      {
+        path: "use.ts",
+        source: `import { Square } from "@app/shape";
+interface Shape { edge(): number }
+class Line { edge() { return 1; } }
+export function alias(s: Square) { return s.area(); }
+export function typed(s: Shape) { return s.edge(); }
+`,
+      },
+    ]);
+    const edges = fragment.edges.filter((e) => e.label === "CALLS").map((e) => [e.from, e.to, e.properties?.confidence]);
+    expect(edges).toEqual(
+      expect.arrayContaining([
+        ["use.py#Base.own", "use.py#Base.template", 0.8],
+        ["use.py#imported", "a.py#Client.send", 0.7],
+        ["use.py#Base.template", "use.py#Kid.hook", 0.4],
+        ["use.ts#alias", "lib/shape.ts#Square.area", 0.4],
+        ["use.ts#typed", "use.ts#Line.edge", 0.4],
+      ]),
+    );
   });
 });
 
