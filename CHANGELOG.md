@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A front-matter list written over several lines is read.** `related:` followed by `  - ADR-001` was ignored without a word, so the relationship was never in the graph; the same went for `depends_on`, `impacts`, `impacted_by`, `supersedes`, `implements`, a flow list continued on the next lines, and a `title` written as a `|` or `>` block (which became the title `>`). Behavior change: a key nested under another key is no longer read as the document's own, so a `status:` or `id:` inside an `evidence:` list no longer replaces the document's. Run `egr index <dir> --docs` again to get the missing edges.
+- **C#: a type that ends with `;` instead of a body no longer loses types.** `public sealed class A : P;` (C# 12, also for `struct`, `interface` and `enum`) was only partly parsed, and types after such a line were missing from the graph. `tree-sitter-c-sharp` 0.23.1 takes this form only for `record`; upstream accepts it from 0.23.5, which needs a newer `tree-sitter` than egr uses, so in a C# file that does not parse cleanly egr reads each such `;` as `{}` and parses it again. Line numbers are unchanged. Run `egr index` again to bring the missing types in.
 
 ## [0.18.0] - 2026-12-23
 

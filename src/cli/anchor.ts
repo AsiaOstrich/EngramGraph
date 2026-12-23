@@ -65,7 +65,7 @@ import type { GraphConnection } from "../graph-db/connection.js";
 import type { ParseManifest } from "../code-graph/parse-manifest.js";
 import { MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
 import { readIndexHealth, staleNote, attemptNote } from "../code-graph/index-health.js";
-import { parserFor } from "../code-graph/grammar-registry.js";
+import { parseSource } from "../code-graph/parse-source.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { extractImplementsSpecs } from "../knowledge-graph/linker.js";
 import type { SupportedLanguage } from "../code-graph/types.js";
@@ -512,7 +512,7 @@ function planFile(t: Target, facts: GraphFacts, direction: Direction): FilePlan 
   let tree: Parser.Tree | null = null;
   if (placements.length > 0) {
     try {
-      tree = parserFor(t.language).parse(unbin(baseText));
+      tree = parseSource(t.language, unbin(baseText));
     } catch (err) {
       return skip("no-grammar", (err as Error).message);
     }

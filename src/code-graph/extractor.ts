@@ -64,6 +64,7 @@ import {
   languageFor,
   parserFor,
 } from "./grammar-registry.js";
+import { parseSource } from "./parse-source.js";
 
 /**
  * Re-exported from `grammar-registry.ts`, where they now live (XSPEC-365 R2).
@@ -442,7 +443,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
         `file extension. Pass opts.language explicitly to force one.`,
     );
   }
-  const tree = parserFor(language).parse(source);
+  const tree = parseSource(language, source);
 
   // Parse-health (XSPEC-334 R1b): tree-sitter never throws on malformed
   // source — it recovers with ERROR/MISSING nodes and parses the rest — so
