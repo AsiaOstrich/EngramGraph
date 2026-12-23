@@ -277,15 +277,20 @@ export function isImportedFromOutside(ix: ImportIndex, from: FileFacts, receiver
 // -- an imported class -----------------------------------------------------------------------------------------------
 
 /**
- * The class a name means through the file's imports: `C` (`from m import C`, `import { C } from "./m"`) or `ns.C`
- * (`import * as ns`, `import m`). The caller checks that the definition found is a class.
+ * The class a name means through the file's imports: `C` (`from m import C`, `import { C } from "./m"`,
+ * `import C from "./m"`) or `ns.C` (`import * as ns`, `import m`). The caller checks that the definition found is a class.
  */
 export function resolveImportedClass(ix: ImportIndex, from: FileFacts, name: string): { file: FileFacts; name: string } | undefined {
   if (!from.bindings?.length) return undefined;
   const segments = name.split(".");
   const last = segments.pop()!;
   const head = bindingOf(from, segments[0] ?? last);
-  if (!head || head === "conflict" || head[0] === "*" || head[2] === "default") return undefined;
+  if (!head || head === "conflict" || head[0] === "*") return undefined;
+  if (head[2] === "default") {
+    // only the module's own default export: one passed through a barrel is not followed
+    const target = segments.length === 0 ? resolveModule(ix, from, head[1]) : undefined;
+    return target?.defaultExport !== undefined ? { file: target, name: target.defaultExport } : undefined;
+  }
   if (segments.length === 0) {
     const target = head[2] === "" ? undefined : resolveModule(ix, from, head[1]);
     const hit = target ? lookupExport(ix, target, head[2]) : undefined;

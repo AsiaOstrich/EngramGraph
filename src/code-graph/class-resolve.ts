@@ -30,8 +30,26 @@ interface FileClasses {
   byMethod: Map<string, Set<string>>;
 }
 
+/** A longer line of parents than this is not followed. */
+const MAX_PARENTS_DEEP = 200;
+
+/** The C3 merge of several parents' orders; where no consistent order exists, what is settled so far stands. */
+function merge(lines: ClassRef[][]): ClassRef[] {
+  const same = (a: ClassRef, b: ClassRef): boolean => a.file === b.file && a.name === b.name;
+  const out: ClassRef[] = [];
+  let pending = [...lines, lines.map((l) => l[0]!)].filter((l) => l.length > 0);
+  while (pending.length > 0) {
+    const next = pending.map((l) => l[0]!).find((head) => !pending.some((l) => l.slice(1).some((c) => same(c, head))));
+    if (!next) break;
+    out.push(next);
+    pending = pending.map((l) => (same(l[0]!, next) ? l.slice(1) : l)).filter((l) => l.length > 0);
+  }
+  return out;
+}
+
 export class ClassIndex {
   private readonly files = new Map<FileFacts, FileClasses>();
+  private readonly orders = new Map<FileFacts, Map<string, ClassRef[] | null>>();
 
   constructor(private readonly imports: ImportIndex) {}
 
@@ -87,35 +105,28 @@ export class ClassIndex {
   }
 
   /**
-   * The order the methods of `ref` are looked up in (C3, as Python does it). A class already on the way down is
-   * not followed again, so inheritance that loops ends.
+   * The order the methods of `ref` are looked up in: the class, then what it extends (C3, as Python does it for
+   * several parents). `null` when the inheritance loops, so that no order exists. Kept per class: without that,
+   * a lattice of parents is walked once per path through it.
    */
-  private order(ref: ClassRef, seen: Set<string>, depth: number): ClassRef[] {
-    const key = `${ref.file.path}\u0000${ref.name}`;
-    if (seen.has(key) || depth > 32) return [];
-    seen.add(key);
+  private order(ref: ClassRef, depth = 0): ClassRef[] | null {
+    let known = this.orders.get(ref.file);
+    if (!known) this.orders.set(ref.file, (known = new Map()));
+    const cached = known.get(ref.name);
+    if (cached !== undefined) return cached;
+    if (depth > MAX_PARENTS_DEEP) return null;
+    known.set(ref.name, null); // met again while its parents are read: a loop
     const sequences: ClassRef[][] = [];
-    const direct: ClassRef[] = [];
     for (const parent of this.classesOf(ref.file).parents.get(ref.name) ?? []) {
       // `class X extends X` of an import: the file's own name is not its parent
       const found = parent === ref.name ? resolveImportedClass(this.imports, ref.file, parent) : this.lookup(ref.file, parent);
       if (!found) continue;
-      const line = this.order(found, seen, depth + 1);
-      if (line.length === 0) continue;
-      direct.push(line[0]!);
+      const line = this.order(found, depth + 1);
+      if (!line) return null;
       sequences.push(line);
     }
-    seen.delete(key);
-    sequences.push(direct);
-    const same = (a: ClassRef, b: ClassRef): boolean => a.file === b.file && a.name === b.name;
-    const out: ClassRef[] = [ref];
-    let pending = sequences.filter((s) => s.length > 0).map((s) => [...s]);
-    while (pending.length > 0) {
-      const next = pending.map((s) => s[0]!).find((head) => !pending.some((s) => s.slice(1).some((c) => same(c, head))));
-      if (!next) break; // no consistent order: what is settled so far stands
-      out.push(next);
-      pending = pending.map((s) => (same(s[0]!, next) ? s.slice(1) : s)).filter((s) => s.length > 0);
-    }
+    const out: ClassRef[] = [ref, ...(sequences.length === 1 ? sequences[0]! : merge(sequences))];
+    known.set(ref.name, out);
     return out;
   }
 
@@ -150,7 +161,7 @@ export class ClassIndex {
       start = this.lookup(f, receiver); // `C.x()`
     }
     if (!start) return undefined;
-    const order = this.order(start, new Set(), 0);
+    const order = this.order(start) ?? [start]; // a looping class still has its own methods
     for (const ref of skipFirst ? order.slice(1) : order) {
       const to = this.classesOf(ref.file).methods.get(ref.name)?.get(callee);
       if (to !== undefined) return { to, file: ref.file };

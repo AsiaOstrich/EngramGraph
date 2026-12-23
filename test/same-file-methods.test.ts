@@ -202,6 +202,27 @@ export function helper(x) { return x.run(); }
     expect(p.callees("g")).toEqual(["a.ts#A.only"]);
   });
 
+  it("an imported module as the receiver still picks its own function among methods of the file", () => {
+    const p = indexed({
+      "util.ts": `export function render() { return 1; }\n`,
+      "page.ts": `import * as util from "./util";
+export class A { render() { return 2; } }
+export class B { render() { return 3; } }
+export function page() { return util.render(); }
+`,
+    });
+    expect(p.callees("page")).toEqual(["util.ts#render"]);
+  });
+
+  it("the single-file API follows the same rules", async () => {
+    const { extractCodeGraph } = await import("../src/code-graph/index.js");
+    const source = `${classes}export function viaNew() { return new Other().shared(); }
+export function unknown(o) { return o.shared(); }
+${last}`;
+    const calls = extractCodeGraph(source, { filePath: "a.ts" }).edges.filter((e) => e.label === "CALLS" && e.to.endsWith(".shared"));
+    expect(calls.map((e) => [e.from, e.to])).toEqual([["a.ts#viaNew", "a.ts#Other.shared"]]);
+  });
+
   it("inheritance that loops ends and links nothing", () => {
     const p = indexed({
       "a.ts": `export class A extends B { go() { return this.shared(); } }
@@ -212,6 +233,20 @@ export class D { shared() { return 2; } }
     });
     expect(p.callees("go")).toEqual([]);
     expect(ambiguousOf(p.summary)).toBe(1);
+  });
+
+  it("a default import of a parent or of a receiver's class is followed", () => {
+    const p = indexed({
+      "base.ts": `export default class Base { shared() { return 2; } }
+export class Zed { shared() { return 0; } }
+`,
+      "kid.ts": `import Base from "./base";
+export class Kid extends Base { viaThis() { return this.shared(); } }
+export function viaNew() { return new Base().shared(); }
+`,
+    });
+    expect(p.callees("viaThis")).toEqual(["base.ts#Base.shared"]);
+    expect(p.callees("viaNew")).toEqual(["base.ts#Base.shared"]);
   });
 
   it("a parent and a receiver's class imported from another file are followed, abstract parents too", () => {

@@ -378,8 +378,8 @@ file has two or more class methods called `x`, none of them is picked: the call 
 counted as `ambiguous` (and `affected-tests` says so), unless an import names one
 (`util.x()`). With one such method it is linked as before. An interface is not a
 class: a receiver typed by one is not told. A parent or class brought in by a
-default import (`import Base from "./base"`), a `require`, a package name or a
-`tsconfig` path alias is not followed. Before this, every such call went to the
+`require`, a package name, a `tsconfig` path alias or a default export passed
+through a barrel file is not followed. Before this, every such call went to the
 file's last function named `x`. Go, PHP, C#, Java, Ruby and the other languages
 do not have these rules: a call there is still matched by name, so in a file where
 two classes have a method of one name it can reach the wrong one.

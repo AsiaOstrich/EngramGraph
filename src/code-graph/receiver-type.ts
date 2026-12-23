@@ -118,7 +118,9 @@ const ECMA_FUNCTION_SCOPES = new Set([
   "arrow_function",
   "method_definition",
 ]);
-const ECMA_SCOPES = new Set([...ECMA_FUNCTION_SCOPES, "statement_block", "for_statement", "for_in_statement", "catch_clause", "switch_body"]);
+// Blocks are not scopes here: the same name given two classes in two blocks of a function is then not told, which
+// costs a link, never a wrong one, and listing every block of every file costs time.
+const ECMA_SCOPES = new Set([...ECMA_FUNCTION_SCOPES, "for_in_statement", "catch_clause"]);
 const PYTHON_SCOPES = new Set([
   "module",
   "function_definition",
@@ -130,6 +132,32 @@ const PYTHON_SCOPES = new Set([
   "generator_expression",
 ]);
 const CLASS_NODES = new Set(["class_declaration", "abstract_class_declaration", "class", "class_definition"]);
+
+/** Every node type the reading of a file's bindings looks at, listed in one walk of the tree (one walk per type costs several times that). */
+const ECMA_READ = [
+  ...new Set([
+    ...ECMA_SCOPES,
+    ...CLASS_NODES,
+    "lexical_declaration",
+    "variable_declaration",
+    "public_field_definition",
+    "field_definition",
+    "assignment_expression",
+    "augmented_assignment_expression",
+  ]),
+];
+const PYTHON_READ = [
+  ...new Set([
+    ...PYTHON_SCOPES,
+    "global_statement",
+    "nonlocal_statement",
+    "assignment",
+    "for_statement",
+    "for_in_clause",
+    "as_pattern_target",
+    "named_expression",
+  ]),
+];
 
 /** The names a destructuring pattern binds. A loop, not a recursion: a generated file can nest one very deep. */
 function patternNames(pattern: Parser.SyntaxNode): Parser.SyntaxNode[] {
@@ -159,9 +187,9 @@ class Ranges {
   /** index of the node around this one, -1 for none */
   private readonly outer: number[] = [];
 
-  constructor(root: Parser.SyntaxNode, types: ReadonlySet<string>) {
-    // `descendantsOfType` lists in document order, an outer node before the ones inside it
-    this.nodes = root.descendantsOfType([...types]);
+  /** @param nodes in document order, an outer node before the ones inside it */
+  constructor(nodes: Parser.SyntaxNode[]) {
+    this.nodes = nodes;
     const open: number[] = [];
     this.nodes.forEach((n, i) => {
       this.starts.push(n.startIndex);
@@ -193,13 +221,24 @@ class Bindings {
   /** scope node id -> name -> writes. A class node's id holds its fields (`this.f` / `self.f`). */
   private readonly scopes = new Map<number, Map<string, Write[]>>();
   private readonly ranges = new Map<ReadonlySet<string>, Ranges>();
+  /** A name's writes say the same class at every call, so they are read once. */
+  private readonly read = new Map<Write[], string>();
+  /** The nodes of {@link ECMA_READ} / {@link PYTHON_READ}, in document order, with their types. */
+  private readonly nodes: Array<[string, Parser.SyntaxNode]>;
 
   constructor(
     private readonly family: Family,
-    private readonly root: Parser.SyntaxNode,
+    root: Parser.SyntaxNode,
   ) {
-    if (family === "ecmascript") this.readEcmascript(root);
-    else this.readPython(root);
+    const found = root.descendantsOfType(family === "python" ? PYTHON_READ : ECMA_READ);
+    this.nodes = [root, ...found.filter((n) => n.id !== root.id)].map((n) => [n.type, n]);
+    if (family === "ecmascript") this.readEcmascript();
+    else this.readPython();
+  }
+
+  /** The listed nodes of some types, in document order. */
+  private of(...types: string[]): Parser.SyntaxNode[] {
+    return this.nodes.filter(([type]) => types.includes(type)).map(([, node]) => node);
   }
 
   private add(scope: Parser.SyntaxNode, name: string, write: Write): void {
@@ -216,14 +255,13 @@ class Bindings {
 
   private enclosing(node: Parser.SyntaxNode, types: ReadonlySet<string>): Parser.SyntaxNode | null {
     let ranges = this.ranges.get(types);
-    if (!ranges) this.ranges.set(types, (ranges = new Ranges(this.root, types)));
+    if (!ranges) this.ranges.set(types, (ranges = new Ranges(this.of(...types))));
     return ranges.around(node);
   }
 
-  private readEcmascript(root: Parser.SyntaxNode): void {
+  private readEcmascript(): void {
     // Declarations first: an assignment belongs to the nearest scope that declares the name.
-    const declarators = root
-      .descendantsOfType(["lexical_declaration", "variable_declaration"])
+    const declarators = this.of("lexical_declaration", "variable_declaration")
       .flatMap((list) => list.namedChildren.filter((c) => c.type === "variable_declarator").map((d) => [d, list.type === "variable_declaration"] as const));
     for (const [d, isVar] of declarators) {
       const name = d.childForFieldName("name");
@@ -236,7 +274,7 @@ class Bindings {
         this.add(scope, name.text, { ...(annotation ? { annotation } : {}), ...(value ? { value } : {}) });
       } else for (const n of patternNames(name)) this.add(scope, n.text, { opaque: true });
     }
-    for (const fn of root.descendantsOfType([...ECMA_FUNCTION_SCOPES])) {
+    for (const fn of this.of(...ECMA_FUNCTION_SCOPES)) {
       for (const p of fn.childForFieldName("parameters")?.namedChildren ?? []) {
         if (p.type === "identifier") this.add(fn, p.text, { opaque: true });
         else if (p.type === "required_parameter" || p.type === "optional_parameter") {
@@ -256,19 +294,19 @@ class Bindings {
         } else for (const n of patternNames(p)) this.add(fn, n.text, { opaque: true });
       }
     }
-    for (const fn of root.descendantsOfType("arrow_function")) {
+    for (const fn of this.of("arrow_function")) {
       const single = fn.childForFieldName("parameter");
       if (single) this.add(fn, single.text, { opaque: true });
     }
-    for (const clause of root.descendantsOfType("catch_clause")) {
+    for (const clause of this.of("catch_clause")) {
       const param = clause.childForFieldName("parameter");
       if (param) for (const n of patternNames(param)) this.add(clause, n.text, { opaque: true });
     }
-    for (const loop of root.descendantsOfType("for_in_statement")) {
+    for (const loop of this.of("for_in_statement")) {
       const left = loop.childForFieldName("left");
       if (left) for (const n of patternNames(left)) this.add(loop, n.text, { opaque: true });
     }
-    for (const field of root.descendantsOfType(["public_field_definition", "field_definition"])) {
+    for (const field of this.of("public_field_definition", "field_definition")) {
       const name = field.childForFieldName("name") ?? field.childForFieldName("property");
       const owner = this.enclosing(field, CLASS_NODES);
       if (!name || !owner) continue;
@@ -276,7 +314,7 @@ class Bindings {
       const value = field.childForFieldName("value");
       this.add(owner, `this.${name.text}`, { ...(annotation ? { annotation } : {}), ...(value ? { value } : {}) });
     }
-    for (const a of root.descendantsOfType(["assignment_expression", "augmented_assignment_expression"])) {
+    for (const a of this.of("assignment_expression", "augmented_assignment_expression")) {
       const left = a.childForFieldName("left");
       const right = a.childForFieldName("right");
       if (!left || !right) continue;
@@ -298,10 +336,10 @@ class Bindings {
     }
   }
 
-  private readPython(root: Parser.SyntaxNode): void {
+  private readPython(): void {
     // `global x` / `nonlocal x`: a write to `x` in that function is a write to the outer one.
     const outer = new Map<number, Set<string>>();
-    for (const s of root.descendantsOfType(["global_statement", "nonlocal_statement"])) {
+    for (const s of this.of("global_statement", "nonlocal_statement")) {
       const scope = this.enclosing(s, PYTHON_SCOPES);
       if (!scope) continue;
       const names = outer.get(scope.id) ?? new Set<string>();
@@ -315,7 +353,7 @@ class Bindings {
       if (outer.get(scope.id)?.has(name)) late.push({ at: scope, name, write });
       else this.add(scope, name, write);
     };
-    for (const fn of root.descendantsOfType(["function_definition", "lambda"])) {
+    for (const fn of this.of("function_definition", "lambda")) {
       for (const p of fn.childForFieldName("parameters")?.namedChildren ?? []) {
         const annotation = p.childForFieldName("type");
         const name = p.type === "identifier" ? p : (p.childForFieldName("name") ?? p.namedChild(0));
@@ -324,7 +362,7 @@ class Bindings {
         for (const n of patternNames(name)) this.add(fn, n.text, write);
       }
     }
-    for (const a of root.descendantsOfType("assignment")) {
+    for (const a of this.of("assignment")) {
       const left = a.childForFieldName("left");
       if (!left) continue;
       const annotation = a.childForFieldName("type");
@@ -337,15 +375,15 @@ class Bindings {
         if (owner) this.add(owner, `self.${left.childForFieldName("attribute")?.text}`, write);
       } else for (const n of patternNames(left)) bind(a, n.text, { opaque: true });
     }
-    for (const loop of root.descendantsOfType(["for_statement", "for_in_clause"])) {
+    for (const loop of this.of("for_statement", "for_in_clause")) {
       const left = loop.childForFieldName("left");
       if (!left) continue;
       for (const n of patternNames(left)) bind(left, n.text, { opaque: true });
     }
-    for (const target of root.descendantsOfType("as_pattern_target")) {
+    for (const target of this.of("as_pattern_target")) {
       for (const n of patternNames(target)) bind(target, n.text, { opaque: true });
     }
-    for (const e of root.descendantsOfType("named_expression")) {
+    for (const e of this.of("named_expression")) {
       const name = e.childForFieldName("name");
       const value = e.childForFieldName("value");
       if (name && value) bind(e, name.text, { value });
@@ -368,6 +406,15 @@ class Bindings {
       }
     }
     if (!writes) return undefined;
+    let answer = this.read.get(writes);
+    if (answer === undefined) {
+      this.read.set(writes, DECLARED_UNKNOWN); // `a = b; b = a` ends here
+      this.read.set(writes, (answer = this.classFrom(writes, depth)));
+    }
+    return answer;
+  }
+
+  private classFrom(writes: Write[], depth: number): string {
     const classes = new Set<string>();
     let annotated = false;
     let unread = false;
@@ -397,20 +444,20 @@ class Bindings {
 }
 
 /**
- * A reader for one parsed file: the class of the receiver of the call whose callee name token is `nameNode`.
+ * A reader for one parsed file: the class of the receiver of a call node (`call_expression`, Python `call`).
  * The tree is only walked for bindings when a call asks about a variable.
  */
 export function receiverTypeReader(
   language: SupportedLanguage,
   root: Parser.SyntaxNode,
-): (nameNode: Parser.SyntaxNode) => string | undefined {
+): (call: Parser.SyntaxNode) => string | undefined {
   const family = familyOf(language);
   if (!family) return () => undefined;
   let bindings: Bindings | undefined;
-  return (nameNode) => {
-    const access = nameNode.parent;
-    const object = access?.childForFieldName("object");
-    if (!access || !object) return undefined;
+  return (call) => {
+    // down from the call, not up from the name: `.parent` walks the tree from its root
+    const object = call.childForFieldName("function")?.childForFieldName("object");
+    if (!object) return undefined;
     const target = unwrap(object);
     const built = constructedClass(family, target);
     if (built !== undefined) return built;
@@ -437,9 +484,10 @@ export interface ClassNodeInfo {
 }
 
 /** Every class of the file that extends something, plus every abstract class. */
-export function classHeritage(language: SupportedLanguage, root: Parser.SyntaxNode): ClassNodeInfo[] {
+export function classHeritage(language: SupportedLanguage, root: Parser.SyntaxNode, source: string): ClassNodeInfo[] {
   const family = familyOf(language);
-  if (!family) return [];
+  // most files declare no parent at all, and reading the text is far cheaper than walking the tree
+  if (!family || !(family === "python" ? /\bclass[^\n:]*\(/ : /\b(extends|abstract)\b/).test(source)) return [];
   const types = family === "python" ? ["class_definition"] : ["class_declaration", "abstract_class_declaration", "class"];
   const out: ClassNodeInfo[] = [];
   for (const node of root.descendantsOfType(types)) {
@@ -463,4 +511,16 @@ export function classHeritage(language: SupportedLanguage, root: Parser.SyntaxNo
     if (parents.length > 0 || abstract) out.push({ name, parents, node, abstract });
   }
   return out;
+}
+
+/** The name a TypeScript / JavaScript file exports as its default (`export default class C`, `export default C`). */
+export function defaultExportName(language: SupportedLanguage, root: Parser.SyntaxNode, source: string): string | undefined {
+  if (familyOf(language) !== "ecmascript" || !/\bexport\s+default\b/.test(source)) return undefined;
+  for (const node of root.namedChildren) {
+    if (node.type !== "export_statement" || !node.children.some((c) => c.type === "default")) continue;
+    const declared = node.childForFieldName("declaration")?.childForFieldName("name");
+    const value = node.childForFieldName("value");
+    return declared?.text ?? (value?.type === "identifier" ? value.text : undefined);
+  }
+  return undefined;
 }

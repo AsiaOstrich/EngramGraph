@@ -62,7 +62,7 @@ import {
   SUPER_RECEIVER,
 } from "./tag-query-engine.js";
 import { ClassIndex } from "./class-resolve.js";
-import { classHeritage, receiverTypeReader } from "./receiver-type.js";
+import { classHeritage, defaultExportName, receiverTypeReader } from "./receiver-type.js";
 export { OWN_RECEIVERS };
 import { extractImportBindings, type ImportBinding } from "./import-bindings.js";
 import { buildImportIndex, isImportedFromOutside, resolveByImport } from "./import-resolve.js";
@@ -386,6 +386,8 @@ export interface Extraction {
   rawCalls: RawCall[];
   /** The classes that extend something, and the abstract classes. */
   heritage: ClassHeritage[];
+  /** The name the file exports as its default, so that `import C from "./c"` can find the class. */
+  defaultExport?: string;
   /**
    * The callee names of call sites that have NO enclosing function — package-level initializers and the func literals in
    * them, module top-level code, a class body outside a method. Such a call has no caller node, so no edge can be
@@ -627,7 +629,8 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
   const enclosers = testBlocks.length > 0 ? [...functions, ...testBlocks] : functions;
 
   const receiverType = receiverTypeReader(language, tree.rootNode);
-  const heritage: ClassHeritage[] = classHeritage(language, tree.rootNode).map((cls) => {
+  const defaultExport = defaultExportName(language, tree.rootNode, source);
+  const heritage: ClassHeritage[] = classHeritage(language, tree.rootNode, source).map((cls) => {
     if (!cls.abstract) return [cls.name, cls.parents];
     const own = new Set((cls.node.childForFieldName("body")?.namedChildren ?? []).filter((m) => m.type === "method_definition").map((m) => m.startIndex));
     const methods = functions.filter((fn) => own.has(fn.node.startIndex)).map((fn): [string, string] => [fn.name, fn.id]);
@@ -648,8 +651,8 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
     if (call.receiver !== undefined) {
       raw.receiver = call.receiver;
       const type =
-        call.nameNode && call.receiver !== LITERAL_RECEIVER && call.receiver !== SUPER_RECEIVER && !OWN_RECEIVERS.has(call.receiver)
-          ? receiverType(call.nameNode)
+        call.receiver !== LITERAL_RECEIVER && call.receiver !== SUPER_RECEIVER && !OWN_RECEIVERS.has(call.receiver)
+          ? receiverType(call.node)
           : undefined;
       if (type !== undefined) raw.receiverType = type;
     }
@@ -681,7 +684,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
 
   const importBindings = extractImportBindings(language, tree.rootNode);
 
-  return { nodes, defines, implementsEdges, rawCalls, heritage, orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
+  return { nodes, defines, implementsEdges, rawCalls, heritage, ...(defaultExport !== undefined ? { defaultExport } : {}), orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
 }
 
 /**
@@ -940,6 +943,8 @@ export interface FileFacts {
   calls: CallFact[];
   /** {@link Extraction.heritage}. Absent when the file has none. */
   heritage?: ClassHeritage[];
+  /** {@link Extraction.defaultExport}. */
+  defaultExport?: string;
   /**
    * Callee names of call sites with no enclosing function, with how many sites each: `[callee, count]` (see
    * {@link Extraction.orphanCalls}). Absent when there are none, and in state an older egr wrote (which the state
@@ -987,6 +992,7 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     ...(ex.nested.length > 0 ? { nested: ex.nested } : {}),
     calls: [...callCounts.values()],
     ...(ex.heritage.length > 0 ? { heritage: ex.heritage } : {}),
+    ...(ex.defaultExport !== undefined ? { defaultExport: ex.defaultExport } : {}),
     ...(orphanCounts.size > 0 ? { orphanCalls: [...orphanCounts] } : {}),
     ...(ex.importBindings.length > 0 ? { bindings: ex.importBindings } : {}),
     imports: ex.rawImports.map((i) => i.target),
