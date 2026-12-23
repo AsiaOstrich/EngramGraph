@@ -47,7 +47,7 @@ const CORPUS: Record<string, string> = {
     "# ADR-003 third",
   ),
   // The same list written with CRLF line endings.
-  "SPEC-3.md": doc("---", "id: SPEC-3", "depends_on: [", "  SPEC-1,", "  SPEC-2", "]", "related:", "  - ADR-002", "implements:", "  - id: ADR-003", "---", "# SPEC-3").replace(/\n/g, "\r\n"),
+  "SPEC-3.md": doc("---", "id: SPEC-3", "depends_on: [", "  SPEC-1,", "  SPEC-2", "]", "related:", "  - ADR-002", "  - ADR-001", "implements:", "  - id: ADR-003", "---", "# SPEC-3").replace(/\n/g, "\r\n"),
   // No `id` of its own: a nested one must not name it.
   "notes.md": doc("---", "upstream:", "  id: SPEC-77", "---", "# Notes"),
 };
@@ -91,7 +91,7 @@ describe("egr index --docs: front-matter values over several lines", () => {
   it("[fm-lists-edges] every relationship written as a list reaches the graph, and nothing from a comment does", async () => {
     expect(await edges("SUPERSEDES")).toEqual(["ADR-003->ADR-001"]);
     expect(await edges("DECISION_RELATES")).toEqual(["ADR-003->ADR-002"]);
-    expect(await edges("IMPACTS")).toEqual(["ADR-002->SPEC-3", "ADR-003->SPEC-1", "ADR-003->SPEC-2", "ADR-003->SPEC-3"]);
+    expect(await edges("IMPACTS")).toEqual(["ADR-001->SPEC-3", "ADR-002->SPEC-3", "ADR-003->SPEC-1", "ADR-003->SPEC-2", "ADR-003->SPEC-3"]);
     expect(await edges("RELATES")).toEqual(["SPEC-3->SPEC-1", "SPEC-3->SPEC-2"]);
   });
 
