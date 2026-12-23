@@ -523,9 +523,9 @@ describe("a polymorphic true caller is kept (egr callers)", () => {
   });
 
   it("SCIP: `self.get()` / `cls.get()` resolved to an outside base's method stay callers when a project subclass overrides `get` [collide-self-outside-base-overridden]", () => {
-    // tree-sitter alone lists all three (sanity: the edges exist before the overlay)
+    // tree-sitter alone lists the two whose subclass has a `get` (sanity: the edges exist before the overlay), and not
+    // `Bag.peek`: `Bag` extends `dict` and nothing of the project extends `Bag`
     expect(callerIds(dbPlain, "get")).toEqual([
-      "pkg/_session.py#Bag.peek",
       "pkg/_session.py#SessionMixin.fresh",
       "pkg/_session.py#SessionMixin.permanent",
     ]);

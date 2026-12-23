@@ -49,7 +49,8 @@ export interface ImportIndex {
   /** Python dotted module name -> the Python files that answer to it. */
   pythonModules: Map<string, FileFacts[]>;
   fnIds: Map<FileFacts, Set<string>>;
-  classIds: Map<FileFacts, Set<string>>;
+  /** The names that mean a class in the file's module itself: not a class inside another class or a function. */
+  classNames: Map<FileFacts, Set<string>>;
   /**
    * Every directory name and file stem a Python file of the batch sits under or carries (`src/pkg/_models.py` ->
    * `src`, `pkg`, `_models`). An absolute import whose first segment is none of these cannot name a module of this
@@ -63,13 +64,13 @@ const ECMA_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", "
 export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
   const byPath = new Map<string, FileFacts>();
   const fnIds = new Map<FileFacts, Set<string>>();
-  const classIds = new Map<FileFacts, Set<string>>();
+  const classNames = new Map<FileFacts, Set<string>>();
   for (const f of facts) {
     byPath.set(f.path, f);
     fnIds.set(f, new Set(f.fnIds));
-    // an abstract class has no Class node, but it is a class another file can import and extend
-    const abstract = (f.heritage ?? []).filter((h) => h.length === 3).map((h) => `${f.moduleId ?? f.path}#class:${h[0]}`);
-    classIds.set(f, new Set([...f.classIds, ...abstract]));
+    // a class with a plain name as its key is the module's (`receiver-type.ts`, ClassFact)
+    const own = (f.classes ?? []).map(([key]) => key).filter((key) => !/[.~&]/.test(key));
+    classNames.set(f, new Set([...own, ...(f.classNames ?? []).map(([name]) => name)]));
   }
 
   // Python: which directories are packages, then the dotted names each file answers to.
@@ -99,7 +100,7 @@ export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
     while (start > 0 && packageDirs.has(chain.slice(0, start).join("/"))) start -= 1;
     if (start > 0) add(parts.slice(start).join("."), f);
   }
-  return { byPath, pythonModules, fnIds, classIds, pythonNames };
+  return { byPath, pythonModules, fnIds, classNames, pythonNames };
 }
 
 // -- spec -> file ---------------------------------------------------------------------------------------------------
@@ -189,7 +190,7 @@ function lookupExport(ix: ImportIndex, m: FileFacts, name: string, depth = 0, se
   if (depth > MAX_REEXPORT_DEPTH || seen.has(m)) return undefined;
   seen.add(m);
   const id = moduleIdOfFacts(m);
-  if (ix.fnIds.get(m)!.has(`${id}#${name}`) || ix.classIds.get(m)!.has(`${id}#class:${name}`)) return { kind: "def", file: m, name };
+  if (ix.fnIds.get(m)!.has(`${id}#${name}`) || ix.classNames.get(m)!.has(name)) return { kind: "def", file: m, name };
 
   const b = bindingOf(m, name);
   if (b === "conflict") return undefined;
@@ -274,17 +275,49 @@ export function isImportedFromOutside(ix: ImportIndex, from: FileFacts, receiver
   return isOutsideModule(ix, from, b[1]);
 }
 
+/** `spec.name` of what `name` is bound to in `from`, for a name an import binds: `unittest.TestCase` either way it was imported. */
+export function importedFrom(from: FileFacts, name: string, exact?: ImportBinding): string | undefined {
+  const [head, ...rest] = name.split(".");
+  const b = exact ?? bindingOf(from, head!);
+  if (!b || b === "conflict") return undefined;
+  return [b[1], ...(b[2] === "" ? [] : [b[2] === "default" ? b[0] : b[2]]), ...rest].join(".");
+}
+
+/**
+ * True when `name` is brought in by an import that certainly leads out of the project (see {@link isOutsideModule}),
+ * directly or through modules of the project that only pass it on.
+ */
+export function isOutsideImport(ix: ImportIndex, from: FileFacts, name: string, exact?: ImportBinding, depth = 0): boolean {
+  const b = exact ?? bindingOf(from, name.split(".")[0]!);
+  if (!b || b === "conflict") return false;
+  if (isOutsideModule(ix, from, b[1])) return true;
+  const via = b[2] === "" || b[2] === "default" || depth >= MAX_REEXPORT_DEPTH ? undefined : resolveModule(ix, from, b[1]);
+  return !!via && via !== from && lookupExport(ix, via, b[2]) === undefined && isOutsideImport(ix, via, b[2], undefined, depth + 1);
+}
+
+/**
+ * What a name that nothing else in the file binds means through its star imports: the definition, `undefined` when they
+ * do not say, `"none"` when there is no star import that could bring it.
+ */
+export function lookupStarImport(ix: ImportIndex, from: FileFacts, name: string): { file: FileFacts; name: string } | undefined | "none" {
+  if (!from.bindings?.some((b) => b[0] === "*") || importFamilyOf(from.language) !== "python") return "none";
+  const hit = name.includes(".") ? undefined : lookupExport(ix, from, name);
+  return hit?.kind === "def" && hit.file !== from ? { file: hit.file, name: hit.name } : undefined;
+}
+
 // -- an imported class -----------------------------------------------------------------------------------------------
 
 /**
  * The class a name means through the file's imports: `C` (`from m import C`, `import { C } from "./m"`,
  * `import C from "./m"`) or `ns.C` (`import * as ns`, `import m`). The caller checks that the definition found is a class.
+ *
+ * @param exact the import to go through, for a file that imports the name twice, differently
  */
-export function resolveImportedClass(ix: ImportIndex, from: FileFacts, name: string): { file: FileFacts; name: string } | undefined {
+export function resolveImportedClass(ix: ImportIndex, from: FileFacts, name: string, exact?: ImportBinding): { file: FileFacts; name: string } | undefined {
   if (!from.bindings?.length) return undefined;
   const segments = name.split(".");
   const last = segments.pop()!;
-  const head = bindingOf(from, segments[0] ?? last);
+  const head = exact ?? bindingOf(from, segments[0] ?? last);
   if (!head || head === "conflict" || head[0] === "*") return undefined;
   if (head[2] === "default") {
     // only the module's own default export: one passed through a barrel is not followed

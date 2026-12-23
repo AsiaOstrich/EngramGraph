@@ -199,7 +199,8 @@ export function helper(x) { return x.run(); }
   it("one method of the name in the file is linked as before", () => {
     const p = indexed({ "a.ts": `export class A { only() { return 1; } }\nexport function f(x) { return x.only(); }\nexport function g() { const m = new Map(); return m.only(); }\n` });
     expect(p.callees("f")).toEqual(["a.ts#A.only"]);
-    expect(p.callees("g")).toEqual(["a.ts#A.only"]);
+    // the class of `m` is written down and is not `A`: no name match
+    expect(p.callees("g")).toEqual([]);
   });
 
   it("an imported module as the receiver still picks its own function among methods of the file", () => {

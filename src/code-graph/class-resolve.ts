@@ -2,30 +2,75 @@
  * Which method a call ON a receiver reaches, when the class can be told: `super.x()`, an inherited `this.x()` /
  * `self.x()`, `new C().x()`, `const o = new C(); o.x()`, `C.x()`.
  *
- * The class is looked up where the language would look: the file itself, then what the file imports
- * (`import-resolve.ts`). The method is looked up in the class, then in what it extends, in the order Python's
- * MRO gives (TypeScript / JavaScript have one parent, where that order is simply the chain). A class that cannot
- * be found, a method no visible class of the chain defines, and a cycle all give no answer: nothing is picked.
+ * Which class a name means was settled where the file was read (`receiver-type.ts`): what arrives here is a
+ * reference to one class definition of the file, or to a name one of its imports brings in. The method is looked up in
+ * the class, then in what it extends, in the order Python's MRO gives (TypeScript / JavaScript have one parent, where
+ * that order is simply the chain).
+ *
+ * A class this project does not define can define any method. So the search ends at the first such class in the order:
+ * what stands behind it is not known to be reached, and nothing is picked. And a class that is known, or known to be
+ * none of the project's, is never answered with another class's method of the same name: only {@link Outcome}s that
+ * say so may still be matched by name.
  *
  * Pure functions of {@link FileFacts}, like the rest of the cross-file resolution.
  */
 
 import type { FileFacts } from "./extractor.js";
-import { resolveImportedClass, type ImportIndex } from "./import-resolve.js";
-import { DECLARED_UNKNOWN } from "./receiver-type.js";
-import { OWN_RECEIVERS, SUPER_RECEIVER } from "./tag-query-engine.js";
+import { importedFrom, isOutsideImport, lookupStarImport, resolveImportedClass, type ImportIndex } from "./import-resolve.js";
+import { DECLARED_UNKNOWN, NAMED_TYPE, NO_METHOD, NOT_BY_NAME, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
+import type { ImportBinding } from "./import-bindings.js";
 
 interface ClassRef {
   file: FileFacts;
-  name: string;
+  key: string;
+  /** Reached through a name only (a specifier egr does not resolve): what is found through it is no more than a name match. */
+  weak?: true;
 }
 
-/** What one file's classes are: their methods by name, and what each extends. */
+/** A class of the order that is not in the project (`outside`, by name) or that cannot be told (`null`). */
+interface Unseen {
+  outside: string | null;
+}
+
+type Step = ClassRef | Unseen;
+
+const UNTOLD: Unseen = { outside: null };
+
+const isClass = (s: Step): s is ClassRef => "key" in s;
+
+const same = (a: Step, b: Step): boolean =>
+  isClass(a) ? isClass(b) && a.file === b.file && a.key === b.key : !isClass(b) && a.outside === b.outside;
+
+/** What a reference leads to. */
+type Target = { kind: "class"; cls: ClassRef } | { kind: "outside"; name: string } | { kind: "unknown" };
+
+/**
+ * What the class of a receiver says about a call:
+ *
+ *  - `link`: this method. `weak` when only names led there, or when only a subclass has it;
+ *  - `none`: no function of the project is known to be meant, and the name must not decide;
+ *  - `by-name`: the receiver's type says nothing about a class; one function of that name may be meant. `weak` when a
+ *    type was written but is no class of the project; `notHere` when it is a class of some other file; `noMethod`
+ *    when it cannot be a class's method.
+ */
+export type Outcome =
+  | { kind: "link"; to: string; file: FileFacts; weak: boolean }
+  | { kind: "none" }
+  | { kind: "by-name"; weak?: true; notHere?: true; noMethod?: true };
+
+const NONE: Outcome = { kind: "none" };
+
+/** One class: its methods, and those only some of its definitions have. */
+interface FileClass {
+  parents: string[];
+  methods: Map<string, string>;
+  maybe: ReadonlySet<string>;
+}
+
 interface FileClasses {
-  methods: Map<string, Map<string, string>>;
-  parents: Map<string, string[]>;
-  /** method id -> the abstract class holding it (whose id does not say so). */
-  abstractOwner: Map<string, string>;
+  classes: Map<string, FileClass>;
+  /** Names of the module that are not simply the class of that key. */
+  names: Map<string, string>;
   /** method name -> the distinct ids of the class methods of the file that carry it. */
   byMethod: Map<string, Set<string>>;
 }
@@ -33,10 +78,12 @@ interface FileClasses {
 /** A longer line of parents than this is not followed. */
 const MAX_PARENTS_DEEP = 200;
 
+/** Parents that bring no method a call could mean: with one of them the order is as known as without. */
+const EMPTY_PARENTS = new Set(["object", "abc.ABC", "typing.Generic", "typing.Protocol", "typing_extensions.Generic", "typing_extensions.Protocol"]);
+
 /** The C3 merge of several parents' orders; where no consistent order exists, what is settled so far stands. */
-function merge(lines: ClassRef[][]): ClassRef[] {
-  const same = (a: ClassRef, b: ClassRef): boolean => a.file === b.file && a.name === b.name;
-  const out: ClassRef[] = [];
+function merge(lines: Step[][]): Step[] {
+  const out: Step[] = [];
   let pending = [...lines, lines.map((l) => l[0]!)].filter((l) => l.length > 0);
   while (pending.length > 0) {
     const next = pending.map((l) => l[0]!).find((head) => !pending.some((l) => l.slice(1).some((c) => same(c, head))));
@@ -49,38 +96,27 @@ function merge(lines: ClassRef[][]): ClassRef[] {
 
 export class ClassIndex {
   private readonly files = new Map<FileFacts, FileClasses>();
-  private readonly orders = new Map<FileFacts, Map<string, ClassRef[] | null>>();
+  private readonly orders = new Map<FileFacts, Map<string, Step[] | null>>();
+  /** file -> class key -> every class of the project that has it in its order. */
+  private subclasses: Map<FileFacts, Map<string, ClassRef[]>> | undefined;
+  /** class name -> the classes of that name the modules of the project have. */
+  private moduleClasses: Map<string, ClassRef[]> | undefined;
+  private methodIds: Set<string> | undefined;
 
   constructor(private readonly imports: ImportIndex) {}
 
   private classesOf(f: FileFacts): FileClasses {
     let found = this.files.get(f);
     if (found) return found;
-    found = { methods: new Map(), parents: new Map(), abstractOwner: new Map(), byMethod: new Map() };
+    found = { classes: new Map(), names: new Map(f.classNames ?? []), byMethod: new Map() };
     const prefix = `${f.moduleId ?? f.path}#`;
-    const add = (cls: string, method: string, id: string): void => {
-      let methods = found!.methods.get(cls);
-      if (!methods) found!.methods.set(cls, (methods = new Map()));
-      if (!methods.has(method)) methods.set(method, id);
-      let ids = found!.byMethod.get(method);
-      if (!ids) found!.byMethod.set(method, (ids = new Set()));
-      ids.add(id);
-    };
-    const names = new Set<string>();
-    for (const id of f.classIds) names.add(id.slice(id.indexOf("#class:") + "#class:".length));
-    for (const id of f.fnIds) {
-      if (!id.startsWith(prefix)) continue;
-      const segments = id.slice(prefix.length).split(".");
-      const owner = segments[segments.length - 2];
-      if (owner !== undefined && names.has(owner)) add(owner, segments[segments.length - 1]!, id);
-    }
-    for (const [name, parents, abstractMethods] of f.heritage ?? []) {
-      found.parents.set(name, parents);
-      if (!abstractMethods) continue;
-      if (!found.methods.has(name)) found.methods.set(name, new Map());
-      for (const [method, id] of abstractMethods) {
-        add(name, method, id);
-        found.abstractOwner.set(id, name);
+    for (const [key, parents, methods, maybe] of f.classes ?? []) {
+      const own = new Map(methods.map((m) => (typeof m === "string" ? [m, `${prefix}${key}.${m}`] : m)));
+      found.classes.set(key, { parents, methods: own, maybe: new Set(maybe) });
+      for (const [name, id] of own) {
+        let ids = found.byMethod.get(name);
+        if (!ids) found.byMethod.set(name, (ids = new Set()));
+        ids.add(id);
       }
     }
     this.files.set(f, found);
@@ -97,80 +133,209 @@ export class ClassIndex {
     return this.classesOf(f).byMethod.get(method)?.size ?? 0;
   }
 
-  /** The class `name` means in file `f`: its own class of that name, else the one it imports. */
-  private lookup(f: FileFacts, name: string): ClassRef | undefined {
-    const own = this.classesOf(f);
-    const has = (file: FileFacts, cls: string): boolean => {
-      const classes = this.classesOf(file);
-      return classes.methods.has(cls) || classes.parents.has(cls) || this.imports.classIds.get(file)!.has(`${file.moduleId ?? file.path}#class:${cls}`);
-    };
-    if (own.methods.has(name) || own.parents.has(name) || has(f, name)) return { file: f, name };
-    const hit = resolveImportedClass(this.imports, f, name);
-    return hit && has(hit.file, hit.name) ? hit : undefined;
+  /** Whether `id` is the method of a class (of a language whose classes are read). */
+  isMethod(id: string): boolean {
+    if (!this.methodIds) {
+      this.methodIds = new Set();
+      for (const f of this.imports.byPath.values()) for (const ids of this.classesOf(f).byMethod.values()) for (const m of ids) this.methodIds.add(m);
+    }
+    return this.methodIds.has(id);
   }
 
+  // -- what a reference leads to -------------------------------------------------------------------------------------
+
+  /** The class a name of the module `f` itself stands for. */
+  private ofModule(f: FileFacts, name: string, depth: number): ClassRef | undefined {
+    const own = this.classesOf(f);
+    const ref = own.names.get(name);
+    if (ref !== undefined) {
+      const target = depth < 6 ? this.follow(f, ref, depth + 1) : undefined;
+      return target?.kind === "class" ? target.cls : undefined;
+    }
+    return own.classes.has(name) ? { file: f, key: name } : undefined;
+  }
+
+  /** The one class called `name` among the modules of the project (of the scripts only, for a name nothing binds). */
+  private onlyOne(name: string, scriptsOnly: boolean): ClassRef | undefined {
+    if (!this.moduleClasses) {
+      this.moduleClasses = new Map();
+      for (const f of this.imports.byPath.values()) {
+        for (const key of this.classesOf(f).classes.keys()) {
+          if (!/^[\w$]+$/.test(key)) continue;
+          const list = this.moduleClasses.get(key);
+          if (list) list.push({ file: f, key });
+          else this.moduleClasses.set(key, [{ file: f, key }]);
+        }
+      }
+    }
+    const hits = (this.moduleClasses.get(name) ?? []).filter((c) => c.file.language !== "python" && (!scriptsOnly || c.file.script));
+    return hits.length === 1 ? { ...hits[0]!, weak: true } : undefined;
+  }
+
+  private follow(f: FileFacts, ref: string, depth = 0): Target {
+    if (ref.startsWith("#")) return { kind: "class", cls: { file: f, key: ref.slice(1) } };
+    if (/^[?!~{]/.test(ref)) return { kind: "unknown" };
+    const name = nameOfRef(ref);
+    if (ref.startsWith("*")) {
+      const star = lookupStarImport(this.imports, f, name);
+      if (star === "none") {
+        // nothing in the file binds the name: a class of the language, or, for a script, one of another script
+        const cls = f.language === "python" ? undefined : this.onlyOne(name, true);
+        return cls ? { kind: "class", cls } : { kind: "outside", name };
+      }
+      const cls = star ? this.ofModule(star.file, star.name, depth) : undefined;
+      return cls ? { kind: "class", cls } : { kind: "unknown" };
+    }
+    let binding: ImportBinding | undefined;
+    if (ref.startsWith("@")) {
+      const [local, spec, imported] = ref.slice(1).split(REF_SEPARATOR) as [string, string, string];
+      binding = [local, spec, imported];
+    }
+    const hit = resolveImportedClass(this.imports, f, name, binding);
+    if (hit) {
+      const cls = this.ofModule(hit.file, hit.name, depth);
+      return cls ? { kind: "class", cls } : { kind: "unknown" };
+    }
+    const from = importedFrom(f, name, binding);
+    if (from !== undefined && (EMPTY_PARENTS.has(from) || isOutsideImport(this.imports, f, name, binding))) return { kind: "outside", name: from };
+    // a package name or a path alias (TypeScript): the project's one class of that name may well be it
+    const cls = f.language === "python" || name.includes(".") ? undefined : this.onlyOne((from ?? name).split("|").pop()!, false);
+    return cls ? { kind: "class", cls } : { kind: "unknown" };
+  }
+
+  // -- the order the methods are looked up in -------------------------------------------------------------------------
+
   /**
-   * The order the methods of `ref` are looked up in: the class, then what it extends (C3, as Python does it for
-   * several parents). `null` when the inheritance loops, so that no order exists. Kept per class: without that,
-   * a lattice of parents is walked once per path through it.
+   * The class, then what it extends (C3, as Python does it for several parents). `null` when the inheritance loops, so
+   * that no order exists. Kept per class: without that, a lattice of parents is walked once per path through it.
+   *
+   * A parent from outside the project takes its place in the order as one step. No class of the project can stand
+   * behind it unnoticed: what Python's own `TestCase` extends is not in the project either, so `class T(Mixin, TestCase)`
+   * has all of `Mixin`'s line before it. Of a parent that cannot be told not even that is known, and only the class
+   * and its first parent keep their place.
    */
-  private order(ref: ClassRef, depth = 0): ClassRef[] | null {
+  private order(ref: ClassRef, depth = 0): Step[] | null {
     let known = this.orders.get(ref.file);
     if (!known) this.orders.set(ref.file, (known = new Map()));
-    const cached = known.get(ref.name);
+    const cached = known.get(ref.key);
     if (cached !== undefined) return cached;
     if (depth > MAX_PARENTS_DEEP) return null;
-    known.set(ref.name, null); // met again while its parents are read: a loop
-    const sequences: ClassRef[][] = [];
-    for (const parent of this.classesOf(ref.file).parents.get(ref.name) ?? []) {
-      // `class X extends X` of an import: the file's own name is not its parent
-      const found = parent === ref.name ? resolveImportedClass(this.imports, ref.file, parent) : this.lookup(ref.file, parent);
-      if (!found) continue;
-      const line = this.order(found, depth + 1);
-      if (!line) return null;
-      sequences.push(line);
+    known.set(ref.key, null); // met again while its parents are read: a loop
+    const lines: Step[][] = [];
+    for (const parent of this.classesOf(ref.file).classes.get(ref.key)?.parents ?? []) {
+      const target = this.follow(ref.file, parent);
+      if (target.kind === "class") {
+        const line = this.order(target.cls, depth + 1);
+        if (!line) return null;
+        lines.push(target.cls.weak ? line.map((s) => (isClass(s) ? { ...s, weak: true as const } : s)) : line);
+      } else if (target.kind === "unknown") lines.push([UNTOLD]);
+      else if (!EMPTY_PARENTS.has(target.name)) lines.push([{ outside: target.name }]);
     }
-    const out: ClassRef[] = [ref, ...(sequences.length === 1 ? sequences[0]! : merge(sequences))];
-    known.set(ref.name, out);
+    let out: Step[] = [{ file: ref.file, key: ref.key }];
+    if (lines.length === 1) out.push(...lines[0]!);
+    else if (lines.length > 1 && lines.some((l) => l.some((s) => !isClass(s) && s.outside === null))) {
+      const first = lines[0]![0]!;
+      out = [...out, ...(isClass(first) ? [first] : []), UNTOLD, ...lines.flat().filter((s) => isClass(s) && !same(s, first))];
+    } else if (lines.length > 1) out.push(...merge(lines));
+    known.set(ref.key, out);
     return out;
   }
 
-  /** The class the caller is written in. */
-  private enclosingClass(f: FileFacts, from: string): ClassRef | undefined {
-    const prefix = `${f.moduleId ?? f.path}#`;
-    if (!from.startsWith(prefix)) return undefined;
-    const classes = this.classesOf(f);
-    const segments = from.slice(prefix.length).split(".");
-    for (let i = segments.length - 1; i >= 0; i--) {
-      const abstract = classes.abstractOwner.get(`${prefix}${segments.slice(0, i + 1).join(".")}`);
-      if (abstract !== undefined) return { file: f, name: abstract };
-      if (i < segments.length - 1 && this.imports.classIds.get(f)!.has(`${prefix}class:${segments[i]}`)) return { file: f, name: segments[i]! };
+  /**
+   * The method `name` of a class: the first in its order, or `undefined` when none is sure to be the one.
+   *
+   * @param after look only behind this class of the order (`super()`)
+   */
+  private method(cls: ClassRef, name: string, after?: ClassRef): { id: string; file: FileFacts; weak: boolean } | undefined {
+    const order = this.order(cls) ?? [cls]; // a looping class still has its own methods
+    for (const step of after ? order.slice(order.findIndex((s) => same(s, after)) + 1) : order) {
+      if (!isClass(step)) return undefined;
+      const c = this.classesOf(step.file).classes.get(step.key);
+      const id = c?.methods.get(name);
+      if (id !== undefined) return { id, file: step.file, weak: (step.weak ?? cls.weak) === true };
+      if (c?.maybe.has(name)) return undefined;
     }
     return undefined;
   }
 
   /**
-   * The method the call reaches by its receiver's class, or `undefined` when the class does not tell.
-   *
-   * @param receiverType the class read for the receiver (`receiver-type.ts`), `?` when it is declared but unknown
+   * The method `name` as a class that extends `cls` has it, when all that have one have the same: `self` in a method of
+   * `cls`, and an object typed `cls`, can be of that class. So a base class or a mixin reaches what only its subclass
+   * defines, or what the subclass takes from its other parent (`above`: what follows `cls` in the subclass's order,
+   * where a mixin's `super()` goes).
    */
-  resolve(f: FileFacts, from: string, callee: string, receiver: string, receiverType: string | undefined): { to: string; file: FileFacts } | undefined {
-    let start: ClassRef | undefined;
-    let skipFirst = false;
-    if (receiver === SUPER_RECEIVER || OWN_RECEIVERS.has(receiver)) {
-      start = this.enclosingClass(f, from);
-      skipFirst = receiver === SUPER_RECEIVER;
-    } else if (receiverType !== undefined) {
-      if (receiverType !== DECLARED_UNKNOWN) start = this.lookup(f, receiverType);
-    } else if (receiver !== DECLARED_UNKNOWN) {
-      start = this.lookup(f, receiver); // `C.x()`
+  private throughSubclass(cls: ClassRef, name: string, above: boolean): { id: string; file: FileFacts } | undefined {
+    if (!this.subclasses) {
+      this.subclasses = new Map();
+      for (const f of this.imports.byPath.values()) {
+        for (const key of this.classesOf(f).classes.keys()) {
+          if (key.endsWith("&")) continue; // stands for classes that are here themselves
+          for (const step of this.order({ file: f, key })?.slice(1) ?? []) {
+            if (!isClass(step)) continue;
+            let keys = this.subclasses.get(step.file);
+            if (!keys) this.subclasses.set(step.file, (keys = new Map()));
+            const list = keys.get(step.key);
+            if (list) list.push({ file: f, key });
+            else keys.set(step.key, [{ file: f, key }]);
+          }
+        }
+      }
     }
-    if (!start) return undefined;
-    const order = this.order(start) ?? [start]; // a looping class still has its own methods
-    for (const ref of skipFirst ? order.slice(1) : order) {
-      const to = this.classesOf(ref.file).methods.get(ref.name)?.get(callee);
-      if (to !== undefined) return { to, file: ref.file };
+    let found: { id: string; file: FileFacts } | undefined;
+    for (const sub of this.subclasses.get(cls.file)?.get(cls.key) ?? []) {
+      const m = this.method(sub, name, above ? cls : undefined);
+      if (!m) continue;
+      if (found && found.id !== m.id) return undefined;
+      found = m;
     }
-    return undefined;
+    return found;
+  }
+
+  // -- the call ------------------------------------------------------------------------------------------------------
+
+  /**
+   * What the receiver of a call says about it.
+   *
+   * @param receiver what the callee is called on, as written; `above` when that is `super`
+   * @param type     what was read for it (`receiver-type.ts`); `undefined` when it is no variable, field or class of the
+   *                 file, so that only an import can tell (`C.x()`)
+   */
+  resolve(f: FileFacts, callee: string, receiver: string, type: string | undefined, above: boolean): Outcome {
+    switch (type) {
+      case DECLARED_UNKNOWN:
+        return { kind: "by-name" };
+      case NOT_BY_NAME:
+        return NONE;
+      case NAMED_TYPE:
+        return { kind: "by-name", weak: true };
+      case NO_METHOD:
+        return { kind: "by-name", noMethod: true };
+    }
+    if (type === undefined) {
+      const hit = resolveImportedClass(this.imports, f, receiver);
+      const cls = hit && this.ofModule(hit.file, hit.name, 0);
+      if (!cls) {
+        // `from m import Client` + `Client.x()`: whatever `Client` is, it is not in this file
+        if (!looksLikeClass(receiver) || importedFrom(f, receiver) === undefined) return { kind: "by-name" };
+        return isOutsideImport(this.imports, f, receiver) ? NONE : { kind: "by-name", notHere: true };
+      }
+      const m = this.method(cls, callee);
+      return m ? { kind: "link", to: m.id, file: m.file, weak: m.weak } : NONE;
+    }
+    const orSubclass = type.startsWith(":");
+    const ref = orSubclass ? type.slice(1) : type;
+    const target = this.follow(f, ref);
+    if (target.kind === "class") {
+      const m = this.method(target.cls, callee, above ? target.cls : undefined);
+      if (m) return { kind: "link", to: m.id, file: m.file, weak: m.weak };
+      const sub = orSubclass || above ? this.throughSubclass(target.cls, callee, above) : undefined;
+      return sub ? { kind: "link", to: sub.id, file: sub.file, weak: true } : NONE;
+    }
+    if (above) return NONE;
+    // Python: `make().x()`, where `make` is brought in by an import, says nothing about what it gives
+    if (f.language === "python" && !orSubclass && !ref.startsWith("*") && !looksLikeClass(nameOfRef(ref))) return { kind: "by-name" };
+    if (target.kind === "outside") return NONE;
+    if (orSubclass) return { kind: "by-name", weak: true };
+    return { kind: "by-name", weak: true, notHere: true };
   }
 }
