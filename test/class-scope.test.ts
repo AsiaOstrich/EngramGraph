@@ -927,7 +927,7 @@ class Zed:
       "use.ts": `import { Client } from "@app/client";
 export function use(c: Client) { return c.send(); }
 export function made() { return new Client().send(); }
-export class Zed { other() { return 0; } }
+export class Zed { send() { return 0; } }
 `,
     });
     expect(sent(p, "use")).toEqual(["lib/client.ts#Client.send"]);

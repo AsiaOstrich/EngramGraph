@@ -16,7 +16,7 @@
  */
 
 import type { FileFacts } from "./extractor.js";
-import { importedFrom, isOutsideImport, lookupStarImport, resolveImportedClass, type ImportIndex } from "./import-resolve.js";
+import { exportedBy, filesByTail, importedFrom, importOf, isByName, isOutsideImport, lookupStarImport, resolveImportedClass, type ClassImport, type ImportIndex } from "./import-resolve.js";
 import { DECLARED_UNKNOWN, NAMED_TYPE, NO_METHOD, NOT_BY_NAME, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
 import type { ImportBinding } from "./import-bindings.js";
 
@@ -185,11 +185,12 @@ export class ClassIndex {
     return own.classes.has(name) ? { file: f, key: name } : undefined;
   }
 
-  /** The one class called `name` among the modules of the project (of the scripts only, for a name nothing binds). */
-  private onlyOne(name: string, scriptsOnly: boolean): ClassRef | undefined {
+  /** The TypeScript / JavaScript classes called `name` that the modules of the project have. */
+  private classesNamed(name: string): readonly ClassRef[] {
     if (!this.moduleClasses) {
       this.moduleClasses = new Map();
       for (const f of this.imports.byPath.values()) {
+        if (f.language === "python") continue;
         for (const key of this.classesOf(f).classes.keys()) {
           if (!/^[\w$]+$/.test(key)) continue;
           const list = this.moduleClasses.get(key);
@@ -198,8 +199,23 @@ export class ClassIndex {
         }
       }
     }
-    const hits = (this.moduleClasses.get(name) ?? []).filter((c) => c.file.language !== "python" && (!scriptsOnly || c.file.script));
-    return hits.length === 1 ? { ...hits[0]!, weak: true } : undefined;
+    return this.moduleClasses.get(name) ?? [];
+  }
+
+  /**
+   * What a class taken from a package name or a path alias is (TypeScript, JavaScript). Nothing here says whether such a
+   * module is one of the project's, so the class's own name has to: the project's one class of that name may well be it.
+   * Of several, the one the file that the specifier ends like gives. When the project has neither a class of the name nor
+   * such a file, the class is somebody else's (`import { Component } from "react"`).
+   */
+  private byItsName({ spec, asked, called }: ClassImport, depth: number): Target {
+    const named = called === undefined ? [] : this.classesNamed(called);
+    if (named.length === 1) return { kind: "class", cls: { ...named[0]!, weak: true } };
+    const files = filesByTail(this.imports, spec);
+    const hit = files.length === 1 && asked !== "" ? exportedBy(this.imports, files[0]!, asked) : undefined;
+    const cls = hit && this.ofModule(hit.file, hit.name, depth);
+    if (cls) return { kind: "class", cls: { ...cls, weak: true } };
+    return named.length === 0 && files.length === 0 ? { kind: "outside", name: `${spec}.${called ?? ""}` } : { kind: "unknown" };
   }
 
   private follow(f: FileFacts, ref: string, depth = 0): Target {
@@ -210,8 +226,8 @@ export class ClassIndex {
       const star = lookupStarImport(this.imports, f, name);
       if (star === "none") {
         // nothing in the file binds the name: a class of the language, or, for a script, one of another script
-        const cls = f.language === "python" ? undefined : this.onlyOne(name, true);
-        return cls ? { kind: "class", cls } : { kind: "outside", name };
+        const scripts = f.language === "python" ? [] : this.classesNamed(name).filter((c) => c.file.script);
+        return scripts.length === 1 ? { kind: "class", cls: { ...scripts[0]!, weak: true } } : { kind: "outside", name };
       }
       const cls = star ? this.ofModule(star.file, star.name, depth) : undefined;
       return cls ? { kind: "class", cls } : { kind: "unknown" };
@@ -228,9 +244,8 @@ export class ClassIndex {
     }
     const from = importedFrom(f, name, binding);
     if (from !== undefined && (EMPTY_PARENTS.has(from) || isOutsideImport(this.imports, f, name, binding))) return { kind: "outside", name: from };
-    // a package name or a path alias (TypeScript): the project's one class of that name may well be it
-    const cls = f.language === "python" || name.includes(".") ? undefined : this.onlyOne((from ?? name).split("|").pop()!, false);
-    return cls ? { kind: "class", cls } : { kind: "unknown" };
+    const by = f.language === "python" ? undefined : importOf(f, name, binding);
+    return by && isByName(by.spec) ? this.byItsName(by, depth) : { kind: "unknown" };
   }
 
   // -- the order the methods are looked up in -------------------------------------------------------------------------
@@ -345,15 +360,14 @@ export class ClassIndex {
         return { kind: "by-name", noMethod: true };
     }
     if (type === undefined) {
-      const hit = resolveImportedClass(this.imports, f, receiver);
-      const cls = hit && this.ofModule(hit.file, hit.name, 0);
-      if (!cls) {
-        // `from m import Client` + `Client.x()`: whatever `Client` is, it is not in this file
-        if (!looksLikeClass(receiver) || importedFrom(f, receiver) === undefined) return { kind: "by-name" };
-        return isOutsideImport(this.imports, f, receiver) ? NONE : { kind: "by-name", notHere: true };
+      const target = this.follow(f, receiver);
+      if (target.kind === "class") {
+        const m = this.method(target.cls, callee);
+        return m ? { kind: "link", to: m.id, file: m.file, weak: m.weak } : NONE;
       }
-      const m = this.method(cls, callee);
-      return m ? { kind: "link", to: m.id, file: m.file, weak: m.weak } : NONE;
+      // `from m import Client` + `Client.x()`: whatever `Client` is, it is not in this file
+      if (!looksLikeClass(receiver) || importedFrom(f, receiver) === undefined) return { kind: "by-name" };
+      return target.kind === "outside" ? NONE : { kind: "by-name", notHere: true };
     }
     const orSubclass = type.startsWith(":");
     const ref = orSubclass ? type.slice(1) : type;
