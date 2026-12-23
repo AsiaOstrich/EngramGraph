@@ -94,6 +94,41 @@ describe("0.18 safety fix: control characters from the indexed project do not re
   }, 120_000);
 });
 
+describe("0.19: bidirectional controls from the indexed project do not reorder what the terminal shows (CWE-451)", () => {
+  const BIDI = ["\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"];
+  const RLO_NAME = "photo\u202egpj.ts"; // a terminal shows it as photost.jpg
+  const bidiIn = (text: string): string[] => [...text].filter((c) => BIDI.includes(c));
+  let db: string;
+
+  beforeAll(() => {
+    const proj = join(work, "bidi");
+    mkdirSync(proj, { recursive: true });
+    writeFileSync(join(proj, RLO_NAME), `export function alphaProbe() {\n  // all of them: ${BIDI.join("|")} end\n  return betaProbe();\n}\nexport function betaProbe() { return alphaProbe(); }\n`);
+    db = join(work, "bidi.db");
+    const idx = egr(db, ["index", proj], work);
+    expect(idx.status, idx.stderr).toBe(0);
+  }, 120_000);
+
+  it("[terminal-bidi-callers-explore] a file name and a comment that hold them are printed with the characters written out", () => {
+    for (const args of [["callers", "betaProbe"], ["explore", "alphaProbe"]]) {
+      const r = egr(db, args, work);
+      expect(r.status, r.stderr).toBe(0);
+      expect(bidiIn(r.stdout + r.stderr), `egr ${args.join(" ")}`).toEqual([]);
+      expect(r.stdout, `egr ${args.join(" ")}`).toContain("photo\\u202egpj.ts");
+    }
+    // every one of the nine, from the source text `explore` prints
+    expect(egr(db, ["explore", "alphaProbe"], work).stdout).toContain(BIDI.map((c) => `\\u${c.charCodeAt(0).toString(16)}`).join("|"));
+  }, 120_000);
+
+  it("[terminal-bidi-json-round-trip] `--json` holds none of them either, and parses back to the real file name", () => {
+    const r = egr(db, ["callers", "betaProbe", "--json"], work);
+    expect(r.status, r.stderr).toBe(0);
+    expect(bidiIn(r.stdout)).toEqual([]);
+    const parsed = JSON.parse(r.stdout) as Array<{ file?: string }>;
+    expect(parsed.map((n) => n.file), r.stdout).toContain(RLO_NAME);
+  }, 120_000);
+});
+
 describe("0.18 safety fix: the other streams", () => {
   it("[terminal-escape-stderr] a message on stderr that repeats a name from the command line is escaped too (all platforms)", () => {
     const db = join(work, "text.db"); // any graph: the symbol is not in it, and the error says its name
@@ -134,5 +169,7 @@ describe("escapeControlChars", () => {
     expect(escapeControlChars("a\x00b\x1b[2Jc\x07d\x7fe\x85f\x9bg\rh")).toBe("a\\x00b\\x1b[2Jc\\x07d\\x7fe\\x85f\\x9bg\\x0dh");
     expect(escapeControlChars("line\n\tindented — 檔案 ü 😀")).toBe("line\n\tindented — 檔案 ü 😀");
     expect(escapeControlChars("")).toBe("");
+    // the marks that right-to-left text uses (U+200E, U+200F) and the characters next to both ranges stay
+    expect(escapeControlChars("\u200e\u200f\u2029\u202f\u2065\u206a עברית")).toBe("\u200e\u200f\u2029\u202f\u2065\u206a עברית");
   });
 });
