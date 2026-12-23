@@ -64,7 +64,7 @@ import {
 import { ClassIndex } from "./class-resolve.js";
 import { classHeritage, defaultExportName, receiverTypeReader } from "./receiver-type.js";
 export { OWN_RECEIVERS };
-import { extractImportBindings, type ImportBinding } from "./import-bindings.js";
+import { extractImportBindings, importFamilyOf, type ImportBinding } from "./import-bindings.js";
 import { buildImportIndex, isImportedFromOutside, resolveByImport } from "./import-resolve.js";
 import { measureErrorSpan, type FileParseHealth } from "./parse-health.js";
 import { errorSignatures } from "./error-signature.js";
@@ -1078,6 +1078,13 @@ export function resolveFacts(facts: readonly FileFacts[]): ResolvedEdges {
 
   const importIndex = buildImportIndex(facts);
   const classes = new ClassIndex(importIndex);
+  // `f.names` keeps one definition per name, the file's last. Where several classes of a file have a method of the
+  // name, a call from ANOTHER file would find that one alone and take it for the only one in the project: all of
+  // them are candidates, so such a call is ambiguous unless its imports or the receiver's class say which.
+  for (const f of facts) {
+    if (importFamilyOf(f.language) === undefined) continue;
+    for (const [name, ids] of classes.sharedMethods(f)) for (const id of ids) globalIndex.get(name)?.add(id);
+  }
   const resolved: Array<{ from: string; to: string; tier: CallResolutionTier; count: number }> = [];
   let ambiguous = 0;
   let unresolved = 0;

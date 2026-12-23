@@ -376,7 +376,8 @@ A variable written with two classes, or with something that cannot be read and n
 annotation, is not guessed. When the class cannot be told and the caller's own
 file has two or more class methods called `x`, none of them is picked: the call is
 counted as `ambiguous` (and `affected-tests` says so), unless an import names one
-(`util.x()`). With one such method it is linked as before. An interface is not a
+(`util.x()`). The same holds for a call from another file, when one file has two or
+more class methods called `x`. With one such method it is linked as before. An interface is not a
 class: a receiver typed by one is not told. A parent or class brought in by a
 `require`, a package name, a `tsconfig` path alias or a default export passed
 through a barrel file is not followed. Before this, every such call went to the

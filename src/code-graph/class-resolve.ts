@@ -87,6 +87,11 @@ export class ClassIndex {
     return found;
   }
 
+  /** The method names two or more classes of `f` share, each with the ids that carry it. */
+  *sharedMethods(f: FileFacts): Iterable<[string, ReadonlySet<string>]> {
+    for (const [name, ids] of this.classesOf(f).byMethod) if (ids.size >= 2) yield [name, ids];
+  }
+
   /** How many different class methods of `f` are called `method`. */
   methodsNamed(f: FileFacts, method: string): number {
     return this.classesOf(f).byMethod.get(method)?.size ?? 0;

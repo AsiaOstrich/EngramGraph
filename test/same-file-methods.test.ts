@@ -435,6 +435,48 @@ class Zed:
  * No receiver is read for these languages (Go methods of one file share an id), so nothing changed for them; each case
  * here is a link that was right before and has to stay.
  */
+describe("a call from another file, to a name two classes of one file share", () => {
+  const TWO = "export class A { shared() { return 1; } only() { return 3; } }\nexport class B { shared() { return 2; } }\n";
+
+  it("TypeScript: nothing is picked for a receiver without a class, nor for a bare call", () => {
+    const p = indexed({
+      "a.ts": TWO,
+      "b.ts": [
+        'import { A } from "./a.js";',
+        "export function untyped(o: any) { return o.shared(); }",
+        "export function bare() { return shared(); }",
+        "export function typed(o: A) { return o.shared(); }",
+        "export function single(o: any) { return o.only(); }",
+        "",
+      ].join("\n"),
+    });
+    expect(p.callees("untyped")).toEqual([]);
+    expect(p.callees("bare")).toEqual([]);
+    expect(ambiguousOf(p.summary)).toBe(2);
+    // the class says which, and a name one class has is linked as before
+    expect(p.callees("typed")).toEqual(["a.ts#A.shared"]);
+    expect(p.callees("single")).toEqual(["a.ts#A.only"]);
+  });
+
+  it("Python: the same", () => {
+    const p = indexed({
+      "a.py": "class A:\n    def shared(self): return 1\nclass B:\n    def shared(self): return 2\n",
+      "b.py": "from a import A\ndef untyped(o): return o.shared()\ndef typed(o: A): return o.shared()\n",
+    });
+    expect(p.callees("untyped")).toEqual([]);
+    expect(p.callees("typed")).toEqual(["a.py#A.shared"]);
+    expect(ambiguousOf(p.summary)).toBe(1);
+  });
+
+  it("an abstract method is no second candidate: the one class that implements it is linked", () => {
+    const p = indexed({
+      "a.ts": "export abstract class Shape { abstract area(): number; }\nexport class Square extends Shape { area() { return 4; } }\n",
+      "b.ts": "export function untyped(o: any) { return o.area(); }\n",
+    });
+    expect(p.callees("untyped")).toEqual(["a.ts#Square.area"]);
+  });
+});
+
 describe("other languages keep what they linked", () => {
   const cases: Array<[string, string, string, string, string[]]> = [
     ["Go", "a.go", `package a\n\ntype A struct{}\n\nfunc (a *A) Run() int { return 1 }\n\nfunc (a *A) Start() int { return a.Run() }\n`, "Start", ["a.go#Run"]],
