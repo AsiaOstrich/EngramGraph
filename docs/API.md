@@ -151,7 +151,13 @@ Knowledge ingestion reads a leading `---` YAML-ish front-matter block:
 | `id` | Node id (else `fallbackId`, else inferred from body) |
 | `title` | Node title |
 | `status` | Node status (default `unknown`) |
-| `related`, `impacts`, `impacted_by`, `supersedes`, `implements` | Relationship fields → `IMPACTS` / `SUPERSEDES` / `DECISION_RELATES` edges. Only `supersedes` (exactly this spelling) builds `SUPERSEDES`; `related`, `depends_on`, `impacts`, `impacted_by`, `implements` between two decisions build `DECISION_RELATES` |
+| `related`, `depends_on`, `impacts`, `impacted_by`, `supersedes`, `implements` | Relationship fields → `IMPACTS` / `SUPERSEDES` / `DECISION_RELATES` edges. Only `supersedes` (exactly this spelling) builds `SUPERSEDES`; `related`, `depends_on`, `impacts`, `impacted_by`, `implements` between two decisions build `DECISION_RELATES` |
+
+A value may be written on one line or over several: a list (`- ADR-001`, indented or
+not; a comment after an item is not read), a flow list continued on the next lines
+(`[ADR-001,` / `ADR-002]`), or a `|` / `>` block. This is not a full YAML parser.
+A key nested under another key (for example `status:` inside an `evidence:` list)
+belongs to that key and is not read.
 
 Inline `[[ref]]` links in the body are also extracted as references. A body link
 between two decisions is `DECISION_RELATES`, never `SUPERSEDES` (a mention is not a

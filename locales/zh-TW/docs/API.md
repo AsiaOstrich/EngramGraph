@@ -137,7 +137,12 @@ tree-sitter 將 `.ts` / `.tsx` / `.js` 解析為 `Function` / `Class` / `Module`
 | `id` | 節點 id（否則用 `fallbackId`，再否則從內文推斷）|
 | `title` | 節點標題 |
 | `status` | 節點狀態（預設 `unknown`）|
-| `related`、`impacts`、`impacted_by`、`supersedes`、`implements` | 關係欄位 → `IMPACTS` / `SUPERSEDES` / `DECISION_RELATES` 邊。只有 `supersedes`（須完全此拼法）建立 `SUPERSEDES`；兩個決策之間的 `related`、`depends_on`、`impacts`、`impacted_by`、`implements` 建立 `DECISION_RELATES` |
+| `related`、`depends_on`、`impacts`、`impacted_by`、`supersedes`、`implements` | 關係欄位 → `IMPACTS` / `SUPERSEDES` / `DECISION_RELATES` 邊。只有 `supersedes`（須完全此拼法）建立 `SUPERSEDES`；兩個決策之間的 `related`、`depends_on`、`impacts`、`impacted_by`、`implements` 建立 `DECISION_RELATES` |
+
+值可以寫在一行，也可以寫成多行：清單（`- ADR-001`，縮不縮排都可以；項目後面的註解
+不讀）、換行接續的行內清單（`[ADR-001,` / `ADR-002]`），或 `|`／`>` 區塊。這不是完整的
+YAML 解析器。巢狀在另一個鍵底下的鍵（例如 `evidence:` 清單裡的 `status:`）屬於那個鍵，
+不會讀取。
 
 內文中的行內 `[[ref]]` 連結也會被擷取為參考。
 
