@@ -613,7 +613,7 @@ egr affected-tests origin/main --list    # a.test.ts（或恰為 ALL）
 
 ### `anchor <path> [--direction both|called-by] [--dry-run] [--json]` 與 `anchor --strip <path>`
 
-把圖譜已經知道的每個函式資訊，以註解區塊的形式直接寫在該函式上方，讓只會 grep 或讀檔的助理不必開口問，就看得到誰呼叫誰（DEC-113 L1；這個想法借自 CodeAnchor 論文，arXiv:2606.26979）。它讀圖譜，並且**會寫入你的原始碼檔案**；`--strip` 會把所有區塊拿掉，逐位元組還原。
+把圖譜已經知道的每個函式資訊，以註解區塊的形式直接寫在該函式上方，讓只會 grep 或讀檔的助理不必開口問，就看得到誰呼叫誰（這個想法借自 CodeAnchor 論文，arXiv:2606.26979）。它讀圖譜，並且**會寫入你的原始碼檔案**；`--strip` 會把所有區塊拿掉，逐位元組還原。
 
 ```bash
 egr index . --incremental                 # 圖譜必須是最新的：anchor 會拒絕落後的圖譜

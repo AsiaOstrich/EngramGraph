@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// implements DEC-113 (DEC-113-L1)
 /**
  * `egr anchor <path>` and `egr anchor --strip <path>` — write what the graph already knows about a definition (who calls
  * it, what it calls) as a comment block directly above it, so a tool that only greps or reads the file sees it without

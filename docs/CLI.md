@@ -970,7 +970,7 @@ egr affected-tests origin/main --list    # a.test.ts   (or exactly ALL)
 
 ### `anchor <path> [--direction both|called-by] [--dry-run] [--json]` and `anchor --strip <path>`
 
-Writes what the graph already knows about each function as a comment block directly above it, so an assistant that only greps or reads files sees who calls what without having to ask (DEC-113 L1; the idea is borrowed from the CodeAnchor paper, arXiv:2606.26979). It reads the graph and **writes your source files**; `--strip` takes every block out again, byte for byte.
+Writes what the graph already knows about each function as a comment block directly above it, so an assistant that only greps or reads files sees who calls what without having to ask (the idea is borrowed from the CodeAnchor paper, arXiv:2606.26979). It reads the graph and **writes your source files**; `--strip` takes every block out again, byte for byte.
 
 ```bash
 egr index . --incremental                 # the graph must be current: anchor refuses a graph that is behind

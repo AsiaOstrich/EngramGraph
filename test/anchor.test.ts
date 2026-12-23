@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// implements DEC-113 (DEC-113-L1)
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -13,7 +12,7 @@ import { stripContent } from "../src/cli/anchor.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 
 /**
- * `egr anchor <path>` and `egr anchor --strip <path>` (DEC-113 L1).
+ * `egr anchor <path>` and `egr anchor --strip <path>`.
  *
  * Every test drives the BUILT CLI as a child process on a throwaway project: it indexes it, runs the command, and reads the
  * files back as bytes. Nothing here calls the command's own functions, except the two unit checks at the end that are
@@ -160,7 +159,7 @@ function richFiles(): Record<string, string | Buffer> {
 
 const ANCHORED = ["src/lib.ts", "src/crlf.ts", "src/py/no_eol.py", "src/py/lone.py", "src/bom.c", "src/latin1.go", "src/fake.ts", "src/callsEvil.ts", "src/trap.ts", `${TRAP_DIR}/util.ts`];
 
-describe("egr anchor (DEC-113 L1)", () => {
+describe("egr anchor", () => {
   it("strip removes every anchor it wrote and leaves the file byte-identical", () => {
     const p = makeProject(richFiles());
     const before = readTree(p.proj);

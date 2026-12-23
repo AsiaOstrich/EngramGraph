@@ -613,7 +613,7 @@ egr affected-tests origin/main --list    # a.test.ts（或恰为 ALL）
 
 ### `anchor <path> [--direction both|called-by] [--dry-run] [--json]` 与 `anchor --strip <path>`
 
-把图谱已经知道的每个函数的信息，以注释块的形式直接写在该函数上方，让只会 grep 或读文件的助手不必开口问，就能看到谁调用谁（DEC-113 L1；这个想法借自 CodeAnchor 论文，arXiv:2606.26979）。它读图谱，并且**会写入你的源代码文件**；`--strip` 会把所有块去掉，逐字节还原。
+把图谱已经知道的每个函数的信息，以注释块的形式直接写在该函数上方，让只会 grep 或读文件的助手不必开口问，就能看到谁调用谁（这个想法借自 CodeAnchor 论文，arXiv:2606.26979）。它读图谱，并且**会写入你的源代码文件**；`--strip` 会把所有块去掉，逐字节还原。
 
 ```bash
 egr index . --incremental                 # 图谱必须是最新的：anchor 会拒绝落后的图谱

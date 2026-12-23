@@ -156,7 +156,7 @@ describe("read-only command list (XSPEC-374)", () => {
       const r = await explore(c, { topic: "where is alpha calling beta" });
       return r.status === "ok" && r.symbols.some((s) => s.name === "alpha") && r.symbols.some((s) => s.name === "beta") && r.callPaths.some((p) => p.includes("alpha → beta"));
     },
-    // DEC-113 L1: `anchor` reads the graph (the functions of src/a.ts and the CALLS edge between them) on a read-only connection and
+    // `anchor` reads the graph (the functions of src/a.ts and the CALLS edge between them) on a read-only connection and
     // plans, without writing (`dryRun`), a block for each of the two; what it writes is source files, never the graph.
     anchor: async (c) => {
       const r = await cmdAnchor(c, { path: gitRepo, manifestPath, manifest: diffManifest, dryRun: true });

@@ -54,7 +54,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // XSPEC-541: `affected-tests` is diff-impact plus the `callers` walk (plain MATCH over CALLS*1..N). It never writes.
   // Executed against a read-only connection in `test/read-only-command-list.test.ts`.
   "affected-tests",
-  // DEC-113 L1: `anchor <path>` reads the graph with plain MATCH queries and writes SOURCE files, never the graph (`--strip`
+  // `anchor <path>` reads the graph with plain MATCH queries and writes SOURCE files, never the graph (`--strip`
   // does not open the graph at all). Executed against a read-only connection in `test/read-only-command-list.test.ts`.
   "anchor",
 ]);

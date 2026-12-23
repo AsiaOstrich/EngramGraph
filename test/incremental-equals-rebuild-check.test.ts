@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The release gate "an incremental index equals a rebuild" (scripts/check-incremental-equals-rebuild.mjs), run as publish.yml runs it.
+// The release gate "an incremental index equals a rebuild" (scripts/check-incremental-equals-rebuild.mjs), run as publish.yml and ci.yml run it.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -108,16 +108,34 @@ process.exit(spawnSync(process.execPath, [${JSON.stringify(built.cli)}, ...args]
     expect(state()).toBe(before);
   }, 120_000);
 
-  it("[inc-rebuild-release] publish.yml runs the self-test and the check, on a full checkout, in a job that `npm publish` waits for", () => {
-    const yml = readFileSync(join(REPO_ROOT, ".github", "workflows", "publish.yml"), "utf8").replace(/\r\n/g, "\n");
-    const job = /\n {2}consumer-resolution:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(yml)?.[1] ?? "";
-    expect(job, "publish.yml has no consumer-resolution job").not.toBe("");
-    const code = job.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  /** The steps of one job of a workflow, comment lines left out. */
+  function jobSteps(file: string, name: string): { yml: string; code: string } {
+    const yml = readFileSync(join(REPO_ROOT, ".github", "workflows", file), "utf8").replace(/\r\n/g, "\n");
+    const job = new RegExp(`\\n {2}${name}:\\n([\\s\\S]*?)(?=\\n {2}[a-z][\\w-]*:\\n|$)`).exec(yml)?.[1] ?? "";
+    expect(job, `${file} has no ${name} job`).not.toBe("");
+    return { yml, code: job.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n") + "\n" };
+  }
+
+  /** Both steps, the self-test first, after the build, on a checkout that has the history they replay. */
+  function expectReplaySteps(code: string) {
     expect(code).toMatch(/uses: actions\/checkout@v4\n\s+with:\n\s+fetch-depth: 0/);
+    const build = code.indexOf("- run: npm run build\n");
     const self = code.indexOf("- run: npm run check:incremental-rebuild:self-test\n");
     const real = code.indexOf("- run: npm run check:incremental-rebuild\n");
-    expect(self).toBeGreaterThan(code.indexOf("- run: npm run build\n"));
+    expect(build).toBeGreaterThan(-1);
+    expect(self).toBeGreaterThan(build);
     expect(real).toBeGreaterThan(self);
+  }
+
+  it("[inc-rebuild-release] publish.yml runs the self-test and the check, on a full checkout, in a job that `npm publish` waits for", () => {
+    const { yml, code } = jobSteps("publish.yml", "consumer-resolution");
+    expectReplaySteps(code);
     expect(yml).toMatch(/\n {2}publish:\n[\s\S]*?needs: \[[^\]]*consumer-resolution/);
+  });
+
+  it("[inc-rebuild-ci] ci.yml runs them too, on a full checkout, for every pull request and push to main", () => {
+    const { yml, code } = jobSteps("ci.yml", "test");
+    expectReplaySteps(code);
+    expect(yml).toMatch(/\non:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n {4}branches: \[main\]\n/);
   });
 });

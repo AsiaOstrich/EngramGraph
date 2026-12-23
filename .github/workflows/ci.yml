@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the incremental-equals-rebuild step replays the last commits
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -62,6 +64,12 @@ jobs:
       # 明確建置,不倚賴 `prepare` 有沒有觸發——publish.yml 也是這樣做的。
       # 幾支 CLI 測試會啟動 dist/,而 `assertDistIsFresh` 會在 dist 比 src 舊時拒絕執行。
       - run: npm run build
+
+      # An incremental index must equal a rebuild, or a user reads a stale graph and nothing says so. publish.yml runs the
+      # same two steps before anything is published; running them here shows the difference on the change that made it.
+      # The self-test comes first: it has an arm whose incremental index is skipped on purpose.
+      - run: npm run check:incremental-rebuild:self-test
+      - run: npm run check:incremental-rebuild
 
       # 涵蓋率門檻在這裡就要擋,不是等到發版。
       # 0.14.0-beta.1 的 PR #12 合併後,才在 publish.yml 的 `npm run test:coverage` 被門檻擋下

@@ -702,7 +702,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  // anchor --strip reads and writes source files, not the graph (DEC-113): above `openGraph` like lint, so it needs no
+  // anchor --strip reads and writes source files, not the graph: above `openGraph` like lint, so it needs no
   // graph, takes no lock, and works where the graph is behind, broken or gone.
   if (cmd === "anchor" && values.strip) {
     if (!a1) throw new Error("anchor --strip requires a <path>");
