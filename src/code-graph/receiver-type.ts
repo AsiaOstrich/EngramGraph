@@ -23,11 +23,13 @@
  *
  *  - `#key`             the class of this file with that {@link ClassFact} key;
  *  - `a.C`              what the file's import of `a` leads to;
- *  - `@a|spec|name|C`   the same through exactly this import, where the file imports `a` twice, differently;
+ *  - `@a|spec|name|C`   the same through exactly this import, where the file imports `a` twice, differently, and for what
+ *                       `require` brought in: there the name is `=` (what the module exports as a whole) or `=P` (its
+ *                       property `P`);
  *  - `*C`               nothing in the file binds the name.
  *
  * `:` before a reference says the object can also be of a subclass (an annotation, `self`); its absence, that it is
- * exactly that class (a construction). The other answers are {@link DECLARED_UNKNOWN}, {@link NOT_BY_NAME},
+ * exactly that class (a construction). `^` before one says the receiver is what `require` gave, not an object of it. The other answers are {@link DECLARED_UNKNOWN}, {@link NOT_BY_NAME},
  * {@link NAMED_TYPE} and {@link NO_METHOD}.
  */
 
@@ -79,6 +81,12 @@ export interface ClassReading {
    * (`Client = _Client`, a class defined twice, a class and an import under one name).
    */
   classNames: Array<[string, string]>;
+  /**
+   * What the module gives to another file under a name, where that is not simply its class or function of that name:
+   * `[name, reference]` for `module.exports = C` (name `=`), `exports.B = Impl`, `export { Impl as B }`. A CommonJS module
+   * has `["?", ""]`; `["*", spec]` says all that `spec` exports is among this module's.
+   */
+  exportRefs: Array<[string, string]>;
   /** The class of the receiver of a call node (`call_expression`, Python `call`) to `callee`. */
   receiverType(call: Parser.SyntaxNode, callee: string): string | undefined;
 }
@@ -186,6 +194,43 @@ function isNothing(node: Parser.SyntaxNode): boolean {
   return node.text === "null" || node.text === "undefined" || node.text === "None";
 }
 
+/** `require("s")` and `require("s").P`, as the module and name of an import binding: `[s, "="]`, `[s, "=P"]`. */
+function requiredOf(node: Parser.SyntaxNode | null | undefined): [spec: string, name: string] | undefined {
+  if (!node) return undefined;
+  let call = unwrap(node);
+  let property = "";
+  if (call.type === "member_expression") {
+    property = call.childForFieldName("property")?.text ?? "";
+    const object = call.childForFieldName("object");
+    if (!object) return undefined;
+    call = unwrap(object);
+  }
+  if (call.type !== "call_expression" || call.childForFieldName("function")?.text !== "require") return undefined;
+  const args = call.childForFieldName("arguments")?.namedChildren ?? [];
+  const spec = args.length === 1 && args[0]!.type === "string" ? args[0]!.text.slice(1, -1) : "";
+  return spec === "" || spec.includes(REF_SEPARATOR) ? undefined : [spec, `=${property}`];
+}
+
+/** The reference for a `require` that no name of the file holds (`extends require("./base")`). */
+function requiredRef([spec, name]: [string, string]): string {
+  const local = spec.split("/").at(-1)!.replace(/[^\w$]/g, "") || "required";
+  return `@${[local, spec, name, ""].join(REF_SEPARATOR)}`;
+}
+
+/** The names `const { a, b: c } = require(...)` takes, by the id of the node that binds each. */
+function takenNames(pattern: Parser.SyntaxNode): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const part of pattern.type === "object_pattern" ? pattern.namedChildren : []) {
+    if (part.type === "shorthand_property_identifier_pattern") out.set(part.id, part.text);
+    else if (part.type === "pair_pattern") {
+      const key = part.childForFieldName("key");
+      const value = part.childForFieldName("value");
+      if (key?.type === "property_identifier" && value?.type === "identifier") out.set(value.id, key.text);
+    }
+  }
+  return out;
+}
+
 /** Strip the wrappers that do not change what an expression is. */
 function unwrap(node: Parser.SyntaxNode): Parser.SyntaxNode {
   let n = node;
@@ -217,6 +262,11 @@ interface Write {
   /** A class definition. */
   cls?: Parser.SyntaxNode;
   imported?: ImportBinding;
+  /**
+   * The value is what `require` gives. Not {@link imported}: the name is read through the module only where this is all
+   * that is ever written to it, and is the variable it looks like otherwise.
+   */
+  required?: ImportBinding;
   /** TypeScript: names a type only (interface, alias, type parameter). `value` is then the alias's target. */
   type?: true;
   /** Merges with a class of the same name instead of replacing it (interface, namespace). */
@@ -515,11 +565,18 @@ class Bindings {
         if (!name) continue;
         const scope = this.enclosing(d, isVar ? ECMA_FUNCTION_SCOPES : ECMA_SCOPES);
         if (!scope) continue;
+        const value = d.childForFieldName("value");
+        const required = requiredOf(value);
         if (name.type === "identifier") {
           const annotation = d.childForFieldName("type");
-          const value = d.childForFieldName("value");
-          this.add(scope, name.text, { ...(annotation ? { annotation } : {}), ...(value ? { value } : {}) });
-        } else for (const n of patternNames(name)) this.add(scope, n.text, { opaque: true });
+          this.add(scope, name.text, { ...(annotation ? { annotation } : {}), ...(value ? { value } : {}), ...(required ? { required: [name.text, ...required] } : {}) });
+          continue;
+        }
+        const taken = required?.[1] === "=" ? takenNames(name) : new Map<number, string>();
+        for (const n of patternNames(name)) {
+          const key = taken.get(n.id);
+          this.add(scope, n.text, { opaque: true, ...(key !== undefined ? { required: [n.text, required![0], `=${key}`] } : {}) });
+        }
       }
     }
     for (const fn of this.of(...ECMA_FUNCTION_SCOPES)) {
@@ -740,6 +797,7 @@ class Bindings {
 
   /** What the writes of one scope make of a name that is used as a class. */
   private meant(writes: Write[], name: string, depth: number): string {
+    if (writes.length === 1 && writes[0]!.required) return `@${writes[0]!.required.join(REF_SEPARATOR)}${REF_SEPARATOR}`;
     // `C = None` (after a failed import) is not what a use of `C` finds; an interface or namespace merges with a class
     let live = writes.filter((w) => !w.aside && !(w.value && !w.annotation && isNothing(w.value)));
     if (live.length === 0) return writes.some((w) => w.type) ? NAMED_TYPE : DECLARED_UNKNOWN;
@@ -872,6 +930,8 @@ class Bindings {
     if (!found) return undefined;
     const { scope, writes } = found;
     if (writes.some((w) => w.selfOf)) return this.own(at, name) ?? DECLARED_UNKNOWN;
+    // `const C = require("./c")` + `C.x()`: what the module gave, a class itself or a module
+    if (writes.length === 1 && writes[0]!.required) return `^${this.meant(writes, name, 0)}`;
     if (writes.some((w) => w.cls || w.imported)) {
       // `C.x()`: the class itself. A plain import is left to the import resolution, which also knows modules.
       const ref = this.meant(writes, name, 0);
@@ -970,6 +1030,11 @@ class Bindings {
       const scope = this.enclosing(cls, this.scopeTypes);
       const parents = this.facts.get(cls.id)![1];
       for (const node of this.parentNodes(cls)) {
+        const required = this.family === "ecmascript" ? requiredOf(node) : undefined;
+        if (required) {
+          parents.push(requiredRef(required));
+          continue;
+        }
         const name = chain(node);
         let ref = name === undefined ? NOT_BY_NAME : this.meaning(scope, name);
         if (ref === `#${this.keys.get(cls.id)}` && name !== undefined) ref = this.previous(scope, name, cls);
@@ -1029,10 +1094,100 @@ class Bindings {
     });
   }
 
+  /** What a value that is exported stands for; `undefined` when it is nothing a class can be read from. */
+  private givenBy(value: Parser.SyntaxNode, scope: Parser.SyntaxNode | null): string | undefined {
+    const node = unwrap(value);
+    const required = requiredOf(node);
+    if (required) return requiredRef(required);
+    if (CLASS_NODES.has(node.type)) return `#${this.keyOf([node])}`;
+    const name = chain(node);
+    return name === undefined ? undefined : this.givenName(name, scope);
+  }
+
+  private givenName(name: string, scope: Parser.SyntaxNode | null): string | undefined {
+    const ref = this.meaning(scope, name);
+    return /^[?~*]/.test(ref) ? undefined : ref;
+  }
+
+  /** See {@link ClassReading.exportRefs}. */
+  exportRefs(): Array<[string, string]> {
+    if (this.family !== "ecmascript") return [];
+    const out = new Map<string, string>();
+    const give = (name: string, ref: string | undefined): void => {
+      if (ref === undefined) return;
+      const before = out.get(name);
+      out.set(name, before === undefined || before === ref ? ref : NOT_BY_NAME);
+    };
+    const stars: Array<[string, string]> = [];
+    let commonjs = false;
+    for (const assignment of this.of("assignment_expression")) {
+      const left = assignment.childForFieldName("left");
+      if (left?.type !== "member_expression") continue;
+      const object = left.childForFieldName("object")!.text;
+      const property = left.childForFieldName("property")?.text ?? "";
+      const name = object === "module" && property === "exports" ? "=" : object === "exports" || object === "module.exports" ? property : undefined;
+      if (name === undefined) continue;
+      const scope = this.enclosing(assignment, ECMA_SCOPES);
+      // a variable or parameter called so is not the module's
+      if (this.find(scope, object.split(".")[0]!)) continue;
+      commonjs = true;
+      let value = assignment.childForFieldName("right");
+      while (value?.type === "assignment_expression") value = value.childForFieldName("right"); // `exports = module.exports = C`
+      if (!value) continue;
+      if (name === "=" && value.type === "object") {
+        for (const part of value.namedChildren) {
+          if (part.type === "shorthand_property_identifier") give(part.text, this.givenName(part.text, scope));
+          else if (part.type === "pair") {
+            const key = part.childForFieldName("key");
+            const of = part.childForFieldName("value");
+            if (key?.type === "property_identifier" && of) give(key.text, this.givenBy(of, scope));
+          }
+        }
+      } else give(name, this.givenBy(value, scope));
+    }
+    for (const statement of this.root.namedChildren) {
+      // what `export * from` compiles to
+      if (statement.type === "expression_statement") {
+        const call = statement.namedChild(0);
+        if (call?.type !== "call_expression" || !/(^|\.)__exportStar$/.test(call.childForFieldName("function")?.text ?? "")) continue;
+        const required = requiredOf(call.childForFieldName("arguments")?.namedChildren[0]);
+        if (required) stars.push(["*", required[0]]);
+      } else if (statement.type === "export_statement" && !statement.childForFieldName("source")) this.esmExports(statement, give);
+    }
+    return [...(commonjs ? [["?", ""] as [string, string]] : []), ...out, ...stars];
+  }
+
+  private esmExports(statement: Parser.SyntaxNode, give: (name: string, ref: string | undefined) => void): void {
+    // an `import` / `export` module has its own classes and imports under their names without being told
+    const own = (exported: string, local: string): void => {
+      const ref = this.givenName(local, this.root);
+      if (ref !== `#${exported}` && ref !== exported) give(exported, ref);
+    };
+    const clause = statement.namedChildren.find((c) => c.type === "export_clause");
+    for (const specifier of clause?.namedChildren ?? []) {
+      const local = specifier.childForFieldName("name");
+      if (specifier.type !== "export_specifier" || !local) continue;
+      own((specifier.childForFieldName("alias") ?? local).text, local.text);
+    }
+    const declaration = statement.childForFieldName("declaration");
+    if (declaration?.type === "lexical_declaration") {
+      for (const d of declaration.namedChildren) {
+        const name = d.childForFieldName("name");
+        if (d.type === "variable_declarator" && name?.type === "identifier" && d.childForFieldName("value")) own(name.text, name.text);
+      }
+    }
+    if (statement.children.some((c) => c.type === "default")) {
+      const value = statement.childForFieldName("value");
+      if (value?.type === "identifier") own("default", value.text);
+      else if (value && CLASS_NODES.has(value.type)) give("default", `#${this.keyOf([value])}`);
+    }
+  }
+
   /** The names of the module that mean a class and are not simply its key. */
   moduleClassNames(): Array<[string, string]> {
     const out: Array<[string, string]> = [];
     for (const [name, writes] of this.scopes.get(this.root.id) ?? []) {
+      if (writes.some((w) => w.required)) continue; // the module has it from another one; it gives it only by exporting it
       const said = writes.some((w) => w.cls);
       const alias = !said && !writes.some((w) => w.type || w.opaque) && (writes.some((w) => w.imported) ? writes.length > 1 : writes.some((w) => w.value && CLASS_NODES.has(unwrap(w.value).type)) || (looksLikeClass(name) && writes.length === 1));
       if (!said && !alias) continue;
@@ -1044,7 +1199,7 @@ class Bindings {
   }
 }
 
-const NOTHING: ClassReading = { classes: [], classNames: [], receiverType: () => undefined };
+const NOTHING: ClassReading = { classes: [], classNames: [], exportRefs: [], receiverType: () => undefined };
 
 /** What {@link readClasses} is given of a file: its tree and the definitions the tag query found in it. */
 export interface ClassSource {
@@ -1073,6 +1228,7 @@ export function readClasses(file: ClassSource): ClassReading {
     return { path: outer === "" ? name : `${outer}.${name}`, captured: false };
   });
   const classNames = bindings.moduleClassNames();
+  const exportRefs = bindings.exportRefs();
   const methodsOf = new Map(classes.map((c) => [c[0], new Set(c[2].map((m) => (typeof m === "string" ? m : m[0])))]));
   return {
     // read it after the receivers: a call can be the first to use a name that has several classes
@@ -1080,6 +1236,7 @@ export function readClasses(file: ClassSource): ClassReading {
       return [...classes, ...bindings.mergedClasses()];
     },
     classNames,
+    exportRefs,
     receiverType(call, callee) {
       // down from the call, not up from the name: `.parent` walks the tree from its root
       const object = call.childForFieldName("function")?.childForFieldName("object");

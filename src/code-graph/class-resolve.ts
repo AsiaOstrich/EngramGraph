@@ -60,6 +60,9 @@ export type Outcome =
 
 const NONE: Outcome = { kind: "none" };
 
+/** A reference through `require` (`receiver-type.ts`). */
+const REQUIRED = /^:?@[^|]*\|[^|]*\|=/;
+
 /** One class: its methods, and those only some of its definitions have. */
 interface FileClass {
   parents: string[];
@@ -213,12 +216,15 @@ export class ClassIndex {
     if (named.length === 1) return { kind: "class", cls: { ...named[0]!, weak: true } };
     const files = filesByTail(this.imports, spec);
     const hit = files.length === 1 && asked !== "" ? exportedBy(this.imports, files[0]!, asked) : undefined;
-    const cls = hit && this.ofModule(hit.file, hit.name, depth);
+    const target = hit?.ref !== undefined ? this.follow(hit.file, hit.ref, depth + 1) : undefined;
+    const cls = target ? (target.kind === "class" ? target.cls : undefined) : hit && this.ofModule(hit.file, hit.name, depth);
     if (cls) return { kind: "class", cls: { ...cls, weak: true } };
     return named.length === 0 && files.length === 0 ? { kind: "outside", name: `${spec}.${called ?? ""}` } : { kind: "unknown" };
   }
 
   private follow(f: FileFacts, ref: string, depth = 0): Target {
+    // modules that export each other's exports
+    if (depth > 8) return { kind: "unknown" };
     if (ref.startsWith("#")) return { kind: "class", cls: { file: f, key: ref.slice(1) } };
     if (/^[?!~{]/.test(ref)) return { kind: "unknown" };
     const name = nameOfRef(ref);
@@ -238,6 +244,7 @@ export class ClassIndex {
       binding = [local, spec, imported];
     }
     const hit = resolveImportedClass(this.imports, f, name, binding);
+    if (hit?.ref !== undefined) return this.follow(hit.file, hit.ref, depth + 1);
     if (hit) {
       const cls = this.ofModule(hit.file, hit.name, depth);
       return cls ? { kind: "class", cls } : { kind: "unknown" };
@@ -341,6 +348,16 @@ export class ClassIndex {
 
   // -- the call ------------------------------------------------------------------------------------------------------
 
+  /** `const C = require("./c")` + `C.x()`: the class itself, as `C.x()` on an imported name. */
+  private ofRequired(f: FileFacts, callee: string, receiver: string, ref: string): Outcome {
+    const target = this.follow(f, ref);
+    if (target.kind === "class") {
+      const m = this.method(target.cls, callee);
+      return m ? { kind: "link", to: m.id, file: m.file, weak: m.weak } : NONE;
+    }
+    return target.kind === "outside" && looksLikeClass(receiver) ? NONE : { kind: "by-name" };
+  }
+
   /**
    * What the receiver of a call says about it.
    *
@@ -359,6 +376,7 @@ export class ClassIndex {
       case NO_METHOD:
         return { kind: "by-name", noMethod: true };
     }
+    if (type?.startsWith("^")) return this.ofRequired(f, callee, receiver, type.slice(1));
     if (type === undefined) {
       const target = this.follow(f, receiver);
       if (target.kind === "class") {
@@ -379,6 +397,8 @@ export class ClassIndex {
       return sub ? { kind: "link", to: sub.id, file: sub.file, weak: true } : NONE;
     }
     if (above) return NONE;
+    // what `require` gave and nothing tells is as open as any variable
+    if (REQUIRED.test(ref)) return target.kind === "outside" ? NONE : { kind: "by-name" };
     // Python: `make().x()`, where `make` is brought in by an import, says nothing about what it gives
     if (f.language === "python" && !orSubclass && !ref.startsWith("*") && !looksLikeClass(nameOfRef(ref))) return { kind: "by-name" };
     if (target.kind === "outside") return NONE;
