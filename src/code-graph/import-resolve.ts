@@ -277,10 +277,11 @@ function lookupExport(ix: ImportIndex, m: FileFacts, name: string, depth = 0, se
   if (depth > MAX_REEXPORT_DEPTH || seen.has(m)) return undefined;
   seen.add(m);
   const id = moduleIdOfFacts(m);
-  if (ix.fnIds.get(m)!.has(`${id}#${name}`) || ix.classNames.get(m)!.has(name)) return { kind: "def", file: m, name };
   const given = classes ? ix.given.get(m) : undefined;
+  // `export { Wrapped as Client }` is what an importer gets, also where the module has a `class Client` of its own
   const said = given?.refs.get(name);
   if (said !== undefined) return { kind: "def", file: m, name, ref: said };
+  if (ix.fnIds.get(m)!.has(`${id}#${name}`) || ix.classNames.get(m)!.has(name)) return { kind: "def", file: m, name };
   // `import C from "./c"` of a CommonJS module takes what it exports
   const whole = name === "default" && m.defaultExport === undefined ? given?.refs.get("=") : undefined;
   if (whole !== undefined) return { kind: "def", file: m, name, ref: whole };

@@ -193,6 +193,25 @@ export function typed(b: Base2) { b.save(); }
     });
     expect(p.callees("unnamed")).toEqual(["anonymous.ts#add"]);
   });
+
+  it("is that class although the module has another one of the exported name [exported-alias-over-local]", () => {
+    const p = egr.indexed({
+      "client.ts": `class Client { send() {} }
+class Wrapped { send() {} }
+export { Wrapped as Client };
+export function raw() { return new Client().send(); }
+`,
+      "client.js": "class Client { post() {} }\nclass Wrapped { post() {} }\nexports.Client = Wrapped;\n",
+      "a.ts": 'import { Client } from "./client";\nexport function use(c: Client) { c.send(); }\nexport function made() { new Client().send(); }\n',
+      "b.js": 'const { Client } = require("./client.js");\nfunction required() { new Client().post(); }\n',
+    });
+    expect(answers(p, "use", "made", "raw", "required")).toEqual({
+      use: ["client.ts#Wrapped.send"],
+      made: ["client.ts#Wrapped.send"],
+      raw: ["client.ts#Client.send"],
+      required: ["client.js#Wrapped.post"],
+    });
+  });
 });
 
 describe("--incremental gives what a rebuild gives", () => {
