@@ -13,7 +13,8 @@
 // Every edge is counted, whatever its confidence, because `egr callers` shows none. Two kinds are counted apart and do
 // not fail a plain run, because no class was read for them: a bare name match (0.4), and the one function of the name in
 // the file where egr could not tell the receiver's class. To know which these are, the script runs egr's own source with
-// a note taken of every answer of `ClassIndex.resolve`; with --dist there is no such note.
+// a note taken of every answer of `ClassIndex.resolve`; with --dist there is no such note. The links made past a parent
+// an expression makes (0.4) are counted on their own line as well.
 //
 // Looking at the edges alone says nothing about a caller that is no longer listed. --against <dist> asks an older build
 // of egr as well and compares both ways: every edge that is gone and every edge that is new is put to the other side.
@@ -75,6 +76,8 @@ function cannotMeasure(why) {
 
 /** `caller\ntarget` of every link that egr made because it knew the receiver's class; `undefined` with --dist. */
 let byClass;
+/** The same, for the links that were made past a parent an expression makes, by the one method of the name in the project. */
+let byOpen;
 
 async function loadBuild(dir) {
   const entry = join(resolve(dir), "index.js");
@@ -105,6 +108,7 @@ async function loadEgr() {
     const { ClassIndex } = await load("class-resolve.js");
     const { extractProject } = await load("extractor.js");
     byClass = new Set();
+    byOpen = new Set();
     const resolveOnce = ClassIndex.prototype.resolve;
     const read = new Map();
     ClassIndex.prototype.resolve = function (f, callee, receiver, ...rest) {
@@ -115,6 +119,7 @@ async function loadEgr() {
       if (at === f.calls.length) throw new Error(`${f.path}: the calls are not resolved in the order they are kept`);
       read.set(f, at + 1);
       if (outcome.kind === "link") byClass?.add(`${f.calls[at][0]}\n${outcome.to}`);
+      if (outcome.kind === "link" && outcome.open) byOpen.add(`${f.calls[at][0]}\n${outcome.to}`);
       return outcome;
     };
     return extractProject;
@@ -302,8 +307,15 @@ function check(extractProject, root, older) {
   const sides = { python: pythonSites(root, files), script: typescriptSites(root, files) };
   const result = { root, files: files.length, edges: graph.edges.length, toLocalClass: 0, agreed: 0, guesses: { agreed: 0, wrong: [] }, notJudged: 0, notJudgedByClass: 0, notRead: sides.python.unparsed, missing: [], wrong: [], wrongByName: [] };
   const reachedByEdge = new Set();
+  if (byOpen !== undefined) result.openParent = { edges: 0, right: 0, wrong: [], untold: 0 };
   for (const e of graph.edges) {
     const said = judge(graph, sides, e);
+    if (result.openParent && byOpen.has(edgeKey(e))) {
+      result.openParent.edges++;
+      if (said.verdict === "untold") result.openParent.untold++;
+      else if (said.verdict === "right" || said.verdict === "several") result.openParent.right++;
+      else result.openParent.wrong.push(e);
+    }
     const read = byClass === undefined ? e.confidence > NAME_MATCH : byClass.has(edgeKey(e));
     if (said.local) result.toLocalClass++;
     if (said.verdict === "outside") result.wrong.push({ rule: "local-class", ...e });
@@ -387,6 +399,7 @@ function runSelfTest(extractProject) {
       return r;
     };
     byClass = undefined; // the edges are made here, not by egr
+    byOpen = undefined;
     const right = check(withEdges(SELF_TEST_RIGHT), root);
     const wrong = check(withEdges(SELF_TEST_WRONG), root);
     // a run that lost the right edges and has the wrong ones instead, and the same the other way round
@@ -416,6 +429,8 @@ else {
     console.log(`${r.root}: ${r.files} files, ${r.edges} calls, ${r.toLocalClass} to a class inside a function`);
     console.log(`  told by the other side: ${r.agreed} right, ${r.wrong.length} WRONG; ${r.notJudged} not told (${r.notJudgedByClass} of them linked by class)`);
     console.log(`  no class read: ${r.wrongByName.length} of the name in the file but not meant; at ${NAME_MATCH}: ${r.guesses.agreed} right, ${r.guesses.wrong.length} not`);
+    const open = r.openParent;
+    if (open) console.log(`  past a parent an expression makes: ${open.edges} calls, ${open.right} right, ${open.wrong.length} WRONG, ${open.untold} not told`);
     console.log(`  Python calls the other side can tell and egr has no edge for: ${r.missing.length}`);
     if (r.notRead.length > 0) console.log(`  files the Python side could not read: ${r.notRead.join("; ")}`);
     for (const w of [...r.wrong, ...(showNames ? r.wrongByName : [])].slice(0, maxShow)) console.log(`  WRONG [${w.rule}] ${w.from} -> ${w.to} (${w.confidence})${w.expected ? ` expected ${w.expected.join(", ") || "none"}` : ""}`);
