@@ -36,7 +36,7 @@ import { checkpointOrWarn } from "../graph-db/checkpoint.js";
 import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
 import { cmdAnchor, cmdAnchorStrip, formatAnchor, formatStrip, type Direction } from "./anchor.js";
-import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
+import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH, unlinkedCallsNote } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
 import { escapeTerminalOutput } from "./safe-output.js";
 import { runSetup } from "./setup-command.js";
@@ -1185,6 +1185,8 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       const anchor = [...(ans.file !== undefined ? [ans.file] : ans.definitions.map((d) => d.file)), ...rows.map((r) => r.file)];
       const health = readIndexHealth(manifestPathForDb(resolveDbPath(loc)), anchor);
       const scopeNote = describeDefinitionScope(ans, a1);
+      // The same for call sites of the name that the index could not link: a short list, or "(none)", is not all of them.
+      const unlinked = cmd === "callers" ? unlinkedCallsNote(readManifest(manifestPathForDb(resolveDbPath(loc))), a1) : "";
       // --json stays the bare array it has always been, for every answer: scripts parse it (this repo's own
       // release verifier does), and an array cannot carry a statement about itself. So an answer that
       // combines several definitions says so on stderr, in the words of the text output, where a person
@@ -1192,7 +1194,8 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       // needs the definitions as data gets them from the MCP tool `call_chain` (`definitions`,
       // `mergedDefinitions`). `egr blindspots` is the machine-readable surface for index health.
       if (values.json && ans.mergedDefinitions > 1) process.stderr.write(`egr: ${scopeNote}\n`);
-      out(rows, values.json, () => `${cmd}(${a1}):\n${scopeNote ? `  ${scopeNote}\n` : ""}${fmtNodes(rows)}${healthNote(health)}`);
+      if (values.json && unlinked) process.stderr.write(`egr: ${unlinked}\n`);
+      out(rows, values.json, () => `${cmd}(${a1}):\n${scopeNote ? `  ${scopeNote}\n` : ""}${fmtNodes(rows)}${unlinked ? `\n  ${unlinked}` : ""}${healthNote(health)}`);
       break;
     }
     case "implementers": {

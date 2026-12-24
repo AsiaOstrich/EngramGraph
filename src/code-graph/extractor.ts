@@ -1012,10 +1012,14 @@ export interface ResolvedEdges {
  *  - `topLevel`: the call sites with no enclosing function (a package-level `var x = New()`, the func literal inside
  *    it, module-level code), which have no caller node to draw an edge from.
  *
+ * `linked` says how many of the `ambiguous` ones do have an edge, to their own file's function (absent for none, and in
+ * what an older egr wrote).
+ *
  * `egr affected-tests` reads it (through the parse manifest) to tell that a function it reaches is also called from a
- * place the call graph cannot see; a name absent from it has no such call site.
+ * place the call graph cannot see, and `egr callers` to say how many call sites of the name are not in its list; a name
+ * absent from it has no such call site.
  */
-export type DroppedCalls = Record<string, { ambiguous?: number; topLevel?: number }>;
+export type DroppedCalls = Record<string, { ambiguous?: number; topLevel?: number; linked?: number }>;
 
 /**
  * Resolve CALLS and IMPORTS across files from {@link FileFacts} alone — the
@@ -1073,10 +1077,12 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
   const resolved: Array<{ from: string; to: string; tier: CallResolutionTier; count: number }> = [];
   let ambiguous = 0;
   let unresolved = 0;
-  const dropped: DroppedCalls = {};
-  const drop = (name: string, kind: "ambiguous" | "topLevel", count: number): void => {
-    const entry = (dropped[name] ??= {});
+  // a Map: `toString` and `constructor` are names of every object
+  const dropped = new Map<string, DroppedCalls[string]>();
+  const drop = (name: string, kind: "ambiguous" | "topLevel" | "linked", count: number): void => {
+    const entry = dropped.get(name) ?? {};
     entry[kind] = (entry[kind] ?? 0) + count;
+    dropped.set(name, entry);
   };
   for (const f of facts) {
     const moduleId = moduleIdOf(f);
@@ -1133,7 +1139,10 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
         // A call ON something (`a.Run()`) that lands on this file's `Run` while other functions of the project carry the
         // name too: nothing says the receiver is of this file's type, so the call may have meant one of the others, and
         // no edge to those exists (a test file with its own fake `Run` that calls the real `a.Run()`).
-        if (receiver !== undefined && (globalIndex.get(callee)?.size ?? 0) > 1) drop(callee, "ambiguous", count);
+        if (receiver !== undefined && (globalIndex.get(callee)?.size ?? 0) > 1) {
+          drop(callee, "ambiguous", count);
+          drop(callee, "linked", count);
+        }
         continue;
       }
       if (outside) {
@@ -1202,7 +1211,7 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
       imports.push({ label: "IMPORTS", fromLabel: "Module", from: idOfPath.get(file)!, toLabel: "Module", to: idOfPath.get(resolvedPath)! });
     }
   }
-  return { calls, imports, ambiguous, unresolved, dropped };
+  return { calls, imports, ambiguous, unresolved, dropped: Object.fromEntries(dropped) };
 }
 
 /** What {@link extractProjectDetailed} returns beyond a {@link ProjectExtraction}. */
