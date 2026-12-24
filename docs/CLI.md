@@ -398,6 +398,14 @@ the project has a function of the name:
 - a class defined twice in one scope (`if` / `else`) and only one of the two has
   the method.
 
+A parent that the source does not name (`extends mk()`, `extends Mix(Base)`,
+`with_metaclass(Meta, Base)`, or a name bound to what a call returns, `Base =
+declarative_base()`) may have any method. The method is looked for in the
+classes among the call's arguments. Failing that, it is linked, with
+`confidence` 0.4, when the classes of the project have exactly one method `x`
+(the caller's class aside); not when that class is inside a function the
+caller's class is not in.
+
 A base class or mixin that calls a method only its subclasses have is linked when
 all of them have the same one, with `confidence` 0.4.
 
@@ -419,11 +427,20 @@ goes by its name, with `confidence` 0.4:
   if there is one such file, else none is picked;
 - it has none: the class is somebody else's. `this.setState()` below React's
   `Component` is then not linked to a `setState` of the project, however unique.
-  An interface or type of the project imported this way looks the same to egr, so
-  a call on it is not linked either; imported by a relative path, it is.
+  An interface the project exports is not taken for somebody else's: a call on a
+  value typed by it is matched by name, with `confidence` 0.4. A `type` alias of
+  the project imported this way looks like a package's to egr, so a call on it is
+  not linked; imported by a relative path, it is.
 
-A default export passed on by another file is followed. A class brought in by a
-`require` is not. Before all this, every such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
+A class is followed through `require` as through `import`: `const B =
+require("./b")`, `const { B } = require("./lib")`, `require("./lib").B` and
+`lib.B`, with what the module gives (`module.exports = X`, `module.exports = {
+X }`, `module.exports = class {}`, `exports.X = X`, `module.exports =
+require("./y")`, `__exportStar`). A name a module exports a class under
+(`export { Impl as B }`, `export const B = Impl`, `exports.B = Impl`) means that
+class, also when the module has another class `B`. A `require` of a package name
+goes by the class name, as an import does. A default export passed on by another
+file is followed. Before all this, every such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
 the other languages do not have these rules: a call there is still matched by
 name, so in a file where two classes have a method of one name it can reach the
 wrong one.

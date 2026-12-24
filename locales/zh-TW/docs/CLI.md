@@ -193,6 +193,11 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   `try: from fast import C` 而 `except` 裡另有類別）；或是從專案外 import 的；
 - 同一個範圍裡定義了兩次的類別（`if` / `else`），而只有其中一個有這個方法。
 
+原始碼沒有寫出名稱的父類別（`extends mk()`、`extends Mix(Base)`、`with_metaclass(Meta, Base)`，或綁到
+呼叫結果的名稱 `Base = declarative_base()`）可能有任何方法。先在呼叫引數裡的類別找這個方法；找不到時，
+專案的類別裡恰好只有一個方法叫 `x`（呼叫端自己的類別不算）才連，`confidence` 是 0.4；
+那個類別定義在某個函式裡、而呼叫端的類別不在該函式內時不連。
+
 父類別或 mixin 呼叫只有子類別才有的方法時，所有子類別指向同一個方法才連，`confidence` 是 0.4。
 
 同一個變數被寫入兩個類別，或被寫入讀不出類別的值而且沒有型別標註時，不猜。類別判斷不出來、而呼叫端
@@ -208,9 +213,15 @@ egr 不讀 `tsconfig` 與 `package.json`，所以在 TypeScript、JavaScript 裡
 - 有好幾個：取路徑結尾與匯入相同（`lib/base`）的那個檔案裡的類別，這樣的檔案要剛好一個，否則一個都不挑；
 - 一個都沒有：那是別人的類別。繼承 React `Component` 的類別呼叫 `this.setState()`，
   不會連到專案裡的 `setState`，不論那個名稱多唯一。
-  專案自己的介面或型別若也這樣匯入，egr 分辨不出來，所以對它的呼叫同樣不連；用相對路徑匯入時才會連。
+  專案匯出的介面不會被當成別人的：以它標註的值上的呼叫依名稱比對，`confidence` 是 0.4。
+  專案的 `type` 別名若這樣匯入，在 egr 看來與套件的型別相同，所以對它的呼叫不連；用相對路徑匯入時才會連。
 
-由另一個檔案轉出的 default export 會追進去；用 `require` 匯入的類別不會追。
+類別經由 `require` 匯入時，和經由 `import` 一樣會追進去：`const B = require("./b")`、
+`const { B } = require("./lib")`、`require("./lib").B` 與 `lib.B`，依模組給出的內容判斷（`module.exports = X`、
+`module.exports = { X }`、`module.exports = class {}`、`exports.X = X`、`module.exports = require("./y")`、
+`__exportStar`）。模組用某個名稱匯出的類別（`export { Impl as B }`、`export const B = Impl`、
+`exports.B = Impl`），那個名稱指的就是它，即使模組自己另有一個類別 `B`。`require` 套件名稱時和 import
+一樣依類別名稱判斷。由另一個檔案轉出的 default export 會追進去。
 以前這類呼叫一律連到該檔最後一個名叫 `x` 的函式。Go、PHP、C#、Java、Ruby
 與其他語言沒有這些規則：呼叫仍依名稱比對，所以同一檔有兩個類別的方法同名時，可能連錯。
 

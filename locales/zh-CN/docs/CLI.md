@@ -193,6 +193,11 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   `try: from fast import C` 而 `except` 里另有类）；或是从项目外 import 的；
 - 同一个作用域里定义了两次的类（`if` / `else`），而只有其中一个有这个方法。
 
+源代码没有写出名称的父类（`extends mk()`、`extends Mix(Base)`、`with_metaclass(Meta, Base)`，或绑定到
+调用结果的名称 `Base = declarative_base()`）可能有任何方法。先在调用实参里的类中查找这个方法；找不到时，
+项目的类里恰好只有一个方法叫 `x`（调用方自己的类不算）才连，`confidence` 是 0.4；
+那个类定义在某个函数里、而调用方的类不在该函数内时不连。
+
 父类或 mixin 调用只有子类才有的方法时，所有子类指向同一个方法才连，`confidence` 是 0.4。
 
 同一个变量被写入两个类，或被写入读不出类的值而且没有类型标注时，不猜。类判断不出来、而调用方自己的
@@ -208,9 +213,15 @@ egr 不读 `tsconfig` 与 `package.json`，所以在 TypeScript、JavaScript 里
 - 有好几个：取路径结尾与导入相同（`lib/base`）的那个文件里的类，这样的文件要刚好一个，否则一个都不挑；
 - 一个都没有：那是别人的类。继承 React `Component` 的类调用 `this.setState()`，
   不会连到项目里的 `setState`，不论那个名称多唯一。
-  项目自己的接口或类型若也这样导入，egr 分辨不出来，所以对它的调用同样不连；用相对路径导入时才会连。
+  项目导出的接口不会被当成别人的：以它标注的值上的调用按名称匹配，`confidence` 是 0.4。
+  项目的 `type` 别名若这样导入，在 egr 看来与包里的类型相同，所以对它的调用不连；用相对路径导入时才会连。
 
-由另一个文件转出的 default export 会追踪；用 `require` 导入的类不会追踪。
+类经由 `require` 导入时，和经由 `import` 一样会追踪：`const B = require("./b")`、
+`const { B } = require("./lib")`、`require("./lib").B` 与 `lib.B`，按模块给出的内容判断（`module.exports = X`、
+`module.exports = { X }`、`module.exports = class {}`、`exports.X = X`、`module.exports = require("./y")`、
+`__exportStar`）。模块用某个名称导出的类（`export { Impl as B }`、`export const B = Impl`、
+`exports.B = Impl`），那个名称指的就是它，即使模块自己另有一个类 `B`。`require` 包名时和 import
+一样按类名判断。由另一个文件转出的 default export 会追踪。
 以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby
 与其他语言没有这些规则：调用仍按名称匹配，所以同一文件有两个类的方法同名时，可能连错。
 
