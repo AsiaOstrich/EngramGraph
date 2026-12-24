@@ -521,6 +521,7 @@ export class ClassIndex {
     const ref = type === undefined ? receiver : itself || orSubclass ? type.slice(1) : type;
     const target = this.follow(f, ref);
     if (target.kind === "class") return this.onClass(target.cls, callee, above, orSubclass);
+    if (above) return none("super-unread");
     if (itself) {
       // `import * as fs from "node:fs"` + `fs.x()`
       if (target.kind === "outside" && target.why === "outside-module" && f.language !== "python") return none(target.why);
@@ -530,7 +531,6 @@ export class ClassIndex {
       // object, a namespace or a module of the project's: only Python's modules from outside are known not to be.
       return target.kind === "outside" && target.why === "outside-module" && !TYPING.test(target.name) ? none(target.why) : { kind: "by-name", notHere: true };
     }
-    if (above) return none("super-unread");
     if (REQUIRED.test(ref) && !(target.kind === "outside" && target.why === "outside-module")) return target.kind === "outside" ? BY_NAME : { kind: "by-name" };
     // Python: `make().x()`, where `make` is brought in by an import, says nothing about what it gives
     if (f.language === "python" && !orSubclass && !ref.startsWith("*") && !looksLikeClass(nameOfRef(ref))) return { kind: "by-name" };

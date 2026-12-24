@@ -67,7 +67,7 @@ const extracted = (files: Record<string, string>): { edges: string[]; notLinked:
 
 describe("the cases of the class-links corpus", () => {
   it("are all there, each with what 0.18.0 gave for it [corpus-complete]", () => {
-    expect(cases.length).toBeGreaterThanOrEqual(387);
+    expect(cases.length).toBeGreaterThanOrEqual(391);
     expect(new Set(cases.map((c) => c.case)).size).toBe(cases.length);
     expect(Object.keys(before).sort()).toEqual(cases.map((c) => c.case).sort());
     for (const name of [...Object.keys(KNOWN_LOSSES), ...Object.keys(KNOWN_NEW_WRONG)]) expect(Object.keys(before)).toContain(name);
@@ -75,7 +75,11 @@ describe("the cases of the class-links corpus", () => {
 
   it.each(cases)("$case: keeps the right calls 0.18.0 had, and adds no wrong one", ({ case: name, files, want, notLinked }) => {
     const now = extracted(files).edges;
-    if (notLinked) expect(extracted(files).notLinked).toEqual(notLinked);
+    if (name.startsWith("exit/")) {
+      // written for one rule each: exact, also where 0.18.0 was wrong
+      expect([...now].sort()).toEqual([...want].sort());
+      expect(extracted(files).notLinked).toEqual(notLinked);
+    }
     const lost = want.filter((e) => before[name]!.includes(e) && !now.includes(e));
     const newWrong = now.filter((e) => !want.includes(e) && !before[name]!.includes(e));
     if (KNOWN_NEW_WRONG[name] === undefined) expect(newWrong, "wrong edges 0.18.0 did not have").toEqual([]);

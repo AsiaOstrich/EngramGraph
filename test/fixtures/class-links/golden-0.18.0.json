@@ -385,5 +385,9 @@
   "exit/super-parent-untold": ["a.js#A.go->src/lib.js#Impl.save"],
   "exit/two-scripts-one-name": ["c.js#f->a.js#Map.draw"],
   "exit/wrapped-new-class": ["a.ts#f->r.ts#Zed.save","a.ts#g->r.ts#Zed.save","a.ts#h->r.ts#Zed.save","a.ts#i->r.ts#Zed.save","a.ts#j->r.ts#Zed.save"],
-  "exit/place-not-a-name": ["a.ts#f->r.ts#Zed.save"]
+  "exit/place-not-a-name": ["a.ts#f->r.ts#Zed.save"],
+  "exit/place-cast": ["a.ts#f->a.ts#Zed.save"],
+  "exit/imported-itself": ["a.js#f->p/x.js#Impl.load"],
+  "exit/required-itself": ["a.js#f->p/x.js#Impl.load"],
+  "exit/super-of-other": ["a.py#A.go->r.py#Repo.save","a.py#free->r.py#Repo.save"]
 }

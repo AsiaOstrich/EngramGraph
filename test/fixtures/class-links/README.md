@@ -3,7 +3,7 @@
 `cases.json` holds small projects, one per line: the files, and `want`, every CALLS edge that is right
 (`caller id->callee id`). They come from the reviews of the class-based resolution; `sup/*` are about `super`, and `exit/*`
 were written so that every reason for not linking a call, and every way to match it by name after all, is reached; their
-`notLinked` counts the calls without an edge by reason (`NoLinkReason`). A `note` says where a case differs from what the
+`notLinked` counts the calls without an edge by reason (`NoLinkReason`), and their edges have to be `want` exactly. A `note` says where a case differs from what the
 review had.
 
 `golden-0.18.0.json` is what the published egr 0.18.0, which knew no classes, gives for the same files.

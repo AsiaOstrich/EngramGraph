@@ -99,6 +99,26 @@ class Zed:
     ]);
   });
 
+  it("Python: `typing` says nothing about the object, neither in a type nor called on itself; another module from outside does [python-typing]", () => {
+    expect(
+      calls({
+        "a.py": `from typing import Hashable
+from ext import Other
+
+
+def typed(r: Hashable): r.save()
+def itself(): Hashable.save()
+def typed_other(r: Other): r.save()
+def other_itself(): Other.save()
+
+
+class Repo:
+    def save(self): pass
+`,
+      }),
+    ).toEqual(["itself -> a.py#Repo.save 0.4", "typed -> a.py#Repo.save 0.4"]);
+  });
+
   it("Python: fields, walrus, comprehension, match and global names [python-writes]", () => {
     expect(
       calls({
