@@ -113,10 +113,9 @@ function leaves(node: Node | null | undefined): boolean {
     case "return_statement":
     case "throw_statement":
     case "raise_statement":
-      return true;
     case "break_statement":
     case "continue_statement":
-      return !node.childForFieldName("label"); // which can be the label of the very statement the guard is in
+      return true;
     case "statement_block":
     case "block":
     case "else_clause":
