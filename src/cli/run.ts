@@ -56,6 +56,7 @@ import {
   type IndexAttempt,
   type ParseHealthSummary,
 } from "../code-graph/parse-manifest.js";
+import { isNonAsciiPathOnWindows, NON_ASCII_PATH_FIX, nonAsciiPathDetail } from "../graph-db/open-error.js";
 import { olderCallRulesNotice } from "./call-rules.js";
 import {
   applyDelta,
@@ -1431,9 +1432,11 @@ export interface DoctorProblem {
    * `graph-needs-reindex`: the grammar is here now, but the graph was indexed without it and still lacks those files.
    * `graph-older-call-rules`: the graph was indexed by an egr that chose the target of a call by older rules, so
    * `callers` can name the wrong function; it is about directories and not about a language.
+   * `graph-path-non-ascii`: Windows only: the database path has characters outside ASCII, which this version may not be
+   * able to open. It is listed whether or not the database opens.
    */
-  kind: "language-unavailable" | "graph-needs-reindex" | "graph-older-call-rules";
-  /** The three below are absent for `graph-older-call-rules`. */
+  kind: "language-unavailable" | "graph-needs-reindex" | "graph-older-call-rules" | "graph-path-non-ascii";
+  /** The three below are absent for `graph-older-call-rules` and `graph-path-non-ascii`. */
   language?: SupportedLanguage;
   label?: string;
   package?: string;
@@ -1478,7 +1481,7 @@ export interface DoctorResult {
   algo: AlgoSource;
 }
 
-export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeAlgoSource>[0]): DoctorResult {
+export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeAlgoSource>[0], platform: string = process.platform): DoctorResult {
   const unavailable = new Map(
     unavailableGrammars().map((g) => [g.language, g]),
   );
@@ -1527,6 +1530,10 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
         filesNotInGraph: inGraph,
       });
     }
+  }
+
+  if (isNonAsciiPathOnWindows(dbPath, platform)) {
+    problems.push({ kind: "graph-path-non-ascii", detail: nonAsciiPathDetail(dbPath), fix: NON_ASCII_PATH_FIX });
   }
 
   const older = olderCallRulesNotice(manifest);

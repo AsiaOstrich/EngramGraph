@@ -25,6 +25,23 @@ The directory is created on demand and the schema is ensured on every open
 (idempotent), so the first `index` works against an empty repo. See
 [Branch / project isolation](#branch--project-isolation) below.
 
+**Windows: a path with non-English characters.** This version may not be able to
+open a database whose full path has characters outside ASCII (a folder named in
+Chinese or Japanese, an accented letter, your own user folder included). The
+project can stay where it is; put the database on an ASCII path with
+`ENGRAM_DB`:
+
+```powershell
+$env:ENGRAM_DB = "C:\egr\my-project\graph.db"
+egr index .
+```
+
+Use one path for each project. The variable above lasts as long as that
+PowerShell window; set it again in a new one. An MCP server takes it from its
+own environment, set in your assistant's configuration. When such a database
+cannot be opened, egr prints this advice after the engine's own message, and
+`egr doctor` lists it (`graph-path-non-ascii`) whether or not the database opens.
+
 ## Global options
 
 | Option | Description |
@@ -563,6 +580,20 @@ scip-dotnet index MyProject.csproj --output index.scip
 #    index; you do not need to have run a plain `egr index` before this.
 egr index . --scip index.scip
 ```
+
+**Older ASP.NET projects (Windows).** On a solution with an old-style ASP.NET
+web application, `scip-dotnet` can leave the web project itself out and still
+exit with status 0, so the exit status does not show it: read the indexer's own
+output. Setting `VSToolsPath` to the Visual Studio folder that holds the web
+application build targets lets it load the project:
+
+```powershell
+# An example: the folder depends on the Visual Studio version and edition you have.
+$env:VSToolsPath = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Microsoft\VisualStudio\v17.0"
+scip-dotnet index MySolution.sln --output index.scip
+```
+
+This is how `scip-dotnet` and MSBuild behave, not egr; egr's tests do not run it.
 
 Requirements and failure modes:
 
@@ -1271,7 +1302,7 @@ native dependencies this platform had to compile from source, whether any
 command will need network access **on this machine**, and the MCP registration
 command.
 
-**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available. A graph indexed by an egr before 0.19 is listed too (`graph-older-call-rules`, with its directories in `roots` and no language), when it holds Python, TypeScript or JavaScript: its calls can name a method of the same name in another class until you run `egr index <dir>` again. Every command that opens such a graph says the same on stderr (`[egr] warning: this graph was indexed by an older egr`), with the command to run.
+**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available. A graph indexed by an egr before 0.19 is listed too (`graph-older-call-rules`, with its directories in `roots` and no language), when it holds Python, TypeScript or JavaScript: its calls can name a method of the same name in another class until you run `egr index <dir>` again. Every command that opens such a graph says the same on stderr (`[egr] warning: this graph was indexed by an older egr`), with the command to run. On Windows, a database path with characters outside ASCII is listed as well (`graph-path-non-ascii`, with no language; see [Graph DB location](#graph-db-location)).
 
 The network line is worked out from what is on disk, not from a fixed list.
 `god-nodes`, `communities` and `related` need ryugraph's ALGO extension; it

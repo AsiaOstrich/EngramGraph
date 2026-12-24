@@ -811,8 +811,9 @@ async function main(): Promise<void> {
         // fix, which is the same for all of them, is said once.
         const groups = new Map<string, DoctorResult["problems"]>();
         for (const p of t.problems.filter((p) => p.package !== undefined)) groups.set(`${p.kind}\u0000${p.package}`, [...(groups.get(`${p.kind}\u0000${p.package}`) ?? []), p]);
-        const olderRules = t.problems.filter((p) => p.kind === "graph-older-call-rules");
-        lines.push("", `problems: ${groups.size + olderRules.length} — to act on, not to read past`);
+        // Problems that are not about a grammar package (an older graph, a path): one entry each.
+        const others = t.problems.filter((p) => p.package === undefined);
+        lines.push("", `problems: ${groups.size + others.length} — to act on, not to read past`);
         const fixes = new Set<string>();
         for (const g of groups.values()) {
           const first = g[0]!;
@@ -826,7 +827,7 @@ async function main(): Promise<void> {
           fixes.add(first.fix);
         }
         for (const f of fixes) lines.push(`  fix: ${f}`);
-        for (const p of olderRules) lines.push(`  ✗ ${p.detail}`, `  fix: ${p.fix}`);
+        for (const p of others) lines.push(`  ✗ ${p.detail}`, `  fix: ${p.fix}`);
         if (groups.size > 0) lines.push(
           "",
           "An unavailable language means its native module could not be loaded here —",
