@@ -198,7 +198,9 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 
 类判断不出来，或类已知而没有方法 `x` 时，按名称匹配，`confidence` 是 0.4：`C` 被不是类的东西遮住，
 或在同一个作用域里既是类又是别的东西（`C = wrap(C)`，或 `try: from fast import C` 而 `except` 里另有类）；
-父类找不到；方法是从别处加到类上的（`Object.assign(C.prototype, m)`）。
+父类找不到；方法是从别处加到类上的（`Object.assign(C.prototype, m)`）；`x` 是字段，或 `this` 是对象字面量
+（`this.save = repo.save.bind(repo)`。egr 不读字段里装了什么，所以项目只有一个函数叫 `x` 时，
+由外部传入的字段可能连到不相干的函数）。
 排在项目外父类后面的类所定义的方法（`class T(Ext, Mixin)` 的 `super().x()`）也以 `confidence` 0.4 连上，
 因为 `Ext` 自己可能就有 `x`；确定排在 `Ext` 前面的照常连上。
 

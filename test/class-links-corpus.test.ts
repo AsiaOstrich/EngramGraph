@@ -43,8 +43,8 @@ const KNOWN_NEW_WRONG: Record<string, string> = {
   "c4/pkg-same-name": "`import { Client } from \"pg\"` where the project has one class `Client`: package.json is not read, so a package from outside looks like one of the workspace",
 };
 
-/** All wrong edges of all cases together. It may only go down. */
-const WRONG_EDGES = 21;
+/** All wrong edges of all cases together; 0.18.0 has far more. It may only go down. */
+const WRONG_EDGES = 23;
 
 /** Every reason there is; the type makes a new one fail to compile until it is here. */
 const REASONS: Record<NoLinkReason, true> = {
@@ -67,7 +67,7 @@ const extracted = (files: Record<string, string>): { edges: string[]; notLinked:
 
 describe("the cases of the class-links corpus", () => {
   it("are all there, each with what 0.18.0 gave for it [corpus-complete]", () => {
-    expect(cases.length).toBeGreaterThanOrEqual(391);
+    expect(cases.length).toBeGreaterThanOrEqual(402);
     expect(new Set(cases.map((c) => c.case)).size).toBe(cases.length);
     expect(Object.keys(before).sort()).toEqual(cases.map((c) => c.case).sort());
     for (const name of [...Object.keys(KNOWN_LOSSES), ...Object.keys(KNOWN_NEW_WRONG)]) expect(Object.keys(before)).toContain(name);

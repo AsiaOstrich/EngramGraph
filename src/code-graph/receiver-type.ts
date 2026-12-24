@@ -29,8 +29,8 @@
  *  - `*C`               nothing in the file binds the name.
  *
  * `:` before a reference says the object can also be of a subclass (an annotation, `self`); its absence, that it is
- * exactly that class (a construction). `^` before one says the receiver is what `require` gave, not an object of it. The other answers are {@link DECLARED_UNKNOWN}, {@link NOT_ONE_CLASS},
- * {@link NAMED_TYPE} and {@link NO_METHOD}.
+ * exactly that class (a construction). `^` before one says the receiver is what `require` gave, not an object of it. The
+ * other answers are {@link DECLARED_UNKNOWN}, {@link NOT_ONE_CLASS}, {@link NAMED_TYPE} and {@link NO_CLASS}.
  *
  * What a class extends can also be {@link OPEN_PARENT} with references after it: an expression no class can be read
  * from (`mk()`, `Mix(Base)`, `Base = declarative_base()`), and the classes it was handed.
@@ -55,8 +55,11 @@ export const NOT_ONE_CLASS = "!";
 /** The receiver is typed by something that is not a class (an interface, a type alias, a type parameter). */
 export const NAMED_TYPE = "~";
 
-/** `this.x()` where `x` is a field, or `this` an object literal: a function of that name can be meant, a class's method cannot. */
-export const NO_METHOD = "{";
+/**
+ * `this.x()` where `x` is a field, or `this` an object literal. What a field holds can be any function, also another
+ * class's method (`this.save = repo.save.bind(repo)`), so the call goes by the name.
+ */
+export const NO_CLASS = "{";
 
 /** Separates the parts of an `@` reference. */
 export const REF_SEPARATOR = "|";
@@ -655,12 +658,12 @@ class Bindings {
     }
   }
 
-  /** The class `this` is an object of at `at`; {@link NO_METHOD} in an object literal's method, `undefined` where nothing says. */
-  private thisClass(at: Parser.SyntaxNode): ClassNode | typeof NO_METHOD | undefined {
+  /** The class `this` is an object of at `at`; {@link NO_CLASS} in an object literal's method, `undefined` where nothing says. */
+  private thisClass(at: Parser.SyntaxNode): ClassNode | typeof NO_CLASS | undefined {
     for (let scope = this.enclosing(at, THIS_SCOPES); scope; scope = this.enclosing(scope, THIS_SCOPES)) {
       const owner = this.memberOf.get(scope.id);
       if (owner) return owner;
-      if (scope.type === "method_definition") return NO_METHOD;
+      if (scope.type === "method_definition") return NO_CLASS;
       // `function () { this.x() }.bind(this)`: the `this` of the code around it
       if (scope.type !== "function_expression" || !/^\s*\)?\s*\.bind\(\s*this\b/.test(this.source.slice(scope.endIndex, scope.endIndex + 40))) return undefined;
     }
@@ -937,7 +940,7 @@ class Bindings {
 
   private ofField(at: Parser.SyntaxNode, name: string, depth: number): string | undefined {
     const owner = this.family === "ecmascript" ? this.thisClass(at) : this.selfClass(at, "self");
-    if (owner === NO_METHOD) {
+    if (owner === NO_CLASS) {
       // the object literal's own field, whatever the class around it has under that name
       const around = this.enclosing(at, CLASS_NODES);
       return around && this.declares(around, name) ? NOT_ONE_CLASS : DECLARED_UNKNOWN;
@@ -1359,7 +1362,7 @@ export function readClasses(file: ClassSource): ClassReading {
       const type = bindings.objectOf(target);
       if (isOwn && type?.startsWith(":#") && !methodsOf.get(type.slice(2))?.has(callee)) {
         const cls = bindings.ownClass(target, target.text);
-        if (cls && bindings.isField(cls, callee)) return NO_METHOD;
+        if (cls && bindings.isField(cls, callee)) return NO_CLASS;
       }
       return type;
     },

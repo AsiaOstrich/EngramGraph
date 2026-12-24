@@ -28,7 +28,7 @@
 
 import type { FileFacts } from "./extractor.js";
 import { exportedBy, filesByTail, importedFrom, importOf, isByName, isNodeModule, isOutsideImport, lookupStarImport, resolveImportedClass, type ClassImport, type ImportIndex } from "./import-resolve.js";
-import { ARG_SEPARATOR, DECLARED_UNKNOWN, NAMED_TYPE, NO_METHOD, NOT_ONE_CLASS, OPEN_PARENT, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
+import { ARG_SEPARATOR, DECLARED_UNKNOWN, NAMED_TYPE, NO_CLASS, NOT_ONE_CLASS, OPEN_PARENT, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
 import type { ImportBinding } from "./import-bindings.js";
 import { isLanguageClass } from "./not-the-projects.js";
 
@@ -98,13 +98,13 @@ interface Method {
  *    method of the name, behind a parent an expression makes;
  *  - `none`: no function of the project is meant, and `why` says how that is known;
  *  - `by-name`: the receiver's type says nothing about a class; one function of that name may be meant. `weak` when a
- *    type was written but is no class of the project; `notHere` when it is a class of some other file; `noMethod`
- *    when it cannot be a class's method.
+ *    type was written but is no class of the project; `notHere` when it is a class of some other file; `noClass`
+ *    for a field or an object literal's own (`NO_CLASS`).
  */
 export type Outcome =
   | { kind: "link"; to: string; file: FileFacts; weak: boolean; open?: true }
   | { kind: "none"; why: NoLinkReason }
-  | { kind: "by-name"; weak?: true; notHere?: true; noMethod?: true };
+  | { kind: "by-name"; weak?: true; notHere?: true; noClass?: true };
 
 const none = (why: NoLinkReason): Outcome => ({ kind: "none", why });
 
@@ -513,8 +513,8 @@ export class ClassIndex {
         return above ? none("super-unread") : BY_NAME;
       case NAMED_TYPE:
         return BY_NAME;
-      case NO_METHOD:
-        return { kind: "by-name", noMethod: true };
+      case NO_CLASS:
+        return { kind: "by-name", noClass: true };
     }
     const itself = type === undefined || type.startsWith("^");
     const orSubclass = type?.startsWith(":") === true;

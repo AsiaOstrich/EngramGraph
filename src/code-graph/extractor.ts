@@ -726,30 +726,27 @@ type CallTarget =
   | { kind: "none"; why: NoLinkReason }
   /** Several methods of the file carry the name; only an import that names one (`util.render()`) may pick. */
   | { kind: "several" }
-  /** Not in this file. `weak`, `noMethod`: as in {@link Outcome}, for the match against the whole project. */
-  | { kind: "elsewhere"; weak: boolean; noMethod: boolean };
+  /** Not in this file. */
+  | { kind: "elsewhere" };
 
 /**
  * Resolve one call inside its file: by the class of its receiver ({@link ClassIndex.resolve}), and by bare name where
  * the receiver leaves that open. A call without a receiver goes by name.
  */
 function resolveCall(ix: NameIndex, f: FileFacts, from: string, callee: string, receiver: string | undefined, receiverType: string | undefined): CallTarget {
+  const local = resolveInFile(from, callee, ix.names, ix.nested);
   let weak = false;
-  let noMethod = false;
   if (receiver !== undefined) {
     const outcome = ix.classes.resolve(f, callee, receiver, receiverType, receiver === SUPER_RECEIVER);
     if (outcome.kind === "link") return { kind: "link", to: outcome.to, tier: outcome.weak ? "method-name-only" : outcome.file === f ? "same-file" : "import", local: false };
     if (outcome.kind === "none") return outcome;
-    weak = outcome.weak === true;
-    noMethod = outcome.noMethod === true;
-    if (outcome.notHere) return { kind: "elsewhere", weak, noMethod };
-    if (!noMethod && ix.classes.methodsNamed(f, callee) >= 2) return { kind: "several" };
+    if (outcome.notHere) return { kind: "elsewhere" };
+    // what is no class's own can be a function that is no method (`{ x() {}, go() { this.x() } }`), however many methods there are
+    const isFunction = outcome.noClass === true && local !== undefined && !ix.classes.isMethod(local);
+    if (!isFunction && ix.classes.methodsNamed(f, callee) >= 2) return { kind: "several" };
+    weak = outcome.weak === true || (outcome.noClass === true && !isFunction);
   }
-  let local = resolveInFile(from, callee, ix.names, ix.nested);
-  // the file's name index keeps the last function of a name, which can be the method that is not meant
-  if (noMethod && ix.classes.isMethod(local)) local = ix.fnIds.has(`${moduleIdOf(f)}#${callee}`) ? `${moduleIdOf(f)}#${callee}` : "";
-  if (noMethod && ix.classes.isMethod(local)) local = "";
-  return local ? { kind: "link", to: local, tier: weak ? "method-name-only" : "same-file", local: true } : { kind: "elsewhere", weak, noMethod };
+  return local ? { kind: "link", to: local, tier: weak ? "method-name-only" : "same-file", local: true } : { kind: "elsewhere" };
 }
 
 /**
@@ -1168,8 +1165,7 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
         unresolved += count;
         continue;
       }
-      const all = globalIndex.get(callee);
-      const ids = all && target.kind === "elsewhere" && target.noMethod ? new Set([...all].filter((id) => !classes.isMethod(id))) : all;
+      const ids = globalIndex.get(callee);
       if (!ids || ids.size === 0) {
         unresolved += count;
       } else if (ids.size === 1) {

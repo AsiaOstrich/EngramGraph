@@ -409,7 +409,10 @@ Where the class cannot be told, or is known and has no method `x`, the call is
 matched by name, with `confidence` 0.4: `C` is hidden by something that is not a
 class, or is bound to a class and to something else in one scope (`C = wrap(C)`,
 `try: from fast import C` with a class in the `except`); a parent cannot be found;
-the method is given to the class from elsewhere (`Object.assign(C.prototype, m)`).
+the method is given to the class from elsewhere (`Object.assign(C.prototype, m)`);
+`x` is a field, or `this` is an object literal (`this.save = repo.save.bind(repo)`:
+what a field holds is not read, so a field that was handed in can be linked to an
+unrelated function when the project has only one called `x`).
 A method of a class that stands behind a parent from outside the project (`class
 T(Ext, Mixin)` and `super().x()`) is linked with `confidence` 0.4 too, because `Ext`
 may have an `x` itself; what is sure to come before `Ext` is linked as usual.

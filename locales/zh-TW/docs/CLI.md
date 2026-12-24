@@ -198,7 +198,9 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 
 類別判斷不出來，或類別已知而沒有方法 `x` 時，依名稱比對，`confidence` 是 0.4：`C` 被不是類別的東西遮住，
 或在同一個範圍裡既是類別又是別的東西（`C = wrap(C)`，或 `try: from fast import C` 而 `except` 裡另有類別）；
-父類別找不到；方法是從別處加到類別上的（`Object.assign(C.prototype, m)`）。
+父類別找不到；方法是從別處加到類別上的（`Object.assign(C.prototype, m)`）；`x` 是欄位，或 `this` 是物件字面值
+（`this.save = repo.save.bind(repo)`。egr 不讀欄位裡裝了什麼，所以專案只有一個函式叫 `x` 時，
+由外部傳入的欄位可能連到不相干的函式）。
 排在專案外父類別後面的類別所定義的方法（`class T(Ext, Mixin)` 的 `super().x()`）也以 `confidence` 0.4 連上，
 因為 `Ext` 自己可能就有 `x`；確定排在 `Ext` 前面的照常連上。
 
