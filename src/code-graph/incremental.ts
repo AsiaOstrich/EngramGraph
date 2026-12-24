@@ -82,8 +82,11 @@ import { grammarVersions, type ParseManifest } from "./parse-manifest.js";
  * 6: a call keeps its receiver's class and a file its classes with what they extend (`FileFacts.classes`), and a call on a
  * receiver is resolved by them. An edge an older egr wrote by name alone would otherwise be resolved the new way on
  * both sides of the difference and stay in the graph.
+ * 7: a file keeps what it exports under other names (`FileFacts.exportRefs`) and the interfaces it exports, and what a
+ * class extends says more than "cannot be told". An older state has none of it: unchanged files would keep lacking the
+ * edges that need it.
  */
-export const STATE_VERSION = 6;
+export const STATE_VERSION = 7;
 
 /** One index root's remembered facts. */
 export interface RootState {

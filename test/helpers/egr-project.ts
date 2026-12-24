@@ -12,6 +12,8 @@ import { buildEgr, type BuiltEgr } from "./build-cli.js";
 import { runEgr } from "./run-egr.js";
 
 export interface EgrProject {
+  /** The graph file of the project. */
+  db: string;
   put(rel: string, content: string): void;
   remove(rel: string): void;
   /** `egr index <project>`, which has to succeed; its output. */
@@ -68,7 +70,7 @@ export function egrProjects(prefix: string): EgrProjects {
       writeFileSync(full, content);
     };
     for (const [rel, content] of Object.entries(files)) put(rel, content);
-    return { put, remove: (rel) => rmSync(join(proj, rel)), egr, index: (...extra) => ok("index", proj, ...extra), indexDir: (rel, ...extra) => ok("index", join(proj, rel), ...extra), callees: (name, ...extra) => ids("callees", name, ...extra), callers: (name, ...extra) => ids("callers", name, ...extra) };
+    return { db: childEnv.ENGRAM_DB, put, remove: (rel) => rmSync(join(proj, rel)), egr, index: (...extra) => ok("index", proj, ...extra), indexDir: (rel, ...extra) => ok("index", join(proj, rel), ...extra), callees: (name, ...extra) => ids("callees", name, ...extra), callers: (name, ...extra) => ids("callers", name, ...extra) };
   };
   return {
     project,

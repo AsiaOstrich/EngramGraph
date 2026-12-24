@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { egrProjects, type EgrProject, type EgrProjects } from "./helpers/egr-project.js";
@@ -215,6 +218,32 @@ export function raw() { return new Client().send(); }
 });
 
 describe("--incremental gives what a rebuild gives", () => {
+  it("a state an egr before this one wrote is not used: unchanged files get the edges it knew nothing of [incremental-older-state]", () => {
+    const base = "class Base { save() { return 1; } }\n";
+    const exported = `${base}module.exports = Base;\n`;
+    const p = egr.project({
+      "a.js": 'const Base = require("./base");\nclass A extends Base { go() { this.save(); } }\n',
+      "base.js": base,
+      "zed.js": "class Zed { save() {} }\nmodule.exports = Zed;\n",
+    });
+    p.index();
+    expect(p.callees("go")).toEqual([]);
+
+    // what a state of version 6 holds of `base.js` with its export: the file as it is, and nothing about the export
+    p.put("base.js", exported);
+    const statePath = p.db.replace(/\.db$/, "") + ".incremental-state.json";
+    const state = JSON.parse(readFileSync(statePath, "utf8")) as { version: number; roots: Record<string, { files: Record<string, { hash: string; exportRefs?: unknown }> }> };
+    for (const root of Object.values(state.roots)) {
+      root.files["base.js"]!.hash = createHash("sha256").update(exported).digest("hex");
+      for (const facts of Object.values(root.files)) delete facts.exportRefs;
+    }
+    writeFileSync(statePath, JSON.stringify({ ...state, version: 6 }));
+
+    const out = p.index("--incremental");
+    expect(p.callees("go")).toEqual(["base.js#Base.save"]);
+    expect(out).toContain("older egr (state version 6, now 7), so every file is parsed again");
+  });
+
   it("the module that is required appears, changes its export, is renamed and is removed [incremental-required]", () => {
     const base = (name: string): string => `class ${name} { save() { return 1; } }\nmodule.exports = ${name};\n`;
     const p = egr.project({
