@@ -425,6 +425,8 @@ class Bindings {
   private readImports(bindings: ImportBinding[], bind: (local: string, write: Write) => void, seen: Map<string, ImportBinding>): void {
     for (const b of bindings) {
       if (b[0] === "*") continue;
+      // `from .live import Live` below `if __name__ == "__main__":` in live.py itself: the class is the file's own
+      if (b[0] === b[2] && this.family === "python" && b[1] === `.${/([^/]+)\.py$/.exec(this.module)?.[1]}`) continue;
       const before = seen.get(b[0]);
       if (!before) seen.set(b[0], b);
       else if (before[1] !== b[1] || before[2] !== b[2]) this.importedTwice.add(b[0]);

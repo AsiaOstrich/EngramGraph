@@ -136,6 +136,17 @@ describe("a class an import of the project's own leads to in steps", () => {
     expect(answers(p, "viaName", "viaDefault", "viaImport")).toEqual({ viaName: saved, viaDefault: saved, viaImport: saved });
   });
 
+  it("Python: a file that imports its own class to run itself [imports-itself]", () => {
+    const own = "class Live:\n    def refresh(self):\n        return 1\n\n\nclass Zed:\n    def refresh(self):\n        return 0\n\n\ndef run(live: Live):\n    return live.refresh()\n\n\n";
+    const p = egr.indexed({
+      "pkg/__init__.py": "",
+      "pkg/live.py": `${own}if __name__ == "__main__":\n    from .live import Live\n    run(Live())\n`,
+      // another file's class: which of the two is meant is not known
+      "pkg/other.py": `${own.replace("def run", "def elsewhere")}if __name__ == "__main__":\n    from .live import Live\n`,
+    });
+    expect(answers(p, "run", "elsewhere")).toEqual({ run: ["pkg/live.py#Live.refresh"], elsewhere: [] });
+  });
+
   it("Python: a class inside an imported class [nested-in-imported]", () => {
     const p = egr.indexed({
       "m.py": "class Outer:\n    class Mgr:\n        def save(self):\n            return 1\n\n\nclass Zed:\n    def save(self):\n        return 0\n",
