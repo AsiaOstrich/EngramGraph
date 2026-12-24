@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0-beta.1] - 2026-12-24
+
+*Preview on the `next` dist-tag. New since 0.18.0: a call on a receiver (`this.x()`, `new C().x()`, `o.x()`) goes to the method of the receiver's class, or is left out, where it went to the last method of that name in the file; `egr callers` says how many call sites of the name are not in its list; `egr anchor` writes who calls what above each function and takes it out again byte for byte; on Windows, an error for a database path with characters outside ASCII says what to do. **Index your project again (`egr index <dir>`): a graph made by an older egr keeps the old links, and commands that open one now say so.***
+
 ### Added
 
 - **Tests that feed `egr index` badly formed files.** `test/fuzz-index.test.ts` writes valid snippets with random damage (bad UTF-8, NUL and control characters, mixed line ends, very long lines, deep nesting, unclosed strings and comments, broken front matter, odd file names) beside well formed files, runs the built CLI, and checks that it ends, that the well formed files are whole, and that every file is accounted for by name. The seed is fixed; `EGR_FUZZ_SEED` and `EGR_FUZZ_RUNS` change it and the number of batches.
