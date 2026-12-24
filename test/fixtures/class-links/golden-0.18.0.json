@@ -445,5 +445,5 @@
   "exit/narrow-own-function": ["t.ts#f->t.ts#format"],
   "exit/narrow-py-outside-the-guard": ["t.py#after->e.py#ApiError.problem","t.py#before->e.py#ApiError.problem","t.py#either->e.py#ApiError.problem","t.py#goes_on->e.py#ApiError.problem","t.py#otherwise->e.py#ApiError.problem","t.py#ternary->e.py#ApiError.problem"],
   "exit/narrow-py-own-isinstance": ["t.py#f->e.py#ApiError.problem","t.py#f->t.py#isinstance"],
-  "exit/narrow-py-written-between": ["t.py#f->e.py#ApiError.problem","t.py#g->e.py#ApiError.problem","t.py#h->e.py#ApiError.problem","t.py#own->t.py#own.inner","t.py#own.inner->e.py#ApiError.problem"]
+  "exit/narrow-py-written-between": ["t.py#f->e.py#ApiError.problem","t.py#g->e.py#ApiError.problem","t.py#own->t.py#own.inner","t.py#own.inner->e.py#ApiError.problem"]
 }
