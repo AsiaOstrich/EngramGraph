@@ -1,0 +1,20 @@
+# Calls on a receiver: the cases the resolution is held to
+
+`cases.json` holds small projects, one per line: the files, and `want`, every CALLS edge that is right
+(`caller id->callee id`). They come from the reviews of the class-based resolution; `sup/*` are about `super`, and `exit/*`
+were written so that every reason for not linking a call is reached. A `note` says where a case differs from what the
+review had.
+
+`golden-0.18.0.json` is what the published egr 0.18.0, which knew no classes, gives for the same files.
+`test/class-links-corpus.test.ts` compares the two with the egr of this repository:
+
+- a right edge that 0.18.0 had is still there;
+- a wrong edge that is there was already in 0.18.0.
+
+A case that cannot meet the first is listed in that test with its reason. The list may only get shorter.
+
+To add a case: append it to `cases.json`, then write the golden file again from an installed 0.18.0:
+
+    node test/fixtures/class-links/make-golden.mjs <engramgraph 0.18.0>/dist > golden.json
+
+and move it over the old one. Never write the golden file from this repository's own build.
