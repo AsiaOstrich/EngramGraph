@@ -218,7 +218,7 @@ class Before(First, Ext):
     expect(sent(p, "via_grandparent", "rooted")).toEqual(["m.py#Root.rooted"]);
   });
 
-  it("a parent that cannot be told leaves only the first parent sure [parent-untold-order]", () => {
+  it("a parent that an expression makes leaves only the first parent sure [parent-untold-order]", () => {
     const p = egr.indexed({
       "m.py": `def make_base():
     return object
@@ -240,9 +240,15 @@ class Kid(First, make_base()):
 
     def via_root(self):
         return self.rooted()
+
+
+class Zed:
+    def rooted(self):
+        return 0
 `,
     });
     expect(sent(p, "via_first", "save")).toEqual(["m.py#First.save"]);
+    // what `make_base()` gives may bring its own `rooted`: with two of the name in the project, none is picked
     expect(sent(p, "via_root", "rooted")).toEqual([]);
   });
 

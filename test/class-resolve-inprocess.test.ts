@@ -204,6 +204,16 @@ export const literal = { save() {}, go() { this.save(); } };
     ]);
   });
 
+  it("0.4 for the one method of the name behind a parent an expression makes [confidence-of-open-parent]", () => {
+    expect(
+      calls({
+        "repo.py": "class Repo:\n    def save(self): pass\n",
+        "base.py": "class Base:\n    def load(self): pass\n",
+        "a.py": "from base import Base\n\n\nclass Kid(Mix(Base)):\n    def go(self):\n        self.load()\n        self.save()\n",
+      }),
+    ).toEqual(["Kid.go -> base.py#Base.load 0.4", "Kid.go -> repo.py#Repo.save 0.4"]);
+  });
+
   it("the index root is a package: the same edges as from the directory above [root-in-process]", () => {
     const inside = { "__init__.py": "", "base.py": "class Base:\n    def save(self): pass\n", "zed.py": "class Zed:\n    def save(self): pass\n", "a.py": "import pkg.base\nfrom pkg.base import Base\n\n\ndef go(): Base().save()\n\n\ndef dotted(): pkg.base.Base().save()\n" };
     const above = Object.fromEntries(Object.entries(inside).map(([path, source]) => [`pkg/${path}`, source]));

@@ -53,7 +53,7 @@ export interface ImportIndex {
   fnIds: Map<FileFacts, Set<string>>;
   /** The names that mean a class in the file's module itself: not a class inside another class or a function. */
   classNames: Map<FileFacts, Set<string>>;
-  /** What TypeScript / JavaScript modules give under a name that is not simply their own (`FileFacts.exportRefs`). */
+  /** What modules give under a name that is not simply their own (`FileFacts.exportRefs`). */
   given: Map<FileFacts, Given>;
   /**
    * Every directory name and file stem a Python file of the batch sits under or carries (`src/pkg/_models.py` ->
@@ -457,10 +457,10 @@ export function isOutsideImport(ix: ImportIndex, from: FileFacts, name: string, 
  * What a name that nothing else in the file binds means through its star imports: the definition, `undefined` when they
  * do not say, `"none"` when there is no star import that could bring it.
  */
-export function lookupStarImport(ix: ImportIndex, from: FileFacts, name: string): { file: FileFacts; name: string } | undefined | "none" {
+export function lookupStarImport(ix: ImportIndex, from: FileFacts, name: string): Definition | undefined | "none" {
   if (!from.bindings?.some((b) => b[0] === "*") || importFamilyOf(from.language) !== "python") return "none";
-  const hit = name.includes(".") ? undefined : lookupExport(ix, from, name);
-  return hit?.kind === "def" && hit.file !== from ? { file: hit.file, name: hit.name } : undefined;
+  const hit = name.includes(".") ? undefined : lookupExport(ix, from, name, 0, new Set(), true);
+  return hit?.kind === "def" && hit.file !== from ? definitionOf(hit) : undefined;
 }
 
 // -- an imported class -----------------------------------------------------------------------------------------------

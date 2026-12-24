@@ -31,6 +31,9 @@
  * `:` before a reference says the object can also be of a subclass (an annotation, `self`); its absence, that it is
  * exactly that class (a construction). `^` before one says the receiver is what `require` gave, not an object of it. The other answers are {@link DECLARED_UNKNOWN}, {@link NOT_BY_NAME},
  * {@link NAMED_TYPE} and {@link NO_METHOD}.
+ *
+ * What a class extends can also be {@link OPEN_PARENT} with references after it: an expression no class can be read
+ * from (`mk()`, `Mix(Base)`, `Base = declarative_base()`), and the classes it was handed.
  */
 
 import type Parser from "tree-sitter";
@@ -58,6 +61,10 @@ export const NO_METHOD = "{";
 /** Separates the parts of an `@` reference. */
 export const REF_SEPARATOR = "|";
 
+/** Starts a reference to a class that an expression makes; the classes it is handed follow, {@link ARG_SEPARATOR} apart. */
+export const OPEN_PARENT = "$";
+export const ARG_SEPARATOR = "\u0001";
+
 /** A method of a {@link ClassFact}: its name when its id is `<module>#<key>.<name>`, else `[name, id]`. */
 export type MethodFact = string | [string, string];
 
@@ -83,8 +90,9 @@ export interface ClassReading {
   classNames: Array<[string, string]>;
   /**
    * What the module gives to another file under a name, where that is not simply its class or function of that name:
-   * `[name, reference]` for `module.exports = C` (name `=`), `exports.B = Impl`, `export { Impl as B }`. A CommonJS module
-   * has `["?", ""]`; `["*", spec]` says all that `spec` exports is among this module's.
+   * `[name, reference]` for `module.exports = C` (name `=`), `exports.B = Impl`, `export { Impl as B }`, and, as an
+   * {@link OPEN_PARENT}, for a name bound to what a call gives (`Base = declarative_base()`). A CommonJS module has
+   * `["?", ""]`; `["*", spec]` says all that `spec` exports is among this module's.
    */
   exportRefs: Array<[string, string]>;
   /** The class of the receiver of a call node (`call_expression`, Python `call`) to `callee`. */
@@ -1036,9 +1044,15 @@ class Bindings {
           continue;
         }
         const name = chain(node);
-        let ref = name === undefined ? NOT_BY_NAME : this.meaning(scope, name);
-        if (ref === `#${this.keys.get(cls.id)}` && name !== undefined) ref = this.previous(scope, name, cls);
-        parents.push(/^[?~]/.test(ref) ? NOT_BY_NAME : ref);
+        if (name === undefined) {
+          parents.push(this.openRef(node, scope));
+          continue;
+        }
+        let ref = this.meaning(scope, name);
+        if (ref === `#${this.keys.get(cls.id)}`) ref = this.previous(scope, name, cls);
+        // a name that is bound, but to no class that can be read
+        if (ref === DECLARED_UNKNOWN) ref = this.boundByCall(scope, name) ?? OPEN_PARENT;
+        parents.push(ref === NAMED_TYPE ? NOT_BY_NAME : ref);
       }
     }
     if (this.family === "python") for (const cls of this.classes) this.addMethodAliases(cls);
@@ -1094,24 +1108,62 @@ class Bindings {
     });
   }
 
+  /** An expression that makes a class no one can read: what it is handed may still be what the class extends. */
+  private openRef(expression: Parser.SyntaxNode, scope: Parser.SyntaxNode | null): string {
+    return `${OPEN_PARENT}${this.handed(expression, scope, 0).join(ARG_SEPARATOR)}`;
+  }
+
+  /** The references among a call's arguments, and among those of the calls in them (`Mix(Other(Base))`). */
+  private handed(expression: Parser.SyntaxNode, scope: Parser.SyntaxNode | null, depth: number): string[] {
+    const call = unwrap(expression);
+    if ((call.type !== "call" && call.type !== "call_expression") || depth > 4) return [];
+    let args = call.childForFieldName("arguments")?.namedChildren ?? [];
+    // `with_metaclass(Meta, Base)`: the class is no subclass of its metaclass
+    if (/(^|\.)with_metaclass$/.test(call.childForFieldName("function")?.text ?? "")) args = args.slice(1);
+    return args.flatMap((arg) => {
+      const required = this.family === "ecmascript" ? requiredOf(arg) : undefined;
+      if (required) return [requiredRef(required)];
+      const name = chain(arg);
+      if (name === undefined) return this.handed(arg, scope, depth + 1);
+      const ref = this.meaning(scope, name);
+      return /^[?!~{]/.test(ref) ? [] : [ref];
+    });
+  }
+
+  /** {@link openRef} of `name`, when all it is ever given is what a call returns; else `undefined`. */
+  private boundByCall(scope: Parser.SyntaxNode | null, name: string): string | undefined {
+    const found = this.find(scope, name);
+    const values = found?.writes.map((w) => (w.value && !w.required ? unwrap(w.value) : undefined)) ?? [];
+    if (values.length === 0 || !values.every((v) => v?.type === "call" || v?.type === "call_expression")) return undefined;
+    return values.length === 1 ? this.openRef(values[0]!, this.enclosing(values[0]!, this.scopeTypes)) : OPEN_PARENT;
+  }
+
   /** What a value that is exported stands for; `undefined` when it is nothing a class can be read from. */
   private givenBy(value: Parser.SyntaxNode, scope: Parser.SyntaxNode | null): string | undefined {
     const node = unwrap(value);
     const required = requiredOf(node);
     if (required) return requiredRef(required);
     if (CLASS_NODES.has(node.type)) return `#${this.keyOf([node])}`;
+    if (node.type === "call_expression") return this.openRef(node, scope);
     const name = chain(node);
     return name === undefined ? undefined : this.givenName(name, scope);
   }
 
   private givenName(name: string, scope: Parser.SyntaxNode | null): string | undefined {
     const ref = this.meaning(scope, name);
+    if (ref === DECLARED_UNKNOWN) return this.boundByCall(scope, name);
     return /^[?~*]/.test(ref) ? undefined : ref;
   }
 
   /** See {@link ClassReading.exportRefs}. */
   exportRefs(): Array<[string, string]> {
-    if (this.family !== "ecmascript") return [];
+    if (this.family === "python") {
+      // every name of a module can be imported; a class is extended under a name that looks like one
+      return [...(this.scopes.get(this.root.id)?.keys() ?? [])].flatMap((name): Array<[string, string]> => {
+        const ref = looksLikeClass(name) ? this.boundByCall(this.root, name) : undefined;
+        return ref === undefined ? [] : [[name, ref]];
+      });
+    }
     const out = new Map<string, string>();
     const give = (name: string, ref: string | undefined): void => {
       if (ref === undefined) return;
