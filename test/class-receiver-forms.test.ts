@@ -137,7 +137,7 @@ def plain(r: str | bytes):
 
   it("TypeScript: the utility types and the mock types that keep the class's methods [wrapped-typescript]", () => {
     const p = egr.indexed({
-      "repo.ts": "export class Repo { save() { return 1; } }\nexport class Zed { save() { return 0; } }\n",
+      "repo.ts": "export class Repo { save() { return 1; } only() { return 1; } }\nexport class Zed { save() { return 0; } }\n",
       "a.ts": `import type { Mocked } from "vitest";
 import { Repo } from "./repo";
 type Frozen = Readonly<Repo>;
@@ -149,6 +149,8 @@ export function nested(r: Readonly<Partial<Repo>>) { r.save(); }
 export function mocked(r: Mocked<Repo>) { r.save(); }
 export function jestMocked(r: jest.Mocked<Repo>) { r.save(); }
 export function alias(r: Frozen) { r.save(); }
+export function noClass(r: Readonly<string[]>) { r.only(); }
+export function part(r: NonNullable<Repo["save"]>) { r.only(); }
 export function orString(r: Repo | string) { r.save(); }
 export class Holder { constructor(private a: Readonly<Repo>) {} b: Partial<Repo> = {}; inParameter() { this.a.save(); } inField() { this.b.save(); } }
 export class Zed { save() { return 0; } }
@@ -157,6 +159,8 @@ export class Zed { save() { return 0; } }
     });
     const callers = ["readonly_", "partial", "required", "nonNullable", "nested", "mocked", "jestMocked", "alias", "orString", "inParameter", "inField"];
     expect(answers(p, ...callers)).toEqual(all(callers, ["repo.ts#Repo.save"]));
+    // `only` is one method of the project, and none of these objects has it
+    expect(answers(p, "noClass", "part")).toEqual({ noClass: [], part: [] });
     expect(answers(p, "ownPartial")).toEqual({ ownPartial: ["own.ts#Partial.save"] });
   });
 });

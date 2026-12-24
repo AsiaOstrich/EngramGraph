@@ -140,7 +140,9 @@ function annotatedClass(node: Parser.SyntaxNode | null | undefined, known: (name
     const wrapper = head === undefined ? undefined : known(head);
     if (wrapper === undefined) return undefined;
     if (wrapper === "Union") return { cls: oneOf(inside, known) };
-    return PYTHON_WRAPPERS.has(wrapper) || ECMA_WRAPPERS.has(wrapper) ? { cls: annotatedClass(inside[0], known) } : undefined;
+    if (PYTHON_WRAPPERS.has(wrapper)) return { cls: annotatedClass(inside[0], known) };
+    // `Readonly<string[]>`: around no class, it is a type of the language like any other
+    return ECMA_WRAPPERS.has(wrapper) ? { cls: annotatedClass(inside[0], known) ?? head } : undefined;
   };
   const named = (name: string | undefined): string | undefined => {
     const own = name === undefined ? undefined : known(name);
