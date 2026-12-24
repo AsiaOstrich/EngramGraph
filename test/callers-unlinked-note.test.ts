@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { egrProjects, type EgrProject, type EgrProjects } from "./helpers/egr-project.js";
@@ -58,6 +60,18 @@ describe("egr callers says how many call sites of the name are not in its list",
     expect(printed(p, "callers", "run").stdout).toContain("  go (a.py)");
     expect(printed(p, "callers", "run").stdout).not.toContain("not linked");
     expect(printed(p, "callers", "once").stdout).toBe(`callers(once):\n  (none)\n  ${note(1, "once")}\n`);
+  });
+
+  it("not for a graph an older egr indexed, whose record also counts linked calls [unlinked-older]", () => {
+    const p = egr.indexed(FILES);
+    const doctor = JSON.parse(p.egr("doctor", "--json").stdout) as { graphDb: string };
+    const manifest = join(dirname(doctor.graphDb), "g.parse-manifest.json");
+    const m = JSON.parse(readFileSync(manifest, "utf8")) as { runs: Record<string, { callRules?: number }> };
+    for (const run of Object.values(m.runs)) delete run.callRules;
+    writeFileSync(manifest, JSON.stringify(m));
+    const r = printed(p, "callers", "setState");
+    expect(r.stdout).toBe("callers(setState):\n  update (use.ts)\n");
+    expect(r.stderr).toContain("indexed by an older egr");
   });
 
   it("follows an incremental index [unlinked-incremental]", () => {

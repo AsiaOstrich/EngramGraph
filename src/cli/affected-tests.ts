@@ -69,7 +69,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import type { GraphConnection } from "../graph-db/connection.js";
 import { isTestPath, type ReachingCaller } from "../code-graph/explore.js";
 import { callers } from "../code-graph/query.js";
-import { MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
+import { CALL_RULES, MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
 import type { DroppedCalls } from "../code-graph/extractor.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
@@ -337,9 +337,11 @@ export function recordedDrops(manifest: ParseManifest | null): { drops: Map<stri
 
 /**
  * The line `egr callers` adds when the graph holds call sites of the name that lead to no function: the callers behind
- * them are not in its list. Empty when there is none, or when no root of the graph has a record of them.
+ * them are not in its list. Empty when there is none, or when a root was indexed by older call rules, whose record also
+ * counts calls that have an edge (the command warns about such a graph).
  */
 export function unlinkedCallsNote(manifest: ParseManifest | null, name: string): string {
+  if (Object.entries(manifest?.runs ?? {}).some(([root, run]) => root !== MCP_INDEX_ROOT && (run.callRules ?? 0) < CALL_RULES)) return "";
   const n = recordedDrops(manifest).drops.get(name);
   const count = n ? n.ambiguous - n.linked + n.topLevel : 0;
   if (count === 0) return "";

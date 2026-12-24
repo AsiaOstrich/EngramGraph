@@ -208,6 +208,7 @@ egr 不读 `tsconfig` 与 `package.json`，所以在 TypeScript、JavaScript 里
 - 有好几个：取路径结尾与导入相同（`lib/base`）的那个文件里的类，这样的文件要刚好一个，否则一个都不挑；
 - 一个都没有：那是别人的类。继承 React `Component` 的类调用 `this.setState()`，
   不会连到项目里的 `setState`，不论那个名称多唯一。
+  项目自己的接口或类型若也这样导入，egr 分辨不出来，所以对它的调用同样不连；用相对路径导入时才会连。
 
 由另一个文件转出的 default export 会追踪；用 `require` 导入的类不会追踪。
 以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby

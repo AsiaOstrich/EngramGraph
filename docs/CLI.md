@@ -419,6 +419,8 @@ goes by its name, with `confidence` 0.4:
   if there is one such file, else none is picked;
 - it has none: the class is somebody else's. `this.setState()` below React's
   `Component` is then not linked to a `setState` of the project, however unique.
+  An interface or type of the project imported this way looks the same to egr, so
+  a call on it is not linked either; imported by a relative path, it is.
 
 A default export passed on by another file is followed. A class brought in by a
 `require` is not. Before all this, every such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and

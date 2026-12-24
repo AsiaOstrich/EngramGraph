@@ -208,6 +208,7 @@ egr 不讀 `tsconfig` 與 `package.json`，所以在 TypeScript、JavaScript 裡
 - 有好幾個：取路徑結尾與匯入相同（`lib/base`）的那個檔案裡的類別，這樣的檔案要剛好一個，否則一個都不挑；
 - 一個都沒有：那是別人的類別。繼承 React `Component` 的類別呼叫 `this.setState()`，
   不會連到專案裡的 `setState`，不論那個名稱多唯一。
+  專案自己的介面或型別若也這樣匯入，egr 分辨不出來，所以對它的呼叫同樣不連；用相對路徑匯入時才會連。
 
 由另一個檔案轉出的 default export 會追進去；用 `require` 匯入的類別不會追。
 以前這類呼叫一律連到該檔最後一個名叫 `x` 的函式。Go、PHP、C#、Java、Ruby
