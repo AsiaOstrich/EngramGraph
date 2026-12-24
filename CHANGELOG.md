@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-24
+
+> **Stable Release**: the same content as 0.19.0-beta.1 below, which passed the Windows release verification (run 51602043665, installing 0.19.0-beta.1 from npm), the cross-platform install check (run 51601982104) and the same checklist on macOS arm64. New since 0.18.0 (details under 0.19.0-beta.1): a call on a receiver (`this.x()`, `new C().x()`, `o.x()`) goes to the method of the receiver's class, or is left out; `egr callers` says how many call sites of the name are not in its list; `egr anchor` writes who calls what above each function and takes it out again byte for byte; on Windows, an error for a database path with characters outside ASCII says what to do. Index your project again after upgrading: the links an older version wrote stay until then.
+
 ## [0.19.0-beta.1] - 2026-12-24
 
 *Preview on the `next` dist-tag. New since 0.18.0: a call on a receiver (`this.x()`, `new C().x()`, `o.x()`) goes to the method of the receiver's class, or is left out, where it went to the last method of that name in the file; `egr callers` says how many call sites of the name are not in its list; `egr anchor` writes who calls what above each function and takes it out again byte for byte; on Windows, an error for a database path with characters outside ASCII says what to do. **Index your project again (`egr index <dir>`): a graph made by an older egr keeps the old links, and commands that open one now say so.***
