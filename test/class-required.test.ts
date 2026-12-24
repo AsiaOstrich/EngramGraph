@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { STATE_VERSION } from "../src/code-graph/incremental.js";
 import { egrProjects, type EgrProject, type EgrProjects } from "./helpers/egr-project.js";
 
 /**
@@ -241,7 +242,7 @@ describe("--incremental gives what a rebuild gives", () => {
 
     const out = p.index("--incremental");
     expect(p.callees("go")).toEqual(["base.js#Base.save"]);
-    expect(out).toContain("older egr (state version 6, now 7), so every file is parsed again");
+    expect(out).toContain(`older egr (state version 6, now ${STATE_VERSION}), so every file is parsed again`);
   });
 
   it("the module that is required appears, changes its export, is renamed and is removed [incremental-required]", () => {

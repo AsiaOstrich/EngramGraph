@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { STATE_VERSION } from "../src/code-graph/incremental.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 import { runEgr } from "./helpers/run-egr.js";
 
@@ -505,7 +506,7 @@ export class Zed { shared() { return 0; } }
     const state = join(work, `p${n}`, "g.incremental-state.json");
     writeFileSync(state, readFileSync(state, "utf8").replace(/"version":\d+/, '"version":5'));
     // diffing that state with the new rules would leave the older egr's edges in the graph
-    expect(p.index("--incremental")).toContain("state version 5, now 6");
+    expect(p.index("--incremental")).toContain(`state version 5, now ${STATE_VERSION}`);
   });
 
   it("a change to what the parent extends moves the calls of an unchanged file", () => {
