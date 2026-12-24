@@ -131,7 +131,8 @@ def plain(r: str | bytes):
     });
     // `only` is one method of the project, `save` is three
     expect(answers(p, "none", "any_", "any_module", "object_")).toEqual(all(["none", "any_", "any_module", "object_"], ["r.py#Repo.only"]));
-    expect(answers(p, "two", "container", "plain")).toEqual({ two: [], container: [], plain: [] });
+    // what is annotated with a name of `typing` can be an object of the project, a `str` cannot
+    expect(answers(p, "two", "container", "plain")).toEqual({ two: [], container: ["r.py#Repo.only"], plain: [] });
     expect(answers(p, "own_any")).toEqual({ own_any: ["own.py#Any.save"] });
   });
 
@@ -159,8 +160,8 @@ export class Zed { save() { return 0; } }
     });
     const callers = ["readonly_", "partial", "required", "nonNullable", "nested", "mocked", "jestMocked", "alias", "orString", "inParameter", "inField"];
     expect(answers(p, ...callers)).toEqual(all(callers, ["repo.ts#Repo.save"]));
-    // `only` is one method of the project, and none of these objects has it
-    expect(answers(p, "noClass", "part")).toEqual({ noClass: [], part: [] });
+    // around no class, a utility type says as little as the type in it: `r: string[]` goes by the method's name as well
+    expect(answers(p, "noClass", "part")).toEqual({ noClass: ["repo.ts#Repo.only"], part: ["repo.ts#Repo.only"] });
     expect(answers(p, "ownPartial")).toEqual({ ownPartial: ["own.ts#Partial.save"] });
   });
 });

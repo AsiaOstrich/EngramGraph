@@ -7,21 +7,55 @@
  * the class, then in what it extends, in the order Python's MRO gives (TypeScript / JavaScript have one parent, where
  * that order is simply the chain).
  *
- * A class this project does not define can define any method. So the search ends at the first such class in the order:
- * what stands behind it is not known to be reached, and nothing is picked. One kind of parent is let through: a class
- * that an expression makes (`extends mk()`, `class U(Base)` under `Base = declarative_base()`). Nothing says it is not
- * the project's, so the one method of the name that the project's classes have is taken for it, at the confidence of a
- * name match. And a class that is known, or known to be
- * none of the project's, is never answered with another class's method of the same name: only {@link Outcome}s that
- * say so may still be matched by name.
+ * THE RULE for a call no method is found for: it is left without an edge only where something says that no function of
+ * the project is meant, and every such place says what ({@link NoLinkReason}). Not being able to tell is not that: a class
+ * that has no such method (a namespace or `Object.assign` may have given it one), a parent that cannot be read, a name
+ * nothing in the file binds, a default import of a package. There the call goes by the method's name, at the lowest
+ * confidence, as it does where no receiver is read at all. What counts:
+ *
+ *  - the class, or the receiver itself, comes from a module that is certainly not the project's: Python's own and
+ *    installed ones ({@link isOutsideImport}), Node.js's ({@link isNodeModule});
+ *  - it is a class of the language (`not-the-projects.ts`);
+ *  - it is imported by its name from a package, and nothing the project exports is called so.
+ *
+ * A parent of that kind can define any method, so what stands behind it in the order is a guess (0.4), and without
+ * anything there the call has no edge. A parent an expression makes (`extends mk()`, `class U(Base)` under
+ * `Base = declarative_base()`) may be the project's: the one method of the name that the project's classes have is taken
+ * for it, at the confidence of a name match as well.
  *
  * Pure functions of {@link FileFacts}, like the rest of the cross-file resolution.
  */
 
 import type { FileFacts } from "./extractor.js";
-import { exportedBy, filesByTail, importedFrom, importOf, isByName, isOutsideImport, lookupStarImport, resolveImportedClass, type ClassImport, type ImportIndex } from "./import-resolve.js";
-import { ARG_SEPARATOR, DECLARED_UNKNOWN, NAMED_TYPE, NO_METHOD, NOT_BY_NAME, OPEN_PARENT, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
+import { exportedBy, filesByTail, importedFrom, importOf, isByName, isNodeModule, isOutsideImport, lookupStarImport, resolveImportedClass, type ClassImport, type ImportIndex } from "./import-resolve.js";
+import { ARG_SEPARATOR, DECLARED_UNKNOWN, NAMED_TYPE, NO_METHOD, NOT_ONE_CLASS, OPEN_PARENT, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
 import type { ImportBinding } from "./import-bindings.js";
+import { isLanguageClass } from "./not-the-projects.js";
+
+/**
+ * Why a call on a receiver has no edge although a function of the name may exist.
+ *
+ *  - `outside-module`     the receiver or its class comes from a module that is certainly not the project's;
+ *  - `language-class`     its class is one of the language's own;
+ *  - `package-name`       its class is imported by name from a package, and the project exports nothing of that name;
+ *  - `return-type`        its type is `ReturnType<typeof f>`: what `f` gives is not read;
+ *  - `outside-parent`     the class extends one that is not the project's, and nothing behind that has the method;
+ *  - `some-definitions`   the class is defined more than once, and only some of the definitions have the method;
+ *  - `super-unread`       `super.x()` where there is no class to start above;
+ *  - `open-parent-none`, `open-parent-several`, `open-parent-local`   an expression makes the parent, and the project's
+ *                         classes have no method of the name, several, or one only the function around it can reach.
+ */
+export type NoLinkReason =
+  | "outside-module"
+  | "language-class"
+  | "package-name"
+  | "return-type"
+  | "outside-parent"
+  | "some-definitions"
+  | "super-unread"
+  | "open-parent-none"
+  | "open-parent-several"
+  | "open-parent-local";
 
 interface ClassRef {
   file: FileFacts;
@@ -48,7 +82,7 @@ const same = (a: Step, b: Step): boolean =>
   isClass(a) ? isClass(b) && a.file === b.file && a.key === b.key : !isClass(b) && a.outside === b.outside;
 
 /** What a reference leads to. `open`: what an expression makes, with the project's classes it was handed. */
-type Target = { kind: "class"; cls: ClassRef } | { kind: "outside"; name: string } | { kind: "open"; of: ClassRef[] } | { kind: "unknown" };
+type Target = { kind: "class"; cls: ClassRef } | { kind: "outside"; name: string; why: NoLinkReason } | { kind: "open"; of: ClassRef[] } | { kind: "unknown" };
 
 /** A method found for a class. */
 interface Method {
@@ -62,17 +96,30 @@ interface Method {
  *
  *  - `link`: this method. `weak` when only names led there, or when only a subclass has it; `open` when it is the one
  *    method of the name, behind a parent an expression makes;
- *  - `none`: no function of the project is known to be meant, and the name must not decide;
+ *  - `none`: no function of the project is meant, and `why` says how that is known;
  *  - `by-name`: the receiver's type says nothing about a class; one function of that name may be meant. `weak` when a
  *    type was written but is no class of the project; `notHere` when it is a class of some other file; `noMethod`
  *    when it cannot be a class's method.
  */
 export type Outcome =
   | { kind: "link"; to: string; file: FileFacts; weak: boolean; open?: true }
-  | { kind: "none" }
+  | { kind: "none"; why: NoLinkReason }
   | { kind: "by-name"; weak?: true; notHere?: true; noMethod?: true };
 
-const NONE: Outcome = { kind: "none" };
+const none = (why: NoLinkReason): Outcome => ({ kind: "none", why });
+
+/** Matched by the method's name at the lowest confidence: what was read says neither which class it is nor that it is none. */
+const BY_NAME: Outcome = { kind: "by-name", weak: true };
+
+/** Python's `typing`: what is annotated with its names (`Callable`, `Iterable`, a protocol) can be an object of the project. */
+const TYPING = /^typing(_extensions)?\./;
+
+/**
+ * Why a class's order gives no method: a parent made by an expression comes first (`open`), only some definitions of a
+ * class have it, no class behind a parent from outside has it, or nothing is known against it (`untold`: a parent that
+ * cannot be read, a class without such a method, a line of parents that is not followed to its end).
+ */
+type Miss = "open" | "some-definitions" | "outside-parent" | "untold";
 
 /** A reference through `require` (`receiver-type.ts`). */
 const REQUIRED = /^:?@[^|]*\|[^|]*\|=/;
@@ -125,8 +172,9 @@ const TEST_CASE_HAS = new Set(
 `.trim().split(/\s+/),
 );
 
-/** Whether a method `name` may be the one of a class that is not in the project, or cannot be told. */
-const mayAnswer = (step: Unseen, name: string): boolean => step.outside === null || !TEST_CASE.test(step.outside) || TEST_CASE_HAS.has(name) || name.startsWith("__");
+/** Whether a class from outside is known to have the method `name`, or known not to. */
+const testCaseHas = (step: Unseen, name: string): boolean | undefined =>
+  step.outside === null || !TEST_CASE.test(step.outside) ? undefined : TEST_CASE_HAS.has(name) || (name.startsWith("__") ? undefined : false);
 
 /** The C3 merge of several parents' orders; where no consistent order exists, what is settled so far stands. */
 function merge(lines: Step[][]): Step[] {
@@ -225,10 +273,11 @@ export class ClassIndex {
    * What a class taken from a package name or a path alias is (TypeScript, JavaScript). Nothing here says whether such a
    * module is one of the project's, so the class's own name has to: the project's one class of that name may well be it.
    * Of several, the one the file that the specifier ends like gives. When the project has neither a class of the name nor
-   * such a file, the class is somebody else's (`import { Component } from "react"`), unless the project exports an
-   * interface of the name: then nothing is told (`import type { Store } from "@org/core"`).
+   * such a file, the class is somebody else's (`import { Component } from "react"`), unless the project exports anything
+   * of the name (`import type { Store } from "@org/core"`, an interface, a namespace, a type). A default import or that of
+   * a whole module says no name the project could be asked for, so nothing is told.
    */
-  private byItsName({ spec, asked, called }: ClassImport, depth: number): Target {
+  private byItsName({ spec, asked, called, names }: ClassImport, depth: number): Target {
     const named = called === undefined ? [] : this.classesNamed(called);
     if (named.length === 1) return { kind: "class", cls: { ...named[0]!, weak: true } };
     const files = filesByTail(this.imports, spec);
@@ -237,8 +286,8 @@ export class ClassIndex {
     if (target?.kind === "open") return target;
     const cls = target ? (target.kind === "class" ? target.cls : undefined) : hit && this.ofModule(hit.file, hit.name, depth);
     if (cls) return { kind: "class", cls: { ...cls, weak: true } };
-    const own = named.length > 0 || files.length > 0 || (called !== undefined && this.imports.interfaces.has(called));
-    return own ? { kind: "unknown" } : { kind: "outside", name: `${spec}.${called ?? ""}` };
+    if (named.length > 0 || files.length > 0 || names.length === 0 || names.some((n) => this.imports.exported.has(n))) return { kind: "unknown" };
+    return { kind: "outside", name: `${spec}.${called ?? ""}`, why: "package-name" };
   }
 
   private follow(f: FileFacts, ref: string, depth = 0): Target {
@@ -254,9 +303,13 @@ export class ClassIndex {
     if (ref.startsWith("*")) {
       const star = lookupStarImport(this.imports, f, name);
       if (star === "none") {
-        // nothing in the file binds the name: a class of the language, or, for a script, one of another script
+        // nothing in the file binds the name: one of another script, a class of the language, or one that is declared
+        // where egr does not look (`declare global`, a `.d.ts`)
         const scripts = f.language === "python" ? [] : this.classesNamed(name).filter((c) => c.file.script);
-        return scripts.length === 1 ? { kind: "class", cls: { ...scripts[0]!, weak: true } } : { kind: "outside", name };
+        if (scripts.length === 1) return { kind: "class", cls: { ...scripts[0]!, weak: true } };
+        if (scripts.length > 1) return { kind: "unknown" };
+        if (f.language !== "python" && name === "ReturnType") return { kind: "outside", name, why: "return-type" };
+        return isLanguageClass(f.language, name) ? { kind: "outside", name, why: "language-class" } : { kind: "unknown" };
       }
       if (star?.ref !== undefined) return this.follow(star.file, star.ref, depth + 1);
       const cls = star ? this.ofModule(star.file, star.name, depth) : undefined;
@@ -274,9 +327,10 @@ export class ClassIndex {
       return cls ? { kind: "class", cls } : { kind: "unknown" };
     }
     const from = importedFrom(f, name, binding);
-    if (from !== undefined && (EMPTY_PARENTS.has(from) || isOutsideImport(this.imports, f, name, binding))) return { kind: "outside", name: from };
+    if (from !== undefined && (EMPTY_PARENTS.has(from) || isOutsideImport(this.imports, f, name, binding))) return { kind: "outside", name: from, why: "outside-module" };
     const by = f.language === "python" ? undefined : importOf(f, name, binding);
-    return by && isByName(by.spec) ? this.byItsName(by, depth) : { kind: "unknown" };
+    if (!by || !isByName(by.spec)) return { kind: "unknown" };
+    return isNodeModule(this.imports, by.spec) ? { kind: "outside", name: from ?? by.spec, why: "outside-module" } : this.byItsName(by, depth);
   }
 
   // -- the order the methods are looked up in -------------------------------------------------------------------------
@@ -328,24 +382,29 @@ export class ClassIndex {
   }
 
   /**
-   * The method `name` of a class: the first in its order, `undefined` when none is sure to be the one, and `"open"` when
-   * the search ends at a parent an expression makes.
+   * The method `name` of a class, the first in its order, or why there is none. Found behind a parent from outside the
+   * project, which may have one of its own, it is `weak`.
    *
    * @param after look only behind this class of the order (`super()`)
    */
-  private method(cls: ClassRef, name: string, after?: ClassRef): Method | "open" | undefined {
-    const order = this.order(cls) ?? [cls]; // a looping class still has its own methods
+  private method(cls: ClassRef, name: string, after?: ClassRef): Method | Miss {
+    const order = this.order(cls) ?? [cls]; // a class whose line loops or is too long still has its own methods
+    let behind = false;
     for (const step of after ? order.slice(order.findIndex((s) => same(s, after)) + 1) : order) {
       if (!isClass(step)) {
-        if (mayAnswer(step, name)) return step.open ? "open" : undefined;
+        if (step.open) return "open";
+        if (step.outside === null) return "untold";
+        const has = testCaseHas(step, name);
+        if (has === true) return "outside-parent";
+        if (has === undefined) behind = true;
         continue;
       }
       const c = this.classesOf(step.file).classes.get(step.key);
       const id = c?.methods.get(name);
-      if (id !== undefined) return { id, file: step.file, weak: (step.weak ?? cls.weak) === true };
-      if (c?.maybe.has(name)) return undefined;
+      if (id !== undefined) return { id, file: step.file, weak: behind || (step.weak ?? cls.weak) === true };
+      if (c?.maybe.has(name)) return "some-definitions";
     }
-    return undefined;
+    return behind ? "outside-parent" : "untold";
   }
 
   /**
@@ -403,12 +462,12 @@ export class ClassIndex {
     for (const entry of this.allMethods.get(`${cls.file.language === "python"} ${name}`) ?? []) {
       if (own.has(entry[0])) continue;
       found.push(entry);
-      if (found.length > 1) return NONE;
+      if (found.length > 1) return none("open-parent-several");
     }
     const [to, file] = found[0] ?? [];
-    if (to === undefined || file === undefined) return NONE;
+    if (to === undefined || file === undefined) return none("open-parent-none");
     const around = this.functionAround(file, to);
-    if (around !== undefined && !(cls.file === file && cls.key.startsWith(`${around}.`))) return NONE;
+    if (around !== undefined && !(cls.file === file && cls.key.startsWith(`${around}.`))) return none("open-parent-local");
     return { kind: "link", to, file, weak: true, open: true };
   }
 
@@ -433,17 +492,11 @@ export class ClassIndex {
     if (typeof m === "object") return { kind: "link", to: m.id, file: m.file, weak: m.weak };
     const sub = above || orBelow ? this.throughSubclass(cls, name, above) : undefined;
     if (sub) return { kind: "link", to: sub.id, file: sub.file, weak: true };
-    return m === "open" ? this.onlyMethod(cls, name) : NONE;
+    if (m === "open") return this.onlyMethod(cls, name);
+    return m === "untold" ? BY_NAME : none(m);
   }
 
   // -- the call ------------------------------------------------------------------------------------------------------
-
-  /** `const C = require("./c")` + `C.x()`: the class itself, as `C.x()` on an imported name. */
-  private ofRequired(f: FileFacts, callee: string, receiver: string, ref: string): Outcome {
-    const target = this.follow(f, ref);
-    if (target.kind === "class") return this.onClass(target.cls, callee);
-    return target.kind === "outside" && looksLikeClass(receiver) ? NONE : { kind: "by-name" };
-  }
 
   /**
    * What the receiver of a call says about it.
@@ -456,32 +509,32 @@ export class ClassIndex {
     switch (type) {
       case DECLARED_UNKNOWN:
         return { kind: "by-name" };
-      case NOT_BY_NAME:
-        return NONE;
+      case NOT_ONE_CLASS:
+        return above ? none("super-unread") : BY_NAME;
       case NAMED_TYPE:
-        return { kind: "by-name", weak: true };
+        return BY_NAME;
       case NO_METHOD:
         return { kind: "by-name", noMethod: true };
     }
-    if (type?.startsWith("^")) return this.ofRequired(f, callee, receiver, type.slice(1));
-    if (type === undefined) {
-      const target = this.follow(f, receiver);
-      if (target.kind === "class") return this.onClass(target.cls, callee);
-      // `from m import Client` + `Client.x()`: whatever `Client` is, it is not in this file
-      if (!looksLikeClass(receiver) || importedFrom(f, receiver) === undefined) return { kind: "by-name" };
-      return target.kind === "outside" ? NONE : { kind: "by-name", notHere: true };
-    }
-    const orSubclass = type.startsWith(":");
-    const ref = orSubclass ? type.slice(1) : type;
+    const itself = type === undefined || type.startsWith("^");
+    const orSubclass = type?.startsWith(":") === true;
+    const ref = type === undefined ? receiver : itself || orSubclass ? type.slice(1) : type;
     const target = this.follow(f, ref);
     if (target.kind === "class") return this.onClass(target.cls, callee, above, orSubclass);
-    if (above) return NONE;
-    // what `require` gave and nothing tells is as open as any variable
-    if (REQUIRED.test(ref)) return target.kind === "outside" ? NONE : { kind: "by-name" };
+    if (itself) {
+      // `import * as fs from "node:fs"` + `fs.x()`
+      if (target.kind === "outside" && target.why === "outside-module" && f.language !== "python") return none(target.why);
+      // what `require` gave and nothing tells is as open as any variable
+      if (type !== undefined || !looksLikeClass(receiver) || importedFrom(f, receiver) === undefined) return type !== undefined && target.kind === "outside" ? BY_NAME : { kind: "by-name" };
+      // `from m import Client` + `Client.x()`: whatever `Client` is, it is not in this file. From a package, it may be an
+      // object, a namespace or a module of the project's: only Python's modules from outside are known not to be.
+      return target.kind === "outside" && target.why === "outside-module" && !TYPING.test(target.name) ? none(target.why) : { kind: "by-name", notHere: true };
+    }
+    if (above) return none("super-unread");
+    if (REQUIRED.test(ref) && !(target.kind === "outside" && target.why === "outside-module")) return target.kind === "outside" ? BY_NAME : { kind: "by-name" };
     // Python: `make().x()`, where `make` is brought in by an import, says nothing about what it gives
     if (f.language === "python" && !orSubclass && !ref.startsWith("*") && !looksLikeClass(nameOfRef(ref))) return { kind: "by-name" };
-    if (target.kind === "outside") return NONE;
-    if (orSubclass) return { kind: "by-name", weak: true };
-    return { kind: "by-name", weak: true, notHere: true };
+    if (target.kind === "outside" && !TYPING.test(target.name)) return none(target.why);
+    return orSubclass ? BY_NAME : { kind: "by-name", weak: true, notHere: true };
   }
 }

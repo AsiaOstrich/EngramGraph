@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
+import { readFileSync, writeFileSync } from "node:fs";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { egrProjects, type EgrProject, type EgrProjects } from "./helpers/egr-project.js";
+import { STATE_VERSION } from "../src/code-graph/incremental.js";
 
 /**
  * A class whose definition an import does not lead to: a path alias, a package name, a default export passed on, a class
@@ -123,18 +126,22 @@ export function renamed(d: Door) { d.close(); }
       byDefault: ["packages/disk/src/disk.ts#Disk.flush"],
       renamed: ["packages/disk/src/disk.ts#Disk.close"],
     });
-    // no interface of the names, or one no other file can import: somebody else's types
+    // no interface of the names, or one no other file can import: somebody else's types; but a default import has no name
+    // the project could be asked for, so nothing says that it is
     p.put("packages/core/src/types.ts", "interface Store { load(): void }\nexport const other = 1;\n");
     p.index("--incremental");
-    expect(answers(p, "named", "byDefault", "renamed")).toEqual({ named: [], byDefault: [], renamed: [] });
+    expect(answers(p, "named", "byDefault", "renamed")).toEqual({ named: [], byDefault: ["packages/disk/src/disk.ts#Disk.flush"], renamed: [] });
   });
 
-  it("an interface is no class: a class that extends the package's still gets nothing by the name [interface-not-a-parent]", () => {
+  it("a parent from a package that the project exports an interface of the name of cannot be told, one it exports nothing for is not the project's [interface-not-a-parent]", () => {
     const p = egr.indexed({
       "src/types.ts": "export interface Component { render(): void }\n",
       "src/store.ts": "export class Store { setState() {} }\n",
       "src/view.ts": 'import { Component } from "react";\nexport class View extends Component { go() { this.setState(); } }\n',
     });
+    expect(answers(p, "go")).toEqual({ go: ["src/store.ts#Store.setState"] });
+    p.put("src/types.ts", "export interface Other { render(): void }\n");
+    p.index("--incremental");
     expect(answers(p, "go")).toEqual({ go: [] });
     expect(p.callers("setState")).toEqual([]);
   });
@@ -289,4 +296,68 @@ def no_such_file(m: Made):
     });
     expect(seen.map((s) => s.go)).toEqual([["root.py#Root.save"], [], ["root.py#Root.save"]]);
   }, 120_000);
+});
+
+describe("what is known not to be the project's, when the project changes around an unchanged call", () => {
+  /** Each step changes other files only, and has to give what a rebuild gives. */
+  const steps = (p: EgrProject, caller: string, ...changes: Array<[() => void, string[]]>): void => {
+    for (const [change, expected] of changes) {
+      change();
+      expect(p.index("--incremental")).toContain("incremental: ");
+      expect(answers(p, caller)).toEqual({ [caller]: expected });
+      p.index("--clean");
+      expect(answers(p, caller)).toEqual({ [caller]: expected });
+    }
+  };
+
+  it("a module of Node.js, until the project has a file of that name [node-module-own-file]", () => {
+    const p = egr.indexed({
+      "src/bus.ts": "export class Bus { emit() {} }\n",
+      "src/a.ts": 'import { EventEmitter } from "events";\nexport function typed(e: EventEmitter) { e.emit(); }\n',
+    });
+    expect(answers(p, "typed")).toEqual({ typed: [] });
+    steps(
+      p,
+      "typed",
+      [() => p.put("src/events.ts", "export class EventEmitter { emit() {} }\n"), ["src/events.ts#EventEmitter.emit"]],
+      [() => p.put("src/a.ts", 'import { EventEmitter } from "node:events";\nexport function typed(e: EventEmitter) { e.emit(); }\n'), []],
+      [() => p.put("src/a.ts", 'import { EventEmitter } from "events";\nexport function typed(e: EventEmitter) { e.emit(); }\n'), ["src/events.ts#EventEmitter.emit"]],
+      [() => p.remove("src/events.ts"), []],
+    );
+  });
+
+  it("a name from a package, once the project exports something of that name [package-name-exported]", () => {
+    const p = egr.indexed({
+      "src/impl.ts": "export class Impl { save() {} }\n",
+      "src/a.ts": 'import { Store } from "@org/core";\nexport function typed(s: Store) { s.save(); }\n',
+    });
+    expect(answers(p, "typed")).toEqual({ typed: [] });
+    const saved = ["src/impl.ts#Impl.save"];
+    steps(
+      p,
+      "typed",
+      [() => p.put("src/types.ts", 'import { Impl } from "./impl";\nexport type Store = Impl;\n'), saved],
+      [() => p.put("src/types.ts", 'import { Impl } from "./impl";\ntype Store = Impl;\n'), []],
+      [() => p.put("src/types.ts", "export const Store = make();\n"), saved],
+      [() => p.remove("src/types.ts"), []],
+    );
+  });
+
+  it("a state of the version before, which kept interfaces only, is read again without being asked [state-version-7]", () => {
+    const p = egr.indexed({
+      "src/impl.ts": "export class Impl { save() {} }\n",
+      "src/types.ts": 'import { Impl } from "./impl";\nexport type Store = Impl;\n',
+      "src/a.ts": 'import { Store } from "@org/core";\nexport function typed(s: Store) { s.save(); }\n',
+    });
+    const statePath = p.db.replace(/\.db$/, "") + ".incremental-state.json";
+    const state = JSON.parse(readFileSync(statePath, "utf8")) as { version: number; roots: Record<string, { files: Record<string, { exports?: string[] }> }> };
+    expect(state.version).toBe(STATE_VERSION);
+    const files = Object.values(state.roots).flatMap((r) => Object.values(r.files));
+    expect(files.flatMap((f) => f.exports ?? []).sort()).toEqual(["Impl", "Store", "typed"]);
+    for (const f of files) delete f.exports;
+    writeFileSync(statePath, JSON.stringify({ ...state, version: 7 }));
+    p.put("src/other.ts", "export const other = 1;\n");
+    expect(p.index("--incremental")).toContain(`older egr (state version 7, now ${STATE_VERSION}), so every file is parsed again`);
+    expect(answers(p, "typed")).toEqual({ typed: ["src/impl.ts#Impl.save"] });
+  });
 });

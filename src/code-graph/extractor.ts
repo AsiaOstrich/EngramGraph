@@ -63,7 +63,7 @@ import {
   OWN_RECEIVERS,
   SUPER_RECEIVER,
 } from "./tag-query-engine.js";
-import { ClassIndex } from "./class-resolve.js";
+import { ClassIndex, type NoLinkReason } from "./class-resolve.js";
 import { DECLARED_UNKNOWN, defaultExportName, readClasses, type ClassFact } from "./receiver-type.js";
 export { OWN_RECEIVERS };
 import { extractImportBindings, importFamilyOf, type ImportBinding } from "./import-bindings.js";
@@ -386,8 +386,8 @@ export interface Extraction {
   classNames: Array<[string, string]>;
   /** What the module gives under a name, where not simply its own of that name (`ClassReading.exportRefs`). */
   exportRefs: Array<[string, string]>;
-  /** The names under which the file exports an interface (`ClassReading.interfaces`). */
-  interfaces: string[];
+  /** Every name the file exports (`ClassReading.exports`). */
+  exports: string[];
   /** A TypeScript / JavaScript file without `import` / `export`: its classes are visible to every other script. */
   script: boolean;
   /** The name the file exports as its default, so that `import C from "./c"` can find the class. */
@@ -679,7 +679,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
 
   const importBindings = extractImportBindings(language, tree.rootNode);
 
-  return { nodes, defines, implementsEdges, rawCalls, classes: reading.classes, classNames: reading.classNames, exportRefs: reading.exportRefs, interfaces: reading.interfaces, script: isScript(language, tree.rootNode, source), ...(defaultExport !== undefined ? { defaultExport } : {}), orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
+  return { nodes, defines, implementsEdges, rawCalls, classes: reading.classes, classNames: reading.classNames, exportRefs: reading.exportRefs, exports: reading.exports, script: isScript(language, tree.rootNode, source), ...(defaultExport !== undefined ? { defaultExport } : {}), orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
 }
 
 /**
@@ -723,7 +723,7 @@ type CallTarget =
   /** This function. `local` when the file's own names led there, not the class. */
   | { kind: "link"; to: string; tier: CallResolutionTier; local: boolean }
   /** No function is known to be meant, and no other function of the name may be taken for it. */
-  | { kind: "none" }
+  | { kind: "none"; why: NoLinkReason }
   /** Several methods of the file carry the name; only an import that names one (`util.render()`) may pick. */
   | { kind: "several" }
   /** Not in this file. `weak`, `noMethod`: as in {@link Outcome}, for the match against the whole project. */
@@ -739,7 +739,7 @@ function resolveCall(ix: NameIndex, f: FileFacts, from: string, callee: string, 
   if (receiver !== undefined) {
     const outcome = ix.classes.resolve(f, callee, receiver, receiverType, receiver === SUPER_RECEIVER);
     if (outcome.kind === "link") return { kind: "link", to: outcome.to, tier: outcome.weak ? "method-name-only" : outcome.file === f ? "same-file" : "import", local: false };
-    if (outcome.kind === "none") return { kind: "none" };
+    if (outcome.kind === "none") return outcome;
     weak = outcome.weak === true;
     noMethod = outcome.noMethod === true;
     if (outcome.notHere) return { kind: "elsewhere", weak, noMethod };
@@ -845,6 +845,11 @@ export interface ProjectExtraction {
   unresolved: number;
   /** The skipped call sites that a function of the project could be the callee of, by name (see {@link DroppedCalls}). */
   droppedCalls: DroppedCalls;
+  /**
+   * The call sites on a receiver that were left without an edge although a function of the name may exist, because
+   * something says that it is not meant ({@link NoLinkReason}), counted by what says so.
+   */
+  notLinked: Partial<Record<NoLinkReason, number>>;
   /** Per-file raw parse-health, one entry per input file (XSPEC-334 R1b). */
   parseHealth: FileParseHealth[];
   /** Languages skipped for want of a grammar (XSPEC-365 R2). Empty is normal. */
@@ -933,8 +938,8 @@ export interface FileFacts {
   defaultExport?: string;
   /** {@link Extraction.exportRefs}. Absent when there is none. */
   exportRefs?: Array<[string, string]>;
-  /** {@link Extraction.interfaces}. Absent when there is none. */
-  interfaces?: string[];
+  /** {@link Extraction.exports}. Absent when there is none. */
+  exports?: string[];
   /**
    * Callee names of call sites with no enclosing function, with how many sites each: `[callee, count]` (see
    * {@link Extraction.orphanCalls}). Absent when there are none, and in state an older egr wrote (which the state
@@ -986,7 +991,7 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     ...(ex.script && ex.classes.length > 0 ? { script: true as const } : {}),
     ...(ex.defaultExport !== undefined ? { defaultExport: ex.defaultExport } : {}),
     ...(ex.exportRefs.length > 0 ? { exportRefs: ex.exportRefs } : {}),
-    ...(ex.interfaces.length > 0 ? { interfaces: ex.interfaces } : {}),
+    ...(ex.exports.length > 0 ? { exports: ex.exports } : {}),
     ...(orphanCounts.size > 0 ? { orphanCalls: [...orphanCounts] } : {}),
     ...(ex.importBindings.length > 0 ? { bindings: ex.importBindings } : {}),
     imports: ex.rawImports.map((i) => i.target),
@@ -1007,6 +1012,8 @@ export interface ResolvedEdges {
   unresolved: number;
   /** The call sites no edge stands for, by callee name — see {@link DroppedCalls}. */
   dropped: DroppedCalls;
+  /** The call sites that no function of the name may be taken for, by what says so. */
+  notLinked: Partial<Record<NoLinkReason, number>>;
 }
 
 /**
@@ -1087,6 +1094,7 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
   const resolved: Array<{ from: string; to: string; tier: CallResolutionTier; count: number }> = [];
   let ambiguous = 0;
   let unresolved = 0;
+  const notLinked: ResolvedEdges["notLinked"] = {};
   // a Map: `toString` and `constructor` are names of every object
   const dropped = new Map<string, DroppedCalls[string]>();
   const drop = (name: string, kind: "ambiguous" | "topLevel" | "linked", count: number): void => {
@@ -1112,6 +1120,7 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
       // The class of the receiver first, before any match by name alone; then the file's own names.
       const target = resolveCall(index, f, from, callee, receiver, outside && receiver !== undefined ? DECLARED_UNKNOWN : receiverType);
       if (target.kind === "none") {
+        notLinked[target.why] = (notLinked[target.why] ?? 0) + count;
         // `droppedCalls` keeps it where some function of the project has the name: that function may be the one
         if (outside || (!globalIndex.has(callee) && classes.methodsNamed(f, callee) === 0)) unresolved += count;
         else {
@@ -1221,7 +1230,7 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
       imports.push({ label: "IMPORTS", fromLabel: "Module", from: idOfPath.get(file)!, toLabel: "Module", to: idOfPath.get(resolvedPath)! });
     }
   }
-  return { calls, imports, ambiguous, unresolved, dropped: Object.fromEntries(dropped) };
+  return { calls, imports, ambiguous, unresolved, dropped: Object.fromEntries(dropped), notLinked };
 }
 
 /** What {@link extractProjectDetailed} returns beyond a {@link ProjectExtraction}. */
@@ -1437,7 +1446,7 @@ export function extractProjectDetailed(files: ProjectFile[], opts: DetailedExtra
 
   // Cross-file CALLS / IMPORTS: one resolution over every file's facts, the
   // freshly parsed and (with `reuse`) the reused alike.
-  const { calls, imports: importEdges, ambiguous, unresolved, dropped } = resolveFacts(facts, opts.root);
+  const { calls, imports: importEdges, ambiguous, unresolved, dropped, notLinked } = resolveFacts(facts, opts.root);
 
   const fnCount = facts.reduce((n, f) => n + f.fnIds.length, 0);
   const classCount = facts.reduce((n, f) => n + f.classIds.length, 0);
@@ -1460,6 +1469,7 @@ export function extractProjectDetailed(files: ProjectFile[], opts: DetailedExtra
     ambiguous,
     unresolved,
     droppedCalls: dropped,
+    notLinked,
     parseHealth,
     skippedLanguages: [...skipped.values()],
     skippedUnrecognized: [...unrecognized.entries()].map(([ext, files]) => ({ ext, files })),

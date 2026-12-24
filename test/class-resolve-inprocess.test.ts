@@ -93,6 +93,7 @@ class Zed:
     ).toEqual([
       "Both.diamond -> a.py#Right.who 0.8",
       "Both.second -> a.py#Right.who 0.8",
+      "Hidden.past_ext -> a.py#Root.late 0.4",
       "Known.past_abc -> a.py#Root.late 0.8",
       "Mixin.template -> a.py#Uses.hook 0.4",
     ]);

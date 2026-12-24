@@ -181,7 +181,7 @@ class Outer:
 });
 
 describe("a parent from outside the project", () => {
-  it("what stands behind it is not picked, what is sure to stand before it is [parent-outside-order]", () => {
+  it("what stands before it is sure, what stands behind it is a guess [parent-outside-order]", () => {
     const p = egr.indexed({
       "m.py": `from ext import Ext
 
@@ -212,8 +212,9 @@ class Before(First, Ext):
         return self.rooted()
 `,
     });
-    expect(sent(p, "via_super_behind", "save")).toEqual([]);
-    expect(sent(p, "via_self_behind", "save")).toEqual([]);
+    // `Ext` may have a `save` of its own: the project's is a guess
+    expect(sent(p, "via_super_behind", "save")).toEqual(["m.py#First.save"]);
+    expect(sent(p, "via_self_behind", "save")).toEqual(["m.py#First.save"]);
     expect(sent(p, "via_super_before", "save")).toEqual(["m.py#First.save"]);
     expect(sent(p, "via_grandparent", "rooted")).toEqual(["m.py#Root.rooted"]);
   });
@@ -399,7 +400,8 @@ class Whole(Mixin, Base):
     expect(sent(p, "via_template", "make")).toEqual(["m.py#KidOne.make"]);
     expect(sent(p, "via_two", "pick")).toEqual([]);
     expect(sent(p, "setup", "setup")).toEqual(["m.py#Base.setup"]);
-    expect(sent(p, "via_none", "close")).toEqual([]);
+    // `Mixin` has no `close`, nor has a class that extends it: by the method's name alone
+    expect(sent(p, "via_none", "close")).toEqual(["m.py#Unrelated.close"]);
   });
 });
 
@@ -503,12 +505,15 @@ class Zed:
   });
 });
 
-/** `caller` calls `send` on something a name that also names a class leads to; no edge to a `send` may come of it. */
+/** Each caller calls `send` on something a name that also names a class leads to, and the class is not what it means. */
 interface Hidden {
   id: string;
   what: string;
   files: Record<string, string>;
+  /** No edge to a `send` may come of it. */
   callers: string[];
+  /** What the name means cannot be told, so the call goes by the method's name: caller -> the one `send` there is. */
+  byName?: Record<string, string>;
   /** Another function that means the class itself: its edge has to stay. */
   still?: [string, string];
 }
@@ -565,7 +570,8 @@ def real():
     return Client().send()
 `,
     },
-    callers: ["by_param", "by_variable", "by_import", "by_import_var", "by_import_static", "by_def", "by_loop", "by_type_param"],
+    callers: ["by_import", "by_import_var", "by_import_static"],
+    byName: { by_param: "m.py#Client.send", by_variable: "m.py#Client.send", by_def: "m.py#Client.send", by_loop: "m.py#Client.send", by_type_param: "m.py#Client.send" },
     still: ["real", "m.py#Client.send"],
   },
   {
@@ -584,7 +590,8 @@ export function real() { return new Client().send(); }
 export function afterBlock(on: boolean, lib: any) { if (on) { const Client = lib.make(); Client.other(); } return new Client().send(); }
 `,
     },
-    callers: ["byParam", "byVariable", "byVariableStatic", "byPattern", "byFunction", "byTypeParam", "byBlock"],
+    callers: [],
+    byName: { byParam: "m.ts#Client.send", byVariable: "m.ts#Client.send", byVariableStatic: "m.ts#Client.send", byPattern: "m.ts#Client.send", byFunction: "m.ts#Client.send", byTypeParam: "m.ts#Client.send", byBlock: "m.ts#Client.send" },
     still: ["afterBlock", "m.ts#Client.send"],
   },
   {
@@ -677,7 +684,8 @@ export class Holder {
 }
 `,
     },
-    callers: ["viaLiteral", "viaThis"],
+    callers: ["viaThis"],
+    byName: { viaLiteral: "m.ts#Repo.send" },
     still: ["real", "m.ts#Repo.send"],
   },
   {
@@ -710,7 +718,8 @@ def fallback():
       "use.py": "from a import Client\n\n\ndef through_import():\n    return Client().send()\n",
       "use2.py": "from b import Client\n\n\ndef through_fallback():\n    return Client().send()\n",
     },
-    callers: ["rebound", "fallback", "through_import", "through_fallback"],
+    callers: ["through_import", "through_fallback"],
+    byName: { rebound: "a.py#Client.send", fallback: "b.py#Client.send" },
   },
   {
     id: "hidden-not-found",
@@ -765,6 +774,12 @@ describe("a name that is not the class of that name", () => {
     it(`${c.what} [${c.id}]`, () => {
       const p = egr.indexed(c.files);
       for (const caller of c.callers) expect(sent(p, caller), caller).toEqual([]);
+      const { fragment } = extractProject(Object.entries(c.files).map(([path, source]) => ({ path, source })));
+      for (const [caller, to] of Object.entries(c.byName ?? {})) {
+        expect(sent(p, caller), caller).toEqual([to]);
+        // `egr callees` does not print that this is a match of the name alone
+        expect(fragment.edges.filter((e) => e.to === to && /[^#.]+$/.exec(e.from)?.[0] === caller).map((e) => e.properties?.confidence), caller).toEqual([0.4]);
+      }
       if (c.still) expect(sent(p, c.still[0])).toEqual([c.still[1]]);
     });
   }
@@ -1078,9 +1093,15 @@ ${line}    return Client().send()
     });
     p.index();
     expect(sent(p, "go", "save")).toEqual(["base.py#Root.save"]);
-    p.put("base.py", "from ext import Ext\n\n\nclass Root:\n    def save(self):\n        return 1\n\n\nclass Base(Ext, Root):\n    pass\n");
+    const base = (parents: string): string => `from ext import Ext\n\n\nclass Root:\n    def save(self):\n        return 1\n\n\nclass Base(${parents}):\n    pass\n`;
+    p.put("base.py", base("Ext"));
     expect(p.index("--incremental")).toContain("incremental: 1 file(s) parsed");
     expect(sent(p, "go", "save")).toEqual([]);
+    same(p, ["go"]);
+    // with a class of the project behind the one from outside
+    p.put("base.py", base("Ext, Root"));
+    expect(p.index("--incremental")).toContain("incremental: 1 file(s) parsed");
+    expect(sent(p, "go", "save")).toEqual(["base.py#Root.save"]);
     same(p, ["go"]);
   });
 });

@@ -44,6 +44,7 @@ import { posix } from "node:path";
 
 import type { FileFacts } from "./extractor.js";
 import { importFamilyOf, type ImportBinding, type ImportFamily } from "./import-bindings.js";
+import { nodeModule } from "./not-the-projects.js";
 
 /** The per-batch lookup tables the resolution reads; build once per {@link resolveFacts} call. */
 export interface ImportIndex {
@@ -53,8 +54,8 @@ export interface ImportIndex {
   fnIds: Map<FileFacts, Set<string>>;
   /** The names that mean a class in the file's module itself: not a class inside another class or a function. */
   classNames: Map<FileFacts, Set<string>>;
-  /** The names under which TypeScript files of the batch export an interface. */
-  interfaces: Set<string>;
+  /** Every name a TypeScript / JavaScript file of the batch exports (`FileFacts.exports`). */
+  exported: Set<string>;
   /** What modules give under a name that is not simply their own (`FileFacts.exportRefs`). */
   given: Map<FileFacts, Given>;
   /**
@@ -131,8 +132,9 @@ export function buildImportIndex(facts: readonly FileFacts[], root?: string): Im
     if (start > 0) add(parts.slice(start).join("."), f);
   }
   const rootPackage = root !== undefined && packageDirs.has(".") ? root.split(/[\\/]/).filter((p) => p !== "") : [];
-  const interfaces = new Set(facts.flatMap((f) => f.interfaces ?? []));
-  return { byPath, pythonModules, fnIds, classNames, given, interfaces, pythonNames, ...(rootPackage.length > 0 ? { rootPackage } : {}) };
+  const exported = new Set<string>();
+  for (const f of facts) for (const name of f.exports ?? []) exported.add(name);
+  return { byPath, pythonModules, fnIds, classNames, given, exported, pythonNames, ...(rootPackage.length > 0 ? { rootPackage } : {}) };
 }
 
 // -- spec -> file ---------------------------------------------------------------------------------------------------
@@ -381,6 +383,8 @@ export interface ClassImport {
   asked: string;
   /** `asked`, but for a default export, which has no name, the file's own for it; `undefined` for a whole module. */
   called: string | undefined;
+  /** The names taken from the module, `N` and `C` for `N.C`; none for its default export or all of it, which have no name in it. */
+  names: string[];
 }
 
 export function importOf(from: FileFacts, name: string, exact?: ImportBinding): ClassImport | undefined {
@@ -389,7 +393,7 @@ export function importOf(from: FileFacts, name: string, exact?: ImportBinding): 
   if (!b || b === "conflict") return undefined;
   // `require("events")` takes the module as a whole (`=`), which a default import does as well
   const asked = rest.at(-1) ?? (b[2].startsWith("=") ? b[2].slice(1) || "default" : b[2]);
-  return { spec: b[1], asked, called: asked === "" ? undefined : asked === "default" ? b[0] : asked };
+  return { spec: b[1], asked, called: asked === "" ? undefined : asked === "default" ? b[0] : asked, names: [b[2].replace(/^=/, ""), ...rest].filter((n) => n !== "" && n !== "default") };
 }
 
 /** A definition of a module: see {@link Exported} for `ref`. */
@@ -405,6 +409,16 @@ const definitionOf = (hit: Exported | undefined): Definition | undefined =>
 /** The class or function a module of the project gives under a name; the one it exports as its default for `"default"`. */
 export function exportedBy(ix: ImportIndex, module: FileFacts, name: string): Definition | undefined {
   return definitionOf(lookupExport(ix, module, name, 0, new Set(), true));
+}
+
+/**
+ * Whether an import names one of Node.js's own modules (`node:fs`, `events`), which is no file of the project. Without
+ * `node:`, a file of the project that the path can stand for comes first (`events.ts` where `baseUrl` is set).
+ */
+export function isNodeModule(ix: ImportIndex, spec: string): boolean {
+  const known = nodeModule(spec);
+  if (known !== "usual") return known === "certain";
+  return filesByTail(ix, spec).length === 0 && filesByTail(ix, `./${spec}`).length === 0;
 }
 
 /** What `require` of a module gives under `name`; `=` for all of it. */

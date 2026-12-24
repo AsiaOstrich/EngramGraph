@@ -85,8 +85,11 @@ import { grammarVersions, type ParseManifest } from "./parse-manifest.js";
  * 7: a file keeps what it exports under other names (`FileFacts.exportRefs`) and the interfaces it exports, and what a
  * class extends says more than "cannot be told". An older state has none of it: unchanged files would keep lacking the
  * edges that need it.
+ * 8: a file keeps every name it exports (`FileFacts.exports`), not its interfaces only: whether a type taken from a package
+ * is somebody else's depends on it. What the left side of `X["key"] = v` and the types `Pick`, `Omit`, `Awaited` and
+ * `InstanceType` say is read differently too, so the calls an older egr kept are not what this one reads.
  */
-export const STATE_VERSION = 7;
+export const STATE_VERSION = 8;
 
 /** One index root's remembered facts. */
 export interface RootState {

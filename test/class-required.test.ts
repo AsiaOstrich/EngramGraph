@@ -259,13 +259,14 @@ describe("--incremental gives what a rebuild gives", () => {
       p.index("--clean");
       expect(p.callees("go")).toEqual(expected);
     };
-    expect(p.callees("go")).toEqual([]);
+    // a parent that cannot be found leaves the method's name, which one function of the project has
+    expect(p.callees("go")).toEqual(["zed.js#Zed.save"]);
     step(() => p.put("base.js", base("Base")), ["base.js#Base.save"]);
     step(() => p.put("base.js", base("Other")), ["base.js#Other.save"]);
     step(() => {
       p.remove("base.js");
       p.put("base/index.js", base("Base"));
     }, ["base/index.js#Base.save"]);
-    step(() => p.remove("base/index.js"), []);
+    step(() => p.remove("base/index.js"), ["zed.js#Zed.save"]);
   });
 });
