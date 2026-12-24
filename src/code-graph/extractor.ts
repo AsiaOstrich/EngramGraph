@@ -386,6 +386,8 @@ export interface Extraction {
   classNames: Array<[string, string]>;
   /** What the module gives under a name, where not simply its own of that name (`ClassReading.exportRefs`). */
   exportRefs: Array<[string, string]>;
+  /** The names under which the file exports an interface (`ClassReading.interfaces`). */
+  interfaces: string[];
   /** A TypeScript / JavaScript file without `import` / `export`: its classes are visible to every other script. */
   script: boolean;
   /** The name the file exports as its default, so that `import C from "./c"` can find the class. */
@@ -677,7 +679,7 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
 
   const importBindings = extractImportBindings(language, tree.rootNode);
 
-  return { nodes, defines, implementsEdges, rawCalls, classes: reading.classes, classNames: reading.classNames, exportRefs: reading.exportRefs, script: isScript(language, tree.rootNode, source), ...(defaultExport !== undefined ? { defaultExport } : {}), orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
+  return { nodes, defines, implementsEdges, rawCalls, classes: reading.classes, classNames: reading.classNames, exportRefs: reading.exportRefs, interfaces: reading.interfaces, script: isScript(language, tree.rootNode, source), ...(defaultExport !== undefined ? { defaultExport } : {}), orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
 }
 
 /**
@@ -931,6 +933,8 @@ export interface FileFacts {
   defaultExport?: string;
   /** {@link Extraction.exportRefs}. Absent when there is none. */
   exportRefs?: Array<[string, string]>;
+  /** {@link Extraction.interfaces}. Absent when there is none. */
+  interfaces?: string[];
   /**
    * Callee names of call sites with no enclosing function, with how many sites each: `[callee, count]` (see
    * {@link Extraction.orphanCalls}). Absent when there are none, and in state an older egr wrote (which the state
@@ -982,6 +986,7 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     ...(ex.script && ex.classes.length > 0 ? { script: true as const } : {}),
     ...(ex.defaultExport !== undefined ? { defaultExport: ex.defaultExport } : {}),
     ...(ex.exportRefs.length > 0 ? { exportRefs: ex.exportRefs } : {}),
+    ...(ex.interfaces.length > 0 ? { interfaces: ex.interfaces } : {}),
     ...(orphanCounts.size > 0 ? { orphanCalls: [...orphanCounts] } : {}),
     ...(ex.importBindings.length > 0 ? { bindings: ex.importBindings } : {}),
     imports: ex.rawImports.map((i) => i.target),

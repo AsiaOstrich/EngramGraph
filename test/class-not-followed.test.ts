@@ -102,6 +102,43 @@ export function itself() { return Client.open(); }
     expect(p.callers("save")).toEqual([]);
   });
 
+  // The one rule where no second method of the name can stand by: what is at stake is whether the name may be matched
+  // at all. So each case is a pair, with the interface and without it.
+  it("an interface the project exports, taken by a package name, still leads by the method's name [interface-by-package]", () => {
+    const disk = 'export class Disk { load() {} flush() {} close() {} }\n';
+    const use = `import type { Store } from "@org/core";
+import type Sink from "@org/core";
+import type { Door } from "@org/core";
+export function named(s: Store) { s.load(); }
+export function byDefault(s: Sink) { s.flush(); }
+export function renamed(d: Door) { d.close(); }
+`;
+    const p = egr.indexed({
+      "packages/core/src/types.ts": "export interface Store { load(): void }\nexport default interface Sink { flush(): void }\ninterface Gate { close(): void }\nexport type { Gate as Door };\n",
+      "packages/disk/src/disk.ts": disk,
+      "packages/app/src/use.ts": use,
+    });
+    expect(answers(p, "named", "byDefault", "renamed")).toEqual({
+      named: ["packages/disk/src/disk.ts#Disk.load"],
+      byDefault: ["packages/disk/src/disk.ts#Disk.flush"],
+      renamed: ["packages/disk/src/disk.ts#Disk.close"],
+    });
+    // no interface of the names, or one no other file can import: somebody else's types
+    p.put("packages/core/src/types.ts", "interface Store { load(): void }\nexport const other = 1;\n");
+    p.index("--incremental");
+    expect(answers(p, "named", "byDefault", "renamed")).toEqual({ named: [], byDefault: [], renamed: [] });
+  });
+
+  it("an interface is no class: a class that extends the package's still gets nothing by the name [interface-not-a-parent]", () => {
+    const p = egr.indexed({
+      "src/types.ts": "export interface Component { render(): void }\n",
+      "src/store.ts": "export class Store { setState() {} }\n",
+      "src/view.ts": 'import { Component } from "react";\nexport class View extends Component { go() { this.setState(); } }\n',
+    });
+    expect(answers(p, "go")).toEqual({ go: [] });
+    expect(p.callers("setState")).toEqual([]);
+  });
+
   it("Python: a parent from outside the project, and a method of the name in a class that has nothing to do with it [outside-parent-python]", () => {
     const p = egr.indexed({
       "b.py": "class B:\n    def save(self):\n        return 1\n",

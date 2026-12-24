@@ -53,6 +53,8 @@ export interface ImportIndex {
   fnIds: Map<FileFacts, Set<string>>;
   /** The names that mean a class in the file's module itself: not a class inside another class or a function. */
   classNames: Map<FileFacts, Set<string>>;
+  /** The names under which TypeScript files of the batch export an interface. */
+  interfaces: Set<string>;
   /** What modules give under a name that is not simply their own (`FileFacts.exportRefs`). */
   given: Map<FileFacts, Given>;
   /**
@@ -129,7 +131,8 @@ export function buildImportIndex(facts: readonly FileFacts[], root?: string): Im
     if (start > 0) add(parts.slice(start).join("."), f);
   }
   const rootPackage = root !== undefined && packageDirs.has(".") ? root.split(/[\\/]/).filter((p) => p !== "") : [];
-  return { byPath, pythonModules, fnIds, classNames, given, pythonNames, ...(rootPackage.length > 0 ? { rootPackage } : {}) };
+  const interfaces = new Set(facts.flatMap((f) => f.interfaces ?? []));
+  return { byPath, pythonModules, fnIds, classNames, given, interfaces, pythonNames, ...(rootPackage.length > 0 ? { rootPackage } : {}) };
 }
 
 // -- spec -> file ---------------------------------------------------------------------------------------------------

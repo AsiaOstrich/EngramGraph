@@ -95,6 +95,8 @@ export interface ClassReading {
    * `["?", ""]`; `["*", spec]` says all that `spec` exports is among this module's.
    */
   exportRefs: Array<[string, string]>;
+  /** The names under which the file exports an interface (TypeScript). */
+  interfaces: string[];
   /** The class of the receiver of a call node (`call_expression`, Python `call`) to `callee`. */
   receiverType(call: Parser.SyntaxNode, callee: string): string | undefined;
 }
@@ -1155,6 +1157,26 @@ class Bindings {
     return /^[?~*]/.test(ref) ? undefined : ref;
   }
 
+  /** See {@link ClassReading.interfaces}. */
+  exportedInterfaces(): string[] {
+    const declared = new Set(this.of("interface_declaration").flatMap((n) => n.childForFieldName("name")?.text ?? []));
+    if (declared.size === 0) return [];
+    const out = new Set<string>();
+    for (const statement of this.root.namedChildren) {
+      if (statement.type !== "export_statement" || statement.childForFieldName("source")) continue;
+      let declaration = statement.childForFieldName("declaration");
+      if (declaration?.type === "ambient_declaration") declaration = declaration.namedChild(0);
+      if (declaration?.type === "interface_declaration") out.add(declaration.childForFieldName("name")!.text);
+      const value = statement.childForFieldName("value");
+      if (value && declared.has(value.text)) out.add(value.text);
+      for (const specifier of statement.namedChildren.find((c) => c.type === "export_clause")?.namedChildren ?? []) {
+        const local = specifier.childForFieldName("name")?.text;
+        if (local !== undefined && declared.has(local)) out.add(specifier.childForFieldName("alias")?.text ?? local);
+      }
+    }
+    return [...out];
+  }
+
   /** See {@link ClassReading.exportRefs}. */
   exportRefs(): Array<[string, string]> {
     if (this.family === "python") {
@@ -1251,7 +1273,7 @@ class Bindings {
   }
 }
 
-const NOTHING: ClassReading = { classes: [], classNames: [], exportRefs: [], receiverType: () => undefined };
+const NOTHING: ClassReading = { classes: [], classNames: [], exportRefs: [], interfaces: [], receiverType: () => undefined };
 
 /** What {@link readClasses} is given of a file: its tree and the definitions the tag query found in it. */
 export interface ClassSource {
@@ -1281,6 +1303,7 @@ export function readClasses(file: ClassSource): ClassReading {
   });
   const classNames = bindings.moduleClassNames();
   const exportRefs = bindings.exportRefs();
+  const interfaces = family === "ecmascript" ? bindings.exportedInterfaces() : [];
   const methodsOf = new Map(classes.map((c) => [c[0], new Set(c[2].map((m) => (typeof m === "string" ? m : m[0])))]));
   return {
     // read it after the receivers: a call can be the first to use a name that has several classes
@@ -1289,6 +1312,7 @@ export function readClasses(file: ClassSource): ClassReading {
     },
     classNames,
     exportRefs,
+    interfaces,
     receiverType(call, callee) {
       // down from the call, not up from the name: `.parent` walks the tree from its root
       const object = call.childForFieldName("function")?.childForFieldName("object");

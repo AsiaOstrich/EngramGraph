@@ -225,7 +225,8 @@ export class ClassIndex {
    * What a class taken from a package name or a path alias is (TypeScript, JavaScript). Nothing here says whether such a
    * module is one of the project's, so the class's own name has to: the project's one class of that name may well be it.
    * Of several, the one the file that the specifier ends like gives. When the project has neither a class of the name nor
-   * such a file, the class is somebody else's (`import { Component } from "react"`).
+   * such a file, the class is somebody else's (`import { Component } from "react"`), unless the project exports an
+   * interface of the name: then nothing is told (`import type { Store } from "@org/core"`).
    */
   private byItsName({ spec, asked, called }: ClassImport, depth: number): Target {
     const named = called === undefined ? [] : this.classesNamed(called);
@@ -236,7 +237,8 @@ export class ClassIndex {
     if (target?.kind === "open") return target;
     const cls = target ? (target.kind === "class" ? target.cls : undefined) : hit && this.ofModule(hit.file, hit.name, depth);
     if (cls) return { kind: "class", cls: { ...cls, weak: true } };
-    return named.length === 0 && files.length === 0 ? { kind: "outside", name: `${spec}.${called ?? ""}` } : { kind: "unknown" };
+    const own = named.length > 0 || files.length > 0 || (called !== undefined && this.imports.interfaces.has(called));
+    return own ? { kind: "unknown" } : { kind: "outside", name: `${spec}.${called ?? ""}` };
   }
 
   private follow(f: FileFacts, ref: string, depth = 0): Target {
