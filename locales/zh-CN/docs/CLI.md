@@ -175,7 +175,7 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   Python 多重继承按 Python 的顺序查找。
 - `new C().x()`、`C().x()`、`C.x()`，类有写明的局部变量或参数（`const o = new C()`、`o = C()`、
   `o: C`、`C | null`、`Optional[C]`、`Union[C, None]`、`Type[C]`、`Readonly<C>`、`Partial<C>`、
-  `Mocked<C>`），以及字段类有写明的 `this.f.x()` / `self.f.x()`
+  `Pick<C, K>`、`Omit<C, K>`、`Awaited<C>`、`InstanceType<typeof C>`、`Mocked<C>`），以及字段类有写明的 `this.f.x()` / `self.f.x()`
   （Python 也包括类体里的标注 `f: C`），连到 `C`（或 `C` 所继承类）的方法。
   变量或字段有类型标注、又被写入不止一次时，用标注的类。`Any` 与 `object` 等于没有标注。
   只是把方法重新 bind 的写法（`this.x = this.x.bind(this)`）不算字段。
@@ -183,15 +183,24 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   名叫 `C` 的参数、变量、函数内 import 或类型参数，会遮住外层的类 `C`。
   `let`、`const` 属于它所在的块，`var` 属于整个函数。
 
-下列情况一个方法都不挑；项目里有同名函数时记为 `ambiguous`：
+只有在有根据说“指的不是项目的函数 `x`”时，调用才不连；项目里有同名函数时记为 `ambiguous`。根据有这些：
 
-- 类已知，而它与它继承的类都没有方法 `x`；
-- 父类当中，项目外的类排在前面：它自己可能就有 `x`（`class T(Ext, Mixin)` 的 `super().x()`）。
-  确定排在它前面的仍然会找到；Python 的 `object`、`ABC`、`Generic`、`Protocol` 与 `unittest.TestCase`
-  没有该方法时，会越过它们继续找；
-- `C` 被不是类的东西遮住；或在同一个作用域里既是类又是别的东西（`C = wrap(C)`，或
-  `try: from fast import C` 而 `except` 里另有类）；或是从项目外 import 的；
-- 同一个作用域里定义了两次的类（`if` / `else`），而只有其中一个有这个方法。
+- 接收者的类（或接收者本身）来自项目外的 Python 模块（`typing` 除外：项目的对象也可以是 `Callable`），
+  或来自 Node.js 自己的模块（`node:fs`、`events`、`fs/promises`）。没有写 `node:` 时，
+  项目里 import 可能指到的文件（`events.ts`）优先；
+- 它是语言内置的类（`Map`、`Promise`、`str`、`ValueError`）；
+- 它是用名称从包导入的，而项目没有导出这个名称（TypeScript、JavaScript，见下文）；
+- 它的类型是 `ReturnType<typeof f>`：egr 不读 `f` 返回什么；
+- 类继承了上述的类，而它的父类当中没有任何项目的类有 `x`。Python 的 `object`、`ABC`、`Generic`、
+  `Protocol` 与 `unittest.TestCase` 没有该方法时，会越过它们继续找；
+- 同一个作用域里定义了两次的类（`if` / `else`），而只有其中一个有这个方法；
+- `super.x()`，而读不出要从哪个类往上找。
+
+类判断不出来，或类已知而没有方法 `x` 时，按名称匹配，`confidence` 是 0.4：`C` 被不是类的东西遮住，
+或在同一个作用域里既是类又是别的东西（`C = wrap(C)`，或 `try: from fast import C` 而 `except` 里另有类）；
+父类找不到；方法是从别处加到类上的（`Object.assign(C.prototype, m)`）。
+排在项目外父类后面的类所定义的方法（`class T(Ext, Mixin)` 的 `super().x()`）也以 `confidence` 0.4 连上，
+因为 `Ext` 自己可能就有 `x`；确定排在 `Ext` 前面的照常连上。
 
 源代码没有写出名称的父类（`extends mk()`、`extends Mix(Base)`、`with_metaclass(Meta, Base)`，或绑定到
 调用结果的名称 `Base = declarative_base()`）可能有任何方法。先在调用实参里的类中查找这个方法；找不到时，
@@ -211,10 +220,13 @@ egr 不读 `tsconfig` 与 `package.json`，所以在 TypeScript、JavaScript 里
 
 - 项目里只有一个同名类：就是它；
 - 有好几个：取路径结尾与导入相同（`lib/base`）的那个文件里的类，这样的文件要刚好一个，否则一个都不挑；
-- 一个都没有：那是别人的类。继承 React `Component` 的类调用 `this.setState()`，
-  不会连到项目里的 `setState`，不论那个名称多唯一。
-  项目导出的接口不会被当成别人的：以它标注的值上的调用按名称匹配，`confidence` 是 0.4。
-  项目的 `type` 别名若这样导入，在 egr 看来与包里的类型相同，所以对它的调用不连；用相对路径导入时才会连。
+- 一个都没有，项目也没有导出其他同名的东西（函数、变量、命名空间、类型、接口、枚举）：那是别人的类。
+  继承 React `Component` 的类调用 `this.setState()`，不会连到项目里的 `setState`，不论那个名称多唯一。
+  项目有导出这个名称，或导入的是 default 或整个模块时，按名称匹配，`confidence` 是 0.4。
+
+已知限制：外部包与工作区里的包在 egr 看来相同，所以项目刚好有一个类 `Client` 时，
+`import { Client } from "pg"` 会被当成项目的 `Client`。另外，接收者的类型是 `ReturnType<typeof f>`、`Function`，
+或在 Python 是项目外的 protocol、mock（`MagicMock`）时，即使调用的真的是项目的函数，也不会连上。
 
 类经由 `require` 导入时，和经由 `import` 一样会追踪：`const B = require("./b")`、
 `const { B } = require("./lib")`、`require("./lib").B` 与 `lib.B`，按模块给出的内容判断（`module.exports = X`、

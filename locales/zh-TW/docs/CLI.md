@@ -175,7 +175,7 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   Python 多重繼承依 Python 的順序找。
 - `new C().x()`、`C().x()`、`C.x()`，類別有寫明的區域變數或參數（`const o = new C()`、`o = C()`、
   `o: C`、`C | null`、`Optional[C]`、`Union[C, None]`、`Type[C]`、`Readonly<C>`、`Partial<C>`、
-  `Mocked<C>`），以及欄位類別有寫明的 `this.f.x()` / `self.f.x()`
+  `Pick<C, K>`、`Omit<C, K>`、`Awaited<C>`、`InstanceType<typeof C>`、`Mocked<C>`），以及欄位類別有寫明的 `this.f.x()` / `self.f.x()`
   （Python 也包括類別本體裡的註記 `f: C`），連到 `C`（或 `C` 所繼承類別）的方法。
   變數或欄位有型別標註、又被寫入不只一次時，用標註的類別。`Any` 與 `object` 等於沒有標註。
   只是把方法重新 bind 的寫法（`this.x = this.x.bind(this)`）不算欄位。
@@ -183,15 +183,24 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   名叫 `C` 的參數、變數、函式內 import 或型別參數，會遮住外層的類別 `C`。
   `let`、`const` 屬於它所在的區塊，`var` 屬於整個函式。
 
-下列情況一個方法都不挑；專案裡有同名函式時記為 `ambiguous`：
+只有在有根據說「指的不是專案的函式 `x`」時，呼叫才不連；專案裡有同名函式時記為 `ambiguous`。根據有這些：
 
-- 類別已知，而它與它繼承的類別都沒有方法 `x`；
-- 父類別當中，專案外的類別排在前面：它自己可能就有 `x`（`class T(Ext, Mixin)` 的 `super().x()`）。
-  確定排在它前面的仍然會找到；Python 的 `object`、`ABC`、`Generic`、`Protocol` 與 `unittest.TestCase`
-  沒有該方法時，會越過它們繼續找；
-- `C` 被不是類別的東西遮住；或在同一個範圍裡既是類別又是別的東西（`C = wrap(C)`，或
-  `try: from fast import C` 而 `except` 裡另有類別）；或是從專案外 import 的；
-- 同一個範圍裡定義了兩次的類別（`if` / `else`），而只有其中一個有這個方法。
+- 接收者的類別（或接收者本身）來自專案外的 Python 模組（`typing` 除外：專案的物件也可以是 `Callable`），
+  或來自 Node.js 自己的模組（`node:fs`、`events`、`fs/promises`）。沒有寫 `node:` 時，
+  專案裡 import 可能指到的檔案（`events.ts`）優先；
+- 它是語言內建的類別（`Map`、`Promise`、`str`、`ValueError`）；
+- 它是用名稱從套件匯入的，而專案沒有匯出這個名稱（TypeScript、JavaScript，見下文）；
+- 它的型別是 `ReturnType<typeof f>`：egr 不讀 `f` 回傳什麼；
+- 類別繼承了上述的類別，而它的父類別當中沒有任何專案的類別有 `x`。Python 的 `object`、`ABC`、`Generic`、
+  `Protocol` 與 `unittest.TestCase` 沒有該方法時，會越過它們繼續找；
+- 同一個範圍裡定義了兩次的類別（`if` / `else`），而只有其中一個有這個方法；
+- `super.x()`，而讀不出要從哪個類別往上找。
+
+類別判斷不出來，或類別已知而沒有方法 `x` 時，依名稱比對，`confidence` 是 0.4：`C` 被不是類別的東西遮住，
+或在同一個範圍裡既是類別又是別的東西（`C = wrap(C)`，或 `try: from fast import C` 而 `except` 裡另有類別）；
+父類別找不到；方法是從別處加到類別上的（`Object.assign(C.prototype, m)`）。
+排在專案外父類別後面的類別所定義的方法（`class T(Ext, Mixin)` 的 `super().x()`）也以 `confidence` 0.4 連上，
+因為 `Ext` 自己可能就有 `x`；確定排在 `Ext` 前面的照常連上。
 
 原始碼沒有寫出名稱的父類別（`extends mk()`、`extends Mix(Base)`、`with_metaclass(Meta, Base)`，或綁到
 呼叫結果的名稱 `Base = declarative_base()`）可能有任何方法。先在呼叫引數裡的類別找這個方法；找不到時，
@@ -211,10 +220,13 @@ egr 不讀 `tsconfig` 與 `package.json`，所以在 TypeScript、JavaScript 裡
 
 - 專案裡只有一個同名類別：就是它；
 - 有好幾個：取路徑結尾與匯入相同（`lib/base`）的那個檔案裡的類別，這樣的檔案要剛好一個，否則一個都不挑；
-- 一個都沒有：那是別人的類別。繼承 React `Component` 的類別呼叫 `this.setState()`，
-  不會連到專案裡的 `setState`，不論那個名稱多唯一。
-  專案匯出的介面不會被當成別人的：以它標註的值上的呼叫依名稱比對，`confidence` 是 0.4。
-  專案的 `type` 別名若這樣匯入，在 egr 看來與套件的型別相同，所以對它的呼叫不連；用相對路徑匯入時才會連。
+- 一個都沒有，專案也沒有匯出其他同名的東西（函式、變數、命名空間、型別、介面、列舉）：那是別人的類別。
+  繼承 React `Component` 的類別呼叫 `this.setState()`，不會連到專案裡的 `setState`，不論那個名稱多唯一。
+  專案有匯出這個名稱，或匯入的是 default 或整個模組時，依名稱比對，`confidence` 是 0.4。
+
+已知限制：外部套件與工作區裡的套件在 egr 看來相同，所以專案剛好有一個類別 `Client` 時，
+`import { Client } from "pg"` 會被當成專案的 `Client`。另外，接收者的型別是 `ReturnType<typeof f>`、`Function`，
+或在 Python 是專案外的 protocol、mock（`MagicMock`）時，即使呼叫的真的是專案的函式，也不會連上。
 
 類別經由 `require` 匯入時，和經由 `import` 一樣會追進去：`const B = require("./b")`、
 `const { B } = require("./lib")`、`require("./lib").B` 與 `lib.B`，依模組給出的內容判斷（`module.exports = X`、

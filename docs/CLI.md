@@ -372,7 +372,8 @@ A call on a receiver goes by the class of the receiver where the source says it
 - `new C().x()`, `C().x()`, `C.x()`, a local variable or parameter whose class is
   written down (`const o = new C()`, `o = C()`, `o: C`, `C | null`,
   `Optional[C]`, `Union[C, None]`, `Type[C]`, `Readonly<C>`, `Partial<C>`,
-  `Mocked<C>`) and `this.f.x()` / `self.f.x()` whose field's class is written
+  `Pick<C, K>`, `Omit<C, K>`, `Awaited<C>`, `InstanceType<typeof C>`, `Mocked<C>`)
+  and `this.f.x()` / `self.f.x()` whose field's class is written
   down (in Python also as an annotation in the class body, `f: C`) go to the
   method of `C`, or of what `C` extends. A variable or field that has an
   annotation and is written more than once is of the annotated class. `Any` and
@@ -384,19 +385,34 @@ A call on a receiver goes by the class of the receiver where the source says it
   hides the class `C` further out. A `let` or `const` belongs to the block it is in,
   a `var` to the function.
 
-No method is picked in these cases, and the call is counted as `ambiguous` when
-the project has a function of the name:
+A call gets no edge only where something says that the project's function `x` is
+not meant. It is then counted as `ambiguous` when the project has a function of the
+name. What says so:
 
-- the class is known and neither it nor what it extends has a method `x`;
-- a class from outside the project comes first among the parents: it may have `x`
-  itself (`class T(Ext, Mixin)` and `super().x()`). What is sure to come before it
-  is still found, and Python's `object`, `ABC`, `Generic`, `Protocol` and
-  `unittest.TestCase` are looked past for a method they do not have;
-- `C` is hidden by something that is not a class, is bound to a class and to
-  something else in one scope (`C = wrap(C)`, `try: from fast import C` with a
-  class in the `except`), or is imported from outside the project;
-- a class defined twice in one scope (`if` / `else`) and only one of the two has
-  the method.
+- the class of the receiver, or the receiver itself, comes from a Python module
+  outside the project (`typing` aside: an object of the project can be a
+  `Callable`), or from a module of Node.js (`node:fs`, `events`, `fs/promises`).
+  Without `node:`, a file of the project that the import can mean (`events.ts`)
+  comes first;
+- it is a class of the language (`Map`, `Promise`, `str`, `ValueError`);
+- it is imported by its name from a package, and the project exports nothing of that
+  name (TypeScript, JavaScript; see below);
+- its type is `ReturnType<typeof f>`: what `f` gives is not read;
+- the class extends one of these, and no class of the project among its parents has
+  `x`. Python's `object`, `ABC`, `Generic`, `Protocol` and `unittest.TestCase` are
+  looked past for a method they do not have;
+- the class is defined twice in one scope (`if` / `else`) and only one of the two has
+  the method;
+- it is `super.x()` and no class can be read to start above.
+
+Where the class cannot be told, or is known and has no method `x`, the call is
+matched by name, with `confidence` 0.4: `C` is hidden by something that is not a
+class, or is bound to a class and to something else in one scope (`C = wrap(C)`,
+`try: from fast import C` with a class in the `except`); a parent cannot be found;
+the method is given to the class from elsewhere (`Object.assign(C.prototype, m)`).
+A method of a class that stands behind a parent from outside the project (`class
+T(Ext, Mixin)` and `super().x()`) is linked with `confidence` 0.4 too, because `Ext`
+may have an `x` itself; what is sure to come before `Ext` is linked as usual.
 
 A parent that the source does not name (`extends mk()`, `extends Mix(Base)`,
 `with_metaclass(Meta, Base)`, or a name bound to what a call returns, `Base =
@@ -425,12 +441,18 @@ goes by its name, with `confidence` 0.4:
 - the project has one class of that name: it is that one;
 - it has several: the one of the file whose path ends like the import (`lib/base`),
   if there is one such file, else none is picked;
-- it has none: the class is somebody else's. `this.setState()` below React's
-  `Component` is then not linked to a `setState` of the project, however unique.
-  An interface the project exports is not taken for somebody else's: a call on a
-  value typed by it is matched by name, with `confidence` 0.4. A `type` alias of
-  the project imported this way looks like a package's to egr, so a call on it is
-  not linked; imported by a relative path, it is.
+- it has none, and exports nothing else of the name either (a function, a variable, a
+  namespace, a type, an interface, an enum): the class is somebody else's.
+  `this.setState()` below React's `Component` is then not linked to a `setState` of
+  the project, however unique. When the project does export the name, or the import
+  is a default import or one of the whole module, the call is matched by name, with
+  `confidence` 0.4.
+
+Known limits: a package from outside and one of the workspace look the same to egr, so
+`import { Client } from "pg"` is taken for the project's `Client` when it has one class
+of that name. And a call that means the project's function gets no edge when its
+receiver is typed `ReturnType<typeof f>`, `Function`, or, in Python, by a protocol or a
+mock from outside the project (`MagicMock`).
 
 A class is followed through `require` as through `import`: `const B =
 require("./b")`, `const { B } = require("./lib")`, `require("./lib").B` and
