@@ -233,10 +233,8 @@ const ECMA_FUNCTION_SCOPES = new Set([
   "method_definition",
 ]);
 const CLASS_NODES = new Set(["class_declaration", "abstract_class_declaration", "class", "class_definition"]);
-// Blocks are not scopes here: the same name given two classes in two blocks of a function is then not told, which
-// costs a link, never a wrong one, and listing every block of every file costs time. The exception is a block that
-// declares a class, or a variable with the name of one ({@link Bindings.blockScope}). A class is a scope for its type
-// parameters and, inside it, its own name.
+// Blocks are not listed here, there are many: only one that declares a class, a `let` or a `const` is a scope
+// ({@link Bindings.blockScope}). A class is a scope for its type parameters and, inside it, its own name.
 const ECMA_SCOPES = new Set([...ECMA_FUNCTION_SCOPES, "for_in_statement", "catch_clause", "class_declaration", "abstract_class_declaration", "class"]);
 /** What decides what `this` is: everything but an arrow function. */
 const THIS_SCOPES = new Set(["program", "function_declaration", "function_expression", "generator_function_declaration", "generator_function", "method_definition", "public_field_definition", "field_definition", "class_static_block"]);
@@ -367,8 +365,8 @@ class Bindings {
   private readonly read = new Map<Write[], string>();
   /** The nodes of {@link ECMA_READ} / {@link PYTHON_READ}, in document order, with their types. */
   private readonly nodes: Array<[string, Parser.SyntaxNode]>;
-  /** Blocks that are scopes after all, see {@link blockScope}. */
-  private readonly blocks: Parser.SyntaxNode[] = [];
+  /** Node id -> a block that is a scope after all, see {@link blockScope}. */
+  private readonly blocks = new Map<number, Parser.SyntaxNode>();
   /** TypeScript / JavaScript: a member of a class body -> the class. */
   private readonly memberOf = new Map<number, ClassNode>();
   /** The names the file imports twice, differently: a reference to one has to say which import. */
@@ -418,7 +416,7 @@ class Bindings {
     let ranges = this.ranges.get(types);
     if (!ranges) {
       let nodes = this.of(...types);
-      if (types === ECMA_SCOPES && this.blocks.length > 0) nodes = [...nodes, ...this.blocks].sort((a, b) => a.startIndex - b.startIndex || b.endIndex - a.endIndex);
+      if (types === ECMA_SCOPES && this.blocks.size > 0) nodes = [...nodes, ...this.blocks.values()].sort((a, b) => a.startIndex - b.startIndex || b.endIndex - a.endIndex);
       this.ranges.set(types, (ranges = new Ranges(nodes)));
     }
     return ranges.around(node);
@@ -443,10 +441,12 @@ class Bindings {
   private blockScope(declaration: Parser.SyntaxNode): Parser.SyntaxNode | null {
     let block = declaration.parent;
     if (block?.type === "export_statement" || block?.type === "ambient_declaration") block = block.parent;
+    // the cases of a `switch` share one scope
+    if (block?.type === "switch_case" || block?.type === "switch_default") block = block.parent;
     if (!block || block.type === "program") return null;
     const fn = this.enclosing(declaration, ECMA_FUNCTION_SCOPES);
     if (fn && fn.childForFieldName("body")?.id === block.id) return null;
-    if (!this.blocks.some((b) => b.id === block.id)) this.blocks.push(block);
+    this.blocks.set(block.id, block);
     return block;
   }
 
@@ -467,9 +467,8 @@ class Bindings {
     // Which blocks are scopes has to be known before anything is put in a scope.
     const lists = this.of("lexical_declaration", "variable_declaration").map((list) => {
       const isVar = list.type === "variable_declaration";
-      const declarators = list.namedChildren.filter((c) => c.type === "variable_declarator").map((d) => ({ d, name: d.childForFieldName("name") }));
-      if (!isVar && declarators.some(({ name }) => name && (name.type === "identifier" ? names.has(name.text) : patternNames(name).some((n) => names.has(n.text))))) this.blockScope(list);
-      return { isVar, declarators };
+      if (!isVar) this.blockScope(list);
+      return { isVar, declarators: list.namedChildren.filter((c) => c.type === "variable_declarator").map((d) => ({ d, name: d.childForFieldName("name") })) };
     });
     const declared = this.classes.filter((c) => c.type !== "class");
     for (const cls of declared) this.blockScope(cls);
@@ -697,7 +696,7 @@ class Bindings {
     const first = scope;
     // No way outward has more steps than the file has nodes: one that does goes in circles, and the file is then
     // reported as failed instead of keeping `egr index` busy for ever.
-    let steps = this.nodes.length + this.blocks.length;
+    let steps = this.nodes.length + this.blocks.size;
     for (; scope; scope = this.enclosing(scope, this.scopeTypes)) {
       if (steps-- < 0) throw new Error(`the scopes around "${name}" do not end`);
       // a class body's names are read in the body itself, not inside its methods

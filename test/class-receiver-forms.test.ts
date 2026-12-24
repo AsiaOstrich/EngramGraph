@@ -196,3 +196,63 @@ class Zed { run() { return 0; } }
     });
   });
 });
+
+describe("a variable a block declares again", () => {
+  it("is the outer one outside that block, and the block's own inside it [block-hides-variable]", () => {
+    const p = egr.indexed({
+      "a.ts": "export class A { run() { return 1; } }\n",
+      "b.ts": "export class B { run() { return 2; } }\n",
+      "zed.ts": "export class Zed { run() { return 0; } }\n",
+      "use.ts": `import { A } from "./a";
+import { B } from "./b";
+const client = new A();
+export function ofModule(q: boolean) { if (q) { const client = new B(); console.log(client); } client.run(); }
+export function ofParameter(c: A, q: boolean) { if (q) { const c = new B(); console.log(c); } c.run(); }
+export function inside(c: A, q: boolean) { if (q) { const c = new B(); c.run(); } }
+export function inLoop(c: A) { for (const c = new B(); ;) { c.run(); break; } }
+export function afterLoop(c: A) { for (const c = new B(); ;) { console.log(c); break; } c.run(); }
+export function inCase(c: A, n: number) { switch (n) { case 1: const c = new B(); console.log(c); break; default: c.run(); } }
+export function afterSwitch(c: A, n: number) { switch (n) { case 1: const c = new B(); console.log(c); } c.run(); }
+export function inTry() { const c = new A(); try { const c = new B(); console.log(c); } catch { c.run(); } }
+export function inCallback(c: A) { [1].forEach(() => { { const c = new B(); console.log(c); } c.run(); }); }
+export function unpacked(c: A, o: { c: B }) { { const { c } = o; console.log(c); } c.run(); }
+export function unpackedInside(c: A, o: { c: unknown }) { { const { c } = o; c.run(); } }
+export function writtenInBlock(q: boolean) { let c: A | B = new A(); if (q) { c = new B(); } c.run(); }
+export function varInBlock(q: boolean) { var c = new A(); if (q) { var c = new B(); } c.run(); }
+`,
+      // the outer one is no `let` or `const`
+      "once/parameter.ts": `import { A } from "../a";
+import { B } from "../b";
+export function onlyParameter(p: A, q: boolean) { if (q) { const p = new B(); console.log(p); } p.run(); }
+export const onlyArrow = (s, q: boolean) => { if (q) { const s = new B(); console.log(s); } s.run(); };
+export function onlyFunction(q: boolean) { if (q) { const helper = new B(); } helper.run(); }
+function helper() {}
+export function onlyLoop(q: A[]) { for (const x of q) { { const x = new B(); console.log(x); } x.run(); } }
+export function onlyInBlock() { { const alone = new B(); console.log(alone); } alone.run(); }
+export function onlyCaught() { try { console.log(); } catch (e) { { const e = new B(); console.log(e); } e.run(); } }
+`,
+    });
+    const a = ["a.ts#A.run"];
+    const b = ["b.ts#B.run"];
+    expect(answers(p, "ofModule", "ofParameter", "inside", "inLoop", "afterLoop", "inCase", "afterSwitch", "inTry", "inCallback", "unpacked", "unpackedInside", "writtenInBlock", "varInBlock")).toEqual({
+      ofModule: a,
+      ofParameter: a,
+      inside: b,
+      inLoop: b,
+      afterLoop: a,
+      inCase: b,
+      afterSwitch: a,
+      inTry: a,
+      inCallback: a,
+      unpacked: a,
+      unpackedInside: [],
+      // two classes: which one is not known
+      writtenInBlock: [],
+      varInBlock: [],
+    });
+    expect(answers(p, "onlyParameter")).toEqual({ onlyParameter: a });
+    const notB = ["onlyInBlock", "onlyArrow", "onlyFunction", "onlyLoop", "onlyCaught"];
+    expect(answers(p, ...notB)).toEqual(all(notB, []));
+    expect(p.callers("run", "--file", "zed.ts")).toEqual([]);
+  });
+});
