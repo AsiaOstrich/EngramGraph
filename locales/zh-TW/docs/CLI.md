@@ -165,6 +165,8 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   不是專案任何 Python 檔用到的目錄名或檔名（所以 namespace package 或 `sys.path` 配置不會被當成專案外）。
   對檔案自己定義的函式做的裸呼叫，仍然連到那個定義。從專案外模組取出一個名稱再在它上面呼叫
   （`from flask import current_app` 後的 `current_app.f()`）不在範圍內：它可能是專案類別的物件。
+  被索引的目錄本身就是套件（裡面有 `__init__.py`）時，以它自己的名稱開頭的模組算專案內：
+  `egr index site-packages/pip` 會把 `pip._internal.x` 讀成 `_internal/x.py`。
 
 原始碼看得出接收者是哪個類別時，對接收者的呼叫依類別解析（Python、TypeScript、JavaScript）：
 
@@ -172,11 +174,14 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   `super.x()` / `super().x()` 從父類別找起。父類別在同一檔內找，也會沿專案內的 import 找；
   Python 多重繼承依 Python 的順序找。
 - `new C().x()`、`C().x()`、`C.x()`，類別有寫明的區域變數或參數（`const o = new C()`、`o = C()`、
-  `o: C`、`C | null`、`Optional[C]`），以及欄位類別有寫明的 `this.f.x()` / `self.f.x()`
+  `o: C`、`C | null`、`Optional[C]`、`Union[C, None]`、`Type[C]`、`Readonly<C>`、`Partial<C>`、
+  `Mocked<C>`），以及欄位類別有寫明的 `this.f.x()` / `self.f.x()`
   （Python 也包括類別本體裡的註記 `f: C`），連到 `C`（或 `C` 所繼承類別）的方法。
-  變數或欄位有型別標註、又被寫入不只一次時，用標註的類別。
+  變數或欄位有型別標註、又被寫入不只一次時，用標註的類別。`Any` 與 `object` 等於沒有標註。
+  只是把方法重新 bind 的寫法（`this.x = this.x.bind(this)`）不算欄位。
 - 名稱 `C` 指哪個類別，依呼叫處外圍的範圍來讀，與語言本身的規則相同。函式內的類別只在那個函式裡有效；
   名叫 `C` 的參數、變數、函式內 import 或型別參數，會遮住外層的類別 `C`。
+  `let`、`const` 屬於它所在的區塊，`var` 屬於整個函式。
 
 下列情況一個方法都不挑；專案裡有同名函式時記為 `ambiguous`：
 
@@ -194,8 +199,17 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 自己的檔案裡有兩個以上名叫 `x` 的類別方法時，一個都不挑：記為 `ambiguous`（`affected-tests` 會說出來），
 除非有 import 指明是哪一個（`util.x()`）。從別的檔案呼叫、而某一個檔案有兩個以上名叫 `x` 的類別方法時也一樣。
 只有一個同名方法時照舊連上。介面不是類別：接收者以介面標註、或以 egr 找不到的類別標註時，依名稱比對，
-`confidence` 是 0.4。用套件名稱或 `tsconfig` 路徑別名帶進來的類別，專案裡剛好只有一個同名類別時就當作是它，
-同樣是 0.4；用 `require`，或經 barrel 檔轉出的 default export 帶進來的類別不會追。
+`confidence` 是 0.4。
+
+egr 不讀 `tsconfig` 與 `package.json`，所以在 TypeScript、JavaScript 裡，用路徑別名或套件名稱匯入的類別
+（`import { Base } from "@/lib/base"`）依類別名稱判斷，`confidence` 是 0.4：
+
+- 專案裡只有一個同名類別：就是它；
+- 有好幾個：取路徑結尾與匯入相同（`lib/base`）的那個檔案裡的類別，這樣的檔案要剛好一個，否則一個都不挑；
+- 一個都沒有：那是別人的類別。繼承 React `Component` 的類別呼叫 `this.setState()`，
+  不會連到專案裡的 `setState`，不論那個名稱多唯一。
+
+由另一個檔案轉出的 default export 會追進去；用 `require` 匯入的類別不會追。
 以前這類呼叫一律連到該檔最後一個名叫 `x` 的函式。Go、PHP、C#、Java、Ruby
 與其他語言沒有這些規則：呼叫仍依名稱比對，所以同一檔有兩個類別的方法同名時，可能連錯。
 
@@ -446,7 +460,21 @@ callers(render):
 
 `--json` 對每一種答案都仍是和以前一樣的純陣列：腳本在解析它，而陣列沒辦法說明自己。答案合併了多個定義時，
 同一句 `⚠ merged: …` 會寫到 **stderr**（stdout 不變，`JSON.parse` 照舊可用；丟掉 stderr 的腳本看不到這句警告）。
-要把定義當資料取得，請用 MCP 工具 `call_chain`（`definitions`、`mergedDefinitions`）。只有一個定義的名字，兩個輸出串流都與以前完全相同。
+要把定義當資料取得，請用 MCP 工具 `call_chain`（`definitions`、`mergedDefinitions`）。只有一個定義的名字，除了下面這一行，兩個輸出串流都與以前完全相同。
+
+**有同名呼叫不在清單裡時，答案會說。** 索引會略過無法連到單一函式的呼叫（`ambiguous`，見 `index`），
+以及不在任何函式裡的呼叫。這個名稱若有這樣的呼叫位置，最後會多一行寫出數量；
+算的是整個圖裡這個名稱的呼叫，用 `--file` 時也一樣：
+
+```text
+callers(setState):
+  update (use.ts)
+  ⚠ 2 more call site(s) of the name "setState" were not linked to a function, so their callers are not listed; search the source for the name to find them.
+```
+
+用 `--json` 時，這一行同樣寫到 **stderr**，陣列不變。同名呼叫全部連上時沒有這一行；
+圖的索引沒有記錄這項資訊時（較舊的 egr，或 MCP 的 `index_code` 工具）也沒有。
+MCP 工具 `call_chain` 目前還不提供這個數量。
 
 ### `callees <symbol> [--depth N] [--file <path>]`
 

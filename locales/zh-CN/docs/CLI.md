@@ -165,6 +165,8 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   不是项目任何 Python 文件用到的目录名或文件名（所以 namespace package 或 `sys.path` 配置不会被当成项目外）。
   对文件自己定义的函数做的裸调用，仍然连到那个定义。从项目外模块取出一个名称再在它上面调用
   （`from flask import current_app` 之后的 `current_app.f()`）不在范围内：它可能是项目类的对象。
+  被索引的目录本身就是包（里面有 `__init__.py`）时，以它自己的名称开头的模块算项目内：
+  `egr index site-packages/pip` 会把 `pip._internal.x` 读成 `_internal/x.py`。
 
 源代码看得出接收者是哪个类时，对接收者的调用按类解析（Python、TypeScript、JavaScript）：
 
@@ -172,11 +174,14 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   `super.x()` / `super().x()` 从父类查起。父类在同一文件内查找，也会沿项目内的 import 查找；
   Python 多重继承按 Python 的顺序查找。
 - `new C().x()`、`C().x()`、`C.x()`，类有写明的局部变量或参数（`const o = new C()`、`o = C()`、
-  `o: C`、`C | null`、`Optional[C]`），以及字段类有写明的 `this.f.x()` / `self.f.x()`
+  `o: C`、`C | null`、`Optional[C]`、`Union[C, None]`、`Type[C]`、`Readonly<C>`、`Partial<C>`、
+  `Mocked<C>`），以及字段类有写明的 `this.f.x()` / `self.f.x()`
   （Python 也包括类体里的标注 `f: C`），连到 `C`（或 `C` 所继承类）的方法。
-  变量或字段有类型标注、又被写入不止一次时，用标注的类。
+  变量或字段有类型标注、又被写入不止一次时，用标注的类。`Any` 与 `object` 等于没有标注。
+  只是把方法重新 bind 的写法（`this.x = this.x.bind(this)`）不算字段。
 - 名称 `C` 指哪个类，按调用处外围的作用域来读，与语言本身的规则相同。函数内的类只在那个函数里有效；
   名叫 `C` 的参数、变量、函数内 import 或类型参数，会遮住外层的类 `C`。
+  `let`、`const` 属于它所在的块，`var` 属于整个函数。
 
 下列情况一个方法都不挑；项目里有同名函数时记为 `ambiguous`：
 
@@ -194,8 +199,17 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 文件里有两个以上名叫 `x` 的类方法时，一个都不挑：记为 `ambiguous`（`affected-tests` 会说出来），
 除非有 import 指明是哪一个（`util.x()`）。从别的文件调用、而某一个文件有两个以上名叫 `x` 的类方法时也一样。
 只有一个同名方法时照旧连上。接口不是类：接收者以接口标注、或以 egr 找不到的类标注时，按名称匹配，
-`confidence` 是 0.4。用包名或 `tsconfig` 路径别名引入的类，项目里刚好只有一个同名类时就当作是它，
-同样是 0.4；用 `require`，或经 barrel 文件转出的 default export 引入的类不会追踪。
+`confidence` 是 0.4。
+
+egr 不读 `tsconfig` 与 `package.json`，所以在 TypeScript、JavaScript 里，用路径别名或包名导入的类
+（`import { Base } from "@/lib/base"`）按类名判断，`confidence` 是 0.4：
+
+- 项目里只有一个同名类：就是它；
+- 有好几个：取路径结尾与导入相同（`lib/base`）的那个文件里的类，这样的文件要刚好一个，否则一个都不挑；
+- 一个都没有：那是别人的类。继承 React `Component` 的类调用 `this.setState()`，
+  不会连到项目里的 `setState`，不论那个名称多唯一。
+
+由另一个文件转出的 default export 会追踪；用 `require` 导入的类不会追踪。
 以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby
 与其他语言没有这些规则：调用仍按名称匹配，所以同一文件有两个类的方法同名时，可能连错。
 
@@ -446,7 +460,21 @@ callers(render):
 
 `--json` 对每一种答案都仍是和以前一样的纯数组：脚本在解析它，而数组没办法说明自己。答案合并了多个定义时，
 同一句 `⚠ merged: …` 会写到 **stderr**（stdout 不变，`JSON.parse` 照旧可用；丢掉 stderr 的脚本看不到这句警告）。
-要把定义当数据获取，请用 MCP 工具 `call_chain`（`definitions`、`mergedDefinitions`）。只有一个定义的名字，两个输出流都与以前完全相同。
+要把定义当数据获取，请用 MCP 工具 `call_chain`（`definitions`、`mergedDefinitions`）。只有一个定义的名字，除了下面这一行，两个输出流都与以前完全相同。
+
+**有同名调用不在清单里时，答案会说。** 索引会略过无法连到单个函数的调用（`ambiguous`，见 `index`），
+以及不在任何函数里的调用。这个名称若有这样的调用位置，最后会多一行写出数量；
+算的是整个图里这个名称的调用，用 `--file` 时也一样：
+
+```text
+callers(setState):
+  update (use.ts)
+  ⚠ 2 more call site(s) of the name "setState" were not linked to a function, so their callers are not listed; search the source for the name to find them.
+```
+
+用 `--json` 时，这一行同样写到 **stderr**，数组不变。同名调用全部连上时没有这一行；
+图的索引没有记录这项信息时（较旧的 egr，或 MCP 的 `index_code` 工具）也没有。
+MCP 工具 `call_chain` 目前还不提供这个数量。
 
 ### `callees <symbol> [--depth N] [--file <path>]`
 

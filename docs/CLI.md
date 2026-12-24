@@ -358,7 +358,9 @@ however unique the name is; they are counted under `unresolved`:
   to a function the file itself defines still goes to that definition. A name
   taken *from* an outside module and then called on (`from flask import
   current_app` then `current_app.f()`) is not covered: it can be an object of a
-  project class.
+  project class. When the indexed directory is itself a package (it holds an
+  `__init__.py`), names that start with its own are the project's:
+  `egr index site-packages/pip` reads `pip._internal.x` as `_internal/x.py`.
 
 A call on a receiver goes by the class of the receiver where the source says it
 (Python, TypeScript, JavaScript):
@@ -369,14 +371,18 @@ A call on a receiver goes by the class of the receiver where the source says it
   through the project's own imports, several Python parents in Python's order.
 - `new C().x()`, `C().x()`, `C.x()`, a local variable or parameter whose class is
   written down (`const o = new C()`, `o = C()`, `o: C`, `C | null`,
-  `Optional[C]`) and `this.f.x()` / `self.f.x()` whose field's class is written
+  `Optional[C]`, `Union[C, None]`, `Type[C]`, `Readonly<C>`, `Partial<C>`,
+  `Mocked<C>`) and `this.f.x()` / `self.f.x()` whose field's class is written
   down (in Python also as an annotation in the class body, `f: C`) go to the
   method of `C`, or of what `C` extends. A variable or field that has an
-  annotation and is written more than once is of the annotated class.
+  annotation and is written more than once is of the annotated class. `Any` and
+  `object` count as no annotation. A field that only binds the method again
+  (`this.x = this.x.bind(this)`) is not one.
 - Which class the name `C` means is read from the scopes around the call, as the
   language does it. A class inside a function is meant only there, and a
   parameter, a variable, an import in the function or a type parameter called `C`
-  hides the class `C` further out.
+  hides the class `C` further out. A `let` or `const` belongs to the block it is in,
+  a `var` to the function.
 
 No method is picked in these cases, and the call is counted as `ambiguous` when
 the project has a function of the name:
@@ -402,11 +408,20 @@ counted as `ambiguous` (and `affected-tests` says so), unless an import names on
 (`util.x()`). The same holds for a call from another file, when one file has two or
 more class methods called `x`. With one such method it is linked as before. An
 interface is not a class: on a receiver typed by one, or by a class egr does not
-find, the call is matched by name, with `confidence` 0.4. A class brought in by a
-package name or a `tsconfig` path alias is taken to be the project's one class of
-that name, if there is just one, also with 0.4; one brought in by a `require` or a
-default export passed through a barrel file is not followed. Before this, every
-such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
+find, the call is matched by name, with `confidence` 0.4.
+
+egr does not read `tsconfig` or `package.json`, so a TypeScript or JavaScript class
+brought in by a path alias or a package name (`import { Base } from "@/lib/base"`)
+goes by its name, with `confidence` 0.4:
+
+- the project has one class of that name: it is that one;
+- it has several: the one of the file whose path ends like the import (`lib/base`),
+  if there is one such file, else none is picked;
+- it has none: the class is somebody else's. `this.setState()` below React's
+  `Component` is then not linked to a `setState` of the project, however unique.
+
+A default export passed on by another file is followed. A class brought in by a
+`require` is not. Before all this, every such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
 the other languages do not have these rules: a call there is still matched by
 name, so in a file where two classes have a method of one name it can reach the
 wrong one.
@@ -771,7 +786,23 @@ definitions, the same `⚠ merged: …` sentence is written to **stderr** (stdou
 untouched, so `JSON.parse` of it works as before; a script that discards stderr
 does not see the warning). To get the definitions as data, use the MCP tool
 `call_chain` (`definitions`, `mergedDefinitions`). A name with one definition
-prints exactly what it always printed, on both streams.
+prints exactly what it always printed, on both streams, except for the next line.
+
+**The answer says when calls of that name are missing from it.** The index skips a
+call it cannot link to one function (`ambiguous`, see `index`) and one that sits
+outside every function. When there are such call sites of the name, a last line gives
+their number, for the name in the whole graph, also with `--file`:
+
+```text
+callers(setState):
+  update (use.ts)
+  ⚠ 2 more call site(s) of the name "setState" were not linked to a function, so their callers are not listed; search the source for the name to find them.
+```
+
+With `--json` this line goes to **stderr** too, and the array is unchanged. It is
+absent when every call of the name is linked, and for a graph whose index has no
+record of it (an older egr, or the MCP `index_code` tool). The MCP tool `call_chain`
+does not give the number yet.
 
 ### `callees <symbol> [--depth N] [--file <path>]`
 
