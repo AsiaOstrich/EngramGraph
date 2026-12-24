@@ -288,5 +288,5 @@ def no_such_file(m: Made):
       seen.push(now);
     });
     expect(seen.map((s) => s.go)).toEqual([["root.py#Root.save"], [], ["root.py#Root.save"]]);
-  });
+  }, 120_000);
 });

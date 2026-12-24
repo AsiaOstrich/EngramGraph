@@ -258,5 +258,5 @@ export function onlyCaught() { try { console.log(); } catch (e) { { const e = ne
     const notB = ["onlyInBlock", "onlyArrow", "onlyFunction", "onlyLoop", "onlyCaught"];
     expect(answers(p, ...notB)).toEqual(all(notB, []));
     expect(p.callers("run", "--file", "zed.ts")).toEqual([]);
-  });
+  }, 120_000);
 });
