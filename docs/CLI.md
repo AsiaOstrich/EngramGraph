@@ -440,7 +440,8 @@ require("./y")`, `__exportStar`). A name a module exports a class under
 (`export { Impl as B }`, `export const B = Impl`, `exports.B = Impl`) means that
 class, also when the module has another class `B`. A `require` of a package name
 goes by the class name, as an import does. A default export passed on by another
-file is followed. Before all this, every such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
+file is followed. Not followed: a `require` whose path is not a string literal,
+`await import()`, and TypeScript's `import X = require()`. Before all this, every such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
 the other languages do not have these rules: a call there is still matched by
 name, so in a file where two classes have a method of one name it can reach the
 wrong one.

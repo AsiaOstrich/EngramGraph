@@ -152,6 +152,19 @@ class E extends Named { destructured() { this.save(); } }
     expect(answers(p, "inside", "outside")).toEqual({ inside: ["tz.py#build.Text.replace"], outside: [] });
   });
 
+  it("the same in TypeScript and JavaScript [open-local-class-ecmascript]", () => {
+    const p = egr.indexed({
+      "tz.ts": `export function build() {
+  class Text { replace() {} }
+  class Kid extends mk() { inside() { this.replace(); } }
+  return [Text, Kid];
+}
+`,
+      "other.js": "class Sub extends mk() { outside() { this.replace(); } }\n",
+    });
+    expect(answers(p, "inside", "outside")).toEqual({ inside: ["tz.ts#build.Text.replace"], outside: [] });
+  });
+
   it("is not every parent that cannot be told: two imports of a name, a package, a parameter that hides a class [open-not-these]", () => {
     const p = egr.indexed({
       "repo.py": "class Repo:\n    def save(self): pass\n",

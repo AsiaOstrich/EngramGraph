@@ -221,7 +221,8 @@ egr 不读 `tsconfig` 与 `package.json`，所以在 TypeScript、JavaScript 里
 `module.exports = { X }`、`module.exports = class {}`、`exports.X = X`、`module.exports = require("./y")`、
 `__exportStar`）。模块用某个名称导出的类（`export { Impl as B }`、`export const B = Impl`、
 `exports.B = Impl`），那个名称指的就是它，即使模块自己另有一个类 `B`。`require` 包名时和 import
-一样按类名判断。由另一个文件转出的 default export 会追踪。
+一样按类名判断。由另一个文件转出的 default export 会追踪。不追踪的写法：路径不是字符串字面量的 `require`、
+`await import()`，以及 TypeScript 的 `import X = require()`。
 以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby
 与其他语言没有这些规则：调用仍按名称匹配，所以同一文件有两个类的方法同名时，可能连错。
 
