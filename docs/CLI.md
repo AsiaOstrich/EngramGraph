@@ -405,6 +405,26 @@ name. What says so:
   the method;
 - it is `super.x()` and no class can be read to start above.
 
+An `instanceof` or `isinstance` that names a class of the project takes such a reason
+back: with `err: Error`, `if (err instanceof ApiError) err.toProblem()` is matched by
+name, with `confidence` 0.4, when an `ApiError` can have that method. A guard that
+names a class of the language, of Node.js or of a package takes nothing back. The
+guard has to hold where the call is:
+
+- in the branch it leads to (`if`, `else if` / `elif`, `else` below a negated one,
+  `while`, `? :`, `... if ... else ...`), and to the right of `&&` / `and`, or of a
+  negated one before `||` / `or`;
+- in the rest of the block behind `if (!(err instanceof ApiError)) return`, or
+  `throw` / `raise`, `continue`, `break`, and behind Python's `assert isinstance(...)`;
+- not once the variable or field (`this.err`, `self.err`) is written again, and in a
+  function inside the branch only for a variable that is written at most once.
+
+Of several classes (`isinstance(err, (A, B))`, `A | B`, `a instanceof A || a
+instanceof B`) one has to be the project's. Not read as a guard, so the call stays
+without an edge: a function that is one (`err is ApiError`, `assert(...)`,
+`assertIsInstance`), a condition kept in a variable, `switch (true)`, `match`, and a
+variable typed `Error` that is given a `new ApiError()`.
+
 Where the class cannot be told, or is known and has no method `x`, the call is
 matched by name, with `confidence` 0.4: `C` is hidden by something that is not a
 class, or is bound to a class and to something else in one scope (`C = wrap(C)`,
@@ -451,11 +471,31 @@ goes by its name, with `confidence` 0.4:
   is a default import or one of the whole module, the call is matched by name, with
   `confidence` 0.4.
 
-Known limits: a package from outside and one of the workspace look the same to egr, so
-`import { Client } from "pg"` is taken for the project's `Client` when it has one class
-of that name. And a call that means the project's function gets no edge when its
-receiver is typed `ReturnType<typeof f>`, `Function`, or, in Python, by a protocol or a
-mock from outside the project (`MagicMock`).
+Known limits, first where a call can get a wrong edge:
+
+- a package from outside and one of the workspace look the same to egr, so
+  `import { Client } from "pg"` is taken for the project's `Client` when it has one
+  class of that name;
+- the project has two versions of a module side by side (`v3/`, `v4/`) with classes of
+  the same names: a call in one can be linked to the class in the other.
+
+And where a call that means the project's function gets no edge:
+
+- its receiver is typed `ReturnType<typeof f>`, `Function`, or, in Python, by a mock
+  from outside the project (`MagicMock`);
+- its receiver is typed by an interface, a protocol or a base class that the language,
+  Node.js or a package defines, and a class of the project implements it (TypeScript:
+  `logger: LoggerService` from a package, `s: Storage`; Python: `h: logging.Handler`);
+- the caller's file has two methods of the name, and what says which is meant is not in
+  the calling class or function itself: a field whose type is written in the parent
+  class, or a variable that holds what a function with a written return type gives
+  (`function open(): Db`);
+- a Python project is installed under another name than its directory has, and imports
+  itself by that name (`from shop.cart import Cart` for `lib/cart.py`): that looks like
+  a module from outside.
+
+A very long line of single inheritance is slow: 800 classes, each extending the one
+before, take some seconds.
 
 A class is followed through `require` as through `import`: `const B =
 require("./b")`, `const { B } = require("./lib")`, `require("./lib").B` and

@@ -196,6 +196,22 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 - 同一個範圍裡定義了兩次的類別（`if` / `else`），而只有其中一個有這個方法；
 - `super.x()`，而讀不出要從哪個類別往上找。
 
+`instanceof` 或 `isinstance` 指明是專案的類別時，上面的根據就不算數：`err: Error` 而寫成
+`if (err instanceof ApiError) err.toProblem()` 時，只要 `ApiError` 可能有這個方法，就依名稱比對，
+`confidence` 是 0.4。指明的是語言內建、Node.js 或套件的類別時，照舊不連。判斷必須在呼叫的位置成立：
+
+- 在它通往的分支裡（`if`、`else if`／`elif`、否定條件的 `else`、`while`、`? :`、`... if ... else ...`），
+  以及 `&&`／`and` 的右邊，或否定條件之後 `||`／`or` 的右邊；
+- `if (!(err instanceof ApiError)) return` 之後的同一個區塊，`throw`／`raise`、`continue`、`break` 相同，
+  以及 Python 的 `assert isinstance(...)` 之後；
+- 變數或欄位（`this.err`、`self.err`）再被寫入之後就不算；呼叫在分支內的另一個函式裡時，
+  只有最多寫入一次的變數才算。
+
+一次列出好幾個類別時（`isinstance(err, (A, B))`、`A | B`、`a instanceof A || a instanceof B`），其中一個是專案的
+就算。下列寫法不會被當成判斷，呼叫仍然不連：本身就是判斷的函式（`err is ApiError`、`assert(...)`、
+`assertIsInstance`）、先把條件存進變數、`switch (true)`、`match`，以及標註為 `Error` 的變數被指派
+`new ApiError()`。
+
 類別判斷不出來，或類別已知而沒有方法 `x` 時，依名稱比對，`confidence` 是 0.4：`C` 被不是類別的東西遮住，
 或在同一個範圍裡既是類別又是別的東西（`C = wrap(C)`，或 `try: from fast import C` 而 `except` 裡另有類別）；
 父類別找不到；方法是從別處加到類別上的（`Object.assign(C.prototype, m)`）；`x` 是欄位，或 `this` 是物件字面值
@@ -226,9 +242,23 @@ egr 不讀 `tsconfig` 與 `package.json`，所以在 TypeScript、JavaScript 裡
   繼承 React `Component` 的類別呼叫 `this.setState()`，不會連到專案裡的 `setState`，不論那個名稱多唯一。
   專案有匯出這個名稱，或匯入的是 default 或整個模組時，依名稱比對，`confidence` 是 0.4。
 
-已知限制：外部套件與工作區裡的套件在 egr 看來相同，所以專案剛好有一個類別 `Client` 時，
-`import { Client } from "pg"` 會被當成專案的 `Client`。另外，接收者的型別是 `ReturnType<typeof f>`、`Function`，
-或在 Python 是專案外的 protocol、mock（`MagicMock`）時，即使呼叫的真的是專案的函式，也不會連上。
+已知限制，先列可能連錯的：
+
+- 外部套件與工作區裡的套件在 egr 看來相同，所以專案剛好有一個類別 `Client` 時，
+  `import { Client } from "pg"` 會被當成專案的 `Client`；
+- 專案裡並存一個模組的兩個版本（`v3/`、`v4/`），而且類別同名時，其中一版的呼叫可能連到另一版的類別。
+
+再來是呼叫的真的是專案的函式、卻不會連上的：
+
+- 接收者的型別是 `ReturnType<typeof f>`、`Function`，或在 Python 是專案外的 mock（`MagicMock`）；
+- 接收者以語言內建、Node.js 或套件定義的介面、protocol 或父類別標註，而實作它的是專案的類別
+  （TypeScript：來自套件的 `logger: LoggerService`、`s: Storage`；Python：`h: logging.Handler`）；
+- 呼叫端的檔案有兩個同名方法，而指明是哪一個的內容不在呼叫的類別或函式本身：欄位的型別寫在父類別，
+  或變數裝的是某個函式的回傳值、而該函式標了回傳型別（`function open(): Db`）；
+- Python 專案安裝後的名稱與目錄名稱不同，並用該名稱匯入自己
+  （`lib/cart.py` 寫成 `from shop.cart import Cart`）：看起來像專案外的模組。
+
+單一繼承鏈很長時會變慢：800 個類別逐一繼承前一個，需要數秒。
 
 類別經由 `require` 匯入時，和經由 `import` 一樣會追進去：`const B = require("./b")`、
 `const { B } = require("./lib")`、`require("./lib").B` 與 `lib.B`，依模組給出的內容判斷（`module.exports = X`、

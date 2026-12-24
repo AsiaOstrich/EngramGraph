@@ -196,6 +196,22 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 - 同一个作用域里定义了两次的类（`if` / `else`），而只有其中一个有这个方法；
 - `super.x()`，而读不出要从哪个类往上找。
 
+`instanceof` 或 `isinstance` 指明是项目的类时，上面的依据就不算数：`err: Error` 而写成
+`if (err instanceof ApiError) err.toProblem()` 时，只要 `ApiError` 可能有这个方法，就按名称匹配，
+`confidence` 是 0.4。指明的是语言内置、Node.js 或包的类时，照旧不连。判断必须在调用的位置成立：
+
+- 在它通往的分支里（`if`、`else if`／`elif`、否定条件的 `else`、`while`、`? :`、`... if ... else ...`），
+  以及 `&&`／`and` 的右边，或否定条件之后 `||`／`or` 的右边；
+- `if (!(err instanceof ApiError)) return` 之后的同一个块，`throw`／`raise`、`continue`、`break` 相同，
+  以及 Python 的 `assert isinstance(...)` 之后；
+- 变量或字段（`this.err`、`self.err`）再被写入之后就不算；调用在分支内的另一个函数里时，
+  只有最多写入一次的变量才算。
+
+一次列出好几个类时（`isinstance(err, (A, B))`、`A | B`、`a instanceof A || a instanceof B`），其中一个是项目的
+就算。下列写法不会被当成判断，调用仍然不连：本身就是判断的函数（`err is ApiError`、`assert(...)`、
+`assertIsInstance`）、先把条件存进变量、`switch (true)`、`match`，以及标注为 `Error` 的变量被赋值为
+`new ApiError()`。
+
 类判断不出来，或类已知而没有方法 `x` 时，按名称匹配，`confidence` 是 0.4：`C` 被不是类的东西遮住，
 或在同一个作用域里既是类又是别的东西（`C = wrap(C)`，或 `try: from fast import C` 而 `except` 里另有类）；
 父类找不到；方法是从别处加到类上的（`Object.assign(C.prototype, m)`）；`x` 是字段，或 `this` 是对象字面量
@@ -226,9 +242,23 @@ egr 不读 `tsconfig` 与 `package.json`，所以在 TypeScript、JavaScript 里
   继承 React `Component` 的类调用 `this.setState()`，不会连到项目里的 `setState`，不论那个名称多唯一。
   项目有导出这个名称，或导入的是 default 或整个模块时，按名称匹配，`confidence` 是 0.4。
 
-已知限制：外部包与工作区里的包在 egr 看来相同，所以项目刚好有一个类 `Client` 时，
-`import { Client } from "pg"` 会被当成项目的 `Client`。另外，接收者的类型是 `ReturnType<typeof f>`、`Function`，
-或在 Python 是项目外的 protocol、mock（`MagicMock`）时，即使调用的真的是项目的函数，也不会连上。
+已知限制，先列可能连错的：
+
+- 外部包与工作区里的包在 egr 看来相同，所以项目刚好有一个类 `Client` 时，
+  `import { Client } from "pg"` 会被当成项目的 `Client`；
+- 项目里并存一个模块的两个版本（`v3/`、`v4/`），而且类同名时，其中一版的调用可能连到另一版的类。
+
+再来是调用的真的是项目的函数、却不会连上的：
+
+- 接收者的类型是 `ReturnType<typeof f>`、`Function`，或在 Python 是项目外的 mock（`MagicMock`）；
+- 接收者以语言内置、Node.js 或包定义的接口、protocol 或父类标注，而实现它的是项目的类
+  （TypeScript：来自包的 `logger: LoggerService`、`s: Storage`；Python：`h: logging.Handler`）；
+- 调用方的文件有两个同名方法，而指明是哪一个的内容不在调用的类或函数本身：字段的类型写在父类，
+  或变量装的是某个函数的返回值、而该函数标了返回类型（`function open(): Db`）；
+- Python 项目安装后的名称与目录名称不同，并用该名称导入自己
+  （`lib/cart.py` 写成 `from shop.cart import Cart`）：看起来像项目外的模块。
+
+单一继承链很长时会变慢：800 个类逐一继承前一个，需要数秒。
 
 类经由 `require` 导入时，和经由 `import` 一样会追踪：`const B = require("./b")`、
 `const { B } = require("./lib")`、`require("./lib").B` 与 `lib.B`，按模块给出的内容判断（`module.exports = X`、
