@@ -30,6 +30,20 @@ egr <command> [args] [options]
 目录会按需创建，且每次打开都会确保 schema 存在（幂等），因此首次 `index` 也能在空 repo 上运行。
 见下方[分支 / 项目隔离](#分支--项目隔离)。
 
+**Windows：路径含非英文字符。** 数据库的完整路径含 ASCII 以外的字符时（中文或
+日文文件夹、带重音的字母，用户自己的主目录名称也算），这个版本可能打不开它。
+项目可以留在原处，用 `ENGRAM_DB` 把数据库放到只含英文字符的路径：
+
+```powershell
+$env:ENGRAM_DB = "C:\egr\my-project\graph.db"
+egr index .
+```
+
+每个项目用一个路径。上面这个变量只在那个 PowerShell 窗口里有效，开新窗口要再设
+一次。MCP server 读的是它自己的环境变量，要在 AI 助手的配置里给。这种数据库打不
+开时，egr 会在引擎自己的消息后面打印这段建议；不论数据库能不能打开，
+`egr doctor` 都会列出它（`graph-path-non-ascii`）。
+
 ## 全局选项
 
 | 选项 | 说明 |
@@ -165,9 +179,110 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
   不是项目任何 Python 文件用到的目录名或文件名（所以 namespace package 或 `sys.path` 配置不会被当成项目外）。
   对文件自己定义的函数做的裸调用，仍然连到那个定义。从项目外模块取出一个名称再在它上面调用
   （`from flask import current_app` 之后的 `current_app.f()`）不在范围内：它可能是项目类的对象。
+  被索引的目录本身就是包（里面有 `__init__.py`）时，以它自己的名称开头的模块算项目内：
+  `egr index site-packages/pip` 会把 `pip._internal.x` 读成 `_internal/x.py`。
 
-`self.x()` / `cls.x()` / `this.x()` 会先连到调用方所在类的方法 `x`（该类在同一文件定义了它时）；
-以前是连到该文件最后一个名叫 `x` 的函数，可能属于另一个类。
+源代码看得出接收者是哪个类时，对接收者的调用按类解析（Python、TypeScript、JavaScript）：
+
+- `self.x()` / `cls.x()` / `this.x()` 连到调用方所在类的方法 `x`，该类没有时查找它继承的类；
+  `super.x()` / `super().x()` 从父类查起。父类在同一文件内查找，也会沿项目内的 import 查找；
+  Python 多重继承按 Python 的顺序查找。
+- `new C().x()`、`C().x()`、`C.x()`，类有写明的局部变量或参数（`const o = new C()`、`o = C()`、
+  `o: C`、`C | null`、`Optional[C]`、`Union[C, None]`、`Type[C]`、`Readonly<C>`、`Partial<C>`、
+  `Pick<C, K>`、`Omit<C, K>`、`Awaited<C>`、`InstanceType<typeof C>`、`Mocked<C>`），以及字段类有写明的 `this.f.x()` / `self.f.x()`
+  （Python 也包括类体里的标注 `f: C`），连到 `C`（或 `C` 所继承类）的方法。
+  变量或字段有类型标注、又被写入不止一次时，用标注的类。`Any` 与 `object` 等于没有标注。
+  只是把方法重新 bind 的写法（`this.x = this.x.bind(this)`）不算字段。
+- 名称 `C` 指哪个类，按调用处外围的作用域来读，与语言本身的规则相同。函数内的类只在那个函数里有效；
+  名叫 `C` 的参数、变量、函数内 import 或类型参数，会遮住外层的类 `C`。
+  `let`、`const` 属于它所在的块，`var` 属于整个函数。
+
+只有在有根据说“指的不是项目的函数 `x`”时，调用才不连；项目里有同名函数时记为 `ambiguous`。根据有这些：
+
+- 接收者的类（或接收者本身）来自项目外的 Python 模块（`typing` 除外：项目的对象也可以是 `Callable`），
+  或来自 Node.js 自己的模块（`node:fs`、`events`、`fs/promises`）。没有写 `node:` 时，
+  项目里 import 可能指到的文件（`events.ts`）优先；
+- 它是语言内置的类（`Map`、`Promise`、`str`、`ValueError`）；
+- 它是用名称从包导入的，而项目没有导出这个名称（TypeScript、JavaScript，见下文）；
+- 它的类型是 `ReturnType<typeof f>`：egr 不读 `f` 返回什么；
+- 类继承了上述的类，而它的父类当中没有任何项目的类有 `x`。Python 的 `object`、`ABC`、`Generic`、
+  `Protocol` 与 `unittest.TestCase` 没有该方法时，会越过它们继续找；
+- 同一个作用域里定义了两次的类（`if` / `else`），而只有其中一个有这个方法；
+- `super.x()`，而读不出要从哪个类往上找。
+
+`instanceof` 或 `isinstance` 指明是项目的类时，上面的依据就不算数：`err: Error` 而写成
+`if (err instanceof ApiError) err.toProblem()` 时，只要 `ApiError` 可能有这个方法，就按名称匹配，
+`confidence` 是 0.4。指明的是语言内置、Node.js 或包的类时，照旧不连。判断必须在调用的位置成立：
+
+- 在它通往的分支里（`if`、`else if`／`elif`、否定条件的 `else`、`while`、`? :`、`... if ... else ...`），
+  以及 `&&`／`and` 的右边，或否定条件之后 `||`／`or` 的右边；
+- `if (!(err instanceof ApiError)) return` 之后的同一个块，`throw`／`raise`、`continue`、`break` 相同，
+  以及 Python 的 `assert isinstance(...)` 之后；
+- 变量或字段（`this.err`、`self.err`）再被写入之后就不算；调用在分支内的另一个函数里时，
+  只有最多写入一次的变量才算。
+
+一次列出好几个类时（`isinstance(err, (A, B))`、`A | B`、`a instanceof A || a instanceof B`），其中一个是项目的
+就算。下列写法不会被当成判断，调用仍然不连：本身就是判断的函数（`err is ApiError`、`assert(...)`、
+`assertIsInstance`）、先把条件存进变量、`switch (true)`、`match`，以及标注为 `Error` 的变量被赋值为
+`new ApiError()`。
+
+类判断不出来，或类已知而没有方法 `x` 时，按名称匹配，`confidence` 是 0.4：`C` 被不是类的东西遮住，
+或在同一个作用域里既是类又是别的东西（`C = wrap(C)`，或 `try: from fast import C` 而 `except` 里另有类）；
+父类找不到；方法是从别处加到类上的（`Object.assign(C.prototype, m)`）；`x` 是字段，或 `this` 是对象字面量
+（`this.save = repo.save.bind(repo)`。egr 不读字段里装了什么，所以项目只有一个函数叫 `x` 时，
+由外部传入的字段可能连到不相干的函数）。
+排在项目外父类后面的类所定义的方法（`class T(Ext, Mixin)` 的 `super().x()`）也以 `confidence` 0.4 连上，
+因为 `Ext` 自己可能就有 `x`；确定排在 `Ext` 前面的照常连上。
+
+源代码没有写出名称的父类（`extends mk()`、`extends Mix(Base)`、`with_metaclass(Meta, Base)`，或绑定到
+调用结果的名称 `Base = declarative_base()`）可能有任何方法。先在调用实参里的类中查找这个方法；找不到时，
+项目的类里恰好只有一个方法叫 `x`（调用方自己的类不算）才连，`confidence` 是 0.4；
+那个类定义在某个函数里、而调用方的类不在该函数内时不连。
+
+父类或 mixin 调用只有子类才有的方法时，所有子类指向同一个方法才连，`confidence` 是 0.4。
+
+同一个变量被写入两个类，或被写入读不出类的值而且没有类型标注时，不猜。类判断不出来、而调用方自己的
+文件里有两个以上名叫 `x` 的类方法时，一个都不挑：记为 `ambiguous`（`affected-tests` 会说出来），
+除非有 import 指明是哪一个（`util.x()`）。从别的文件调用、而某一个文件有两个以上名叫 `x` 的类方法时也一样。
+只有一个同名方法时照旧连上。接口不是类：接收者以接口标注、或以 egr 找不到的类标注时，按名称匹配，
+`confidence` 是 0.4。
+
+egr 不读 `tsconfig` 与 `package.json`，所以在 TypeScript、JavaScript 里，用路径别名或包名导入的类
+（`import { Base } from "@/lib/base"`）按类名判断，`confidence` 是 0.4：
+
+- 项目里只有一个同名类：就是它；
+- 有好几个：取路径结尾与导入相同（`lib/base`）的那个文件里的类，这样的文件要刚好一个，否则一个都不挑；
+- 一个都没有，项目也没有导出其他同名的东西（函数、变量、命名空间、类型、接口、枚举）：那是别人的类。
+  继承 React `Component` 的类调用 `this.setState()`，不会连到项目里的 `setState`，不论那个名称多唯一。
+  项目有导出这个名称，或导入的是 default 或整个模块时，按名称匹配，`confidence` 是 0.4。
+
+已知限制，先列可能连错的：
+
+- 外部包与工作区里的包在 egr 看来相同，所以项目刚好有一个类 `Client` 时，
+  `import { Client } from "pg"` 会被当成项目的 `Client`；
+- 项目里并存一个模块的两个版本（`v3/`、`v4/`），而且类同名时，其中一版的调用可能连到另一版的类。
+
+再来是调用的真的是项目的函数、却不会连上的：
+
+- 接收者的类型是 `ReturnType<typeof f>`、`Function`，或在 Python 是项目外的 mock（`MagicMock`）；
+- 接收者以语言内置、Node.js 或包定义的接口、protocol 或父类标注，而实现它的是项目的类
+  （TypeScript：来自包的 `logger: LoggerService`、`s: Storage`；Python：`h: logging.Handler`）；
+- 调用方的文件有两个同名方法，而指明是哪一个的内容不在调用的类或函数本身：字段的类型写在父类，
+  或变量装的是某个函数的返回值、而该函数标了返回类型（`function open(): Db`）；
+- Python 项目安装后的名称与目录名称不同，并用该名称导入自己
+  （`lib/cart.py` 写成 `from shop.cart import Cart`）：看起来像项目外的模块。
+
+单一继承链很长时会变慢：800 个类逐一继承前一个，需要数秒。
+
+类经由 `require` 导入时，和经由 `import` 一样会追踪：`const B = require("./b")`、
+`const { B } = require("./lib")`、`require("./lib").B` 与 `lib.B`，按模块给出的内容判断（`module.exports = X`、
+`module.exports = { X }`、`module.exports = class {}`、`exports.X = X`、`module.exports = require("./y")`、
+`__exportStar`）。模块用某个名称导出的类（`export { Impl as B }`、`export const B = Impl`、
+`exports.B = Impl`），那个名称指的就是它，即使模块自己另有一个类 `B`。`require` 包名时和 import
+一样按类名判断。由另一个文件转出的 default export 会追踪。不追踪的写法：路径不是字符串字面量的 `require`、
+`await import()`，以及 TypeScript 的 `import X = require()`。
+以前这类调用一律连到该文件最后一个名叫 `x` 的函数。Go、PHP、C#、Java、Ruby
+与其他语言没有这些规则：调用仍按名称匹配，所以同一文件有两个类的方法同名时，可能连错。
 
 在类型无从判断的接收者上调用（`value.decode()`、`transport.handle_request()`、`f().decode()`），
 全项目只有一个函数叫这个名字时仍然会连上，因为它可能是真的调用者；但 `confidence` 是 0.4，
@@ -207,6 +322,19 @@ scip-dotnet index MyProject.csproj --output index.scip
 #    `egr index`。
 egr index . --scip index.scip
 ```
+
+**旧式 ASP.NET 项目（Windows）。** 解决方案里有旧式 ASP.NET Web 应用程序时，
+`scip-dotnet` 可能略过网站主项目，退出码却仍是 0，所以从退出码看不出来，要看
+索引工具自己的输出。把 `VSToolsPath` 设成 Visual Studio 里放 Web 应用程序构建
+targets 的文件夹，它就能加载该项目：
+
+```powershell
+# 这是示例：文件夹取决于你安装的 Visual Studio 版本与版别。
+$env:VSToolsPath = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Microsoft\VisualStudio\v17.0"
+scip-dotnet index MySolution.sln --output index.scip
+```
+
+这是 `scip-dotnet` 与 MSBuild 的行为，不是 egr 的；egr 的测试不会跑到它。
 
 要求与失败模式：
 
@@ -416,7 +544,21 @@ callers(render):
 
 `--json` 对每一种答案都仍是和以前一样的纯数组：脚本在解析它，而数组没办法说明自己。答案合并了多个定义时，
 同一句 `⚠ merged: …` 会写到 **stderr**（stdout 不变，`JSON.parse` 照旧可用；丢掉 stderr 的脚本看不到这句警告）。
-要把定义当数据获取，请用 MCP 工具 `call_chain`（`definitions`、`mergedDefinitions`）。只有一个定义的名字，两个输出流都与以前完全相同。
+要把定义当数据获取，请用 MCP 工具 `call_chain`（`definitions`、`mergedDefinitions`）。只有一个定义的名字，除了下面这一行，两个输出流都与以前完全相同。
+
+**有同名调用不在清单里时，答案会说。** 索引会略过无法连到单个函数的调用（`ambiguous`，见 `index`），
+以及不在任何函数里的调用。这个名称若有这样的调用位置，最后会多一行写出数量；
+算的是整个图里这个名称的调用，用 `--file` 时也一样：
+
+```text
+callers(setState):
+  update (use.ts)
+  ⚠ 2 more call site(s) of the name "setState" were not linked to a function, so their callers are not listed; search the source for the name to find them.
+```
+
+用 `--json` 时，这一行同样写到 **stderr**，数组不变。同名调用全部连上时没有这一行；
+图的索引没有记录这项信息时（较旧的 egr，或 MCP 的 `index_code` 工具）也没有。
+MCP 工具 `call_chain` 目前还不提供这个数量。
 
 ### `callees <symbol> [--depth N] [--file <path>]`
 
@@ -441,6 +583,10 @@ egr impact SPEC-001 --max-hops 5 --json
 ```
 
 每条结果显示决策 `id`、抵达方式（`direct` | `supersedes`）与其 `title`。
+
+`impact` 与 `implementers` 只接受 **spec** 的 id。图里有这个 id、但它是别种节点时
+（例如决策 `ADR-001`、文档、函数），会以 `1` 结束、说明它是哪一类节点，并指向
+`egr related <id>`（列出与它相连的节点）。没有任何节点用这个 id 时，才报告它不在图里。
 
 ### `feedback <type> <node-id> [--label L]`
 
@@ -469,6 +615,30 @@ egr feedback human_fix ADR-002 --label Decision
 ```bash
 egr top Function --limit 20
 egr top Decision --json
+```
+
+### `communities [--limit N] [--include-unclustered] [--json]`
+
+函数调用簇（对 `CALLS` 边做 Louvain），每个成员一行，附其 `communityId`。在真实项目上，那就是图谱里的每个函数——`--json` 会有好几 MB。`--limit N` 保留**最大的 N 个社区**，每个都带着全部成员（大小相同时，社区 id 较小的在前）；它数的是社区，不是行数，因为半个簇不是簇。文本输出在有截掉内容时会写 `showing the N largest of M communities`。`N` 必须是正整数。
+
+没有任何 `CALLS` 边的函数（没人调用它、它也不调用任何人）不属于任何社区；引擎把它们全部标成 `-1`。在真实项目上那有 1,813 个函数，成了最大的“社区”，把每个 `--limit` 都占满。所以它们**不算社区**：不计入 `--limit` 和 `M`，也**不列出**，除非加上 `--include-unclustered`（这时它们标为 `unclustered`，`communityId` 为 `-1`）。它们的数量一律会报告：文本输出的最后一行是 `unclustered: N function(s) have no CALLS edge and belong to no community`。
+
+`--json` 输出的是一份报告，不是单纯的数组（0.13.0-beta.5 起改变）：
+
+```json
+{
+  "communities": [{ "id": "…", "label": "Function", "name": "ringOne", "communityId": 0 }],
+  "communityCount": 2,
+  "shownCommunities": 1,
+  "unclustered": { "count": 3, "listed": false }
+}
+```
+
+`communities` 和以前一样放着各行（加了 `--include-unclustered` 时，也包含 `-1` 的那些行）；`communityCount` 是图谱里真正的社区数，`shownCommunities` 是 `communities` 里放了其中几个。需要 ALGO 扩展（见下文）。
+
+```bash
+egr communities --limit 5 --json
+egr communities --limit 5 --include-unclustered
 ```
 
 ### `refs check <path...> [--json]`
@@ -587,6 +757,51 @@ egr affected-tests origin/main --list    # a.test.ts（或恰为 ALL）
 - `--json` 带有 `ref`、`depth`、`narrowed`、`reasons`（`kind`、`file`、`untested-function` 与调用点理由才有的 `function`、`detail`）、`tests`（`file`、`changed`、`reaches` [`function`、`functionId`、`functionFile`、`hops`、`via`]）、`stale`、`graphFilesIgnored`、`note`、`testJudgment`，以及图的索引健康度在答案附近有话要说时的 `indexHealth`。
 - 只有 CLI；目前还没有对应的 MCP 工具。
 
+### `anchor <path> [--direction both|called-by] [--dry-run] [--json]` 与 `anchor --strip <path>`
+
+把图谱已经知道的每个函数的信息，以注释块的形式直接写在该函数上方，让只会 grep 或读文件的助手不必开口问，就能看到谁调用谁（这个想法借自 CodeAnchor 论文，arXiv:2606.26979）。它读图谱，并且**会写入你的源代码文件**；`--strip` 会把所有块去掉，逐字节还原。
+
+```bash
+egr index . --incremental                 # 图谱必须是最新的：anchor 会拒绝落后的图谱
+egr anchor proj/                          # 写入块；写完图谱就落后了（行号变了）
+#  anchor: 3 block(s) for 3 definition(s) in 2 changed file(s) of 2 under proj/ (direction: both)
+#    bytes: source 268, blocks add 379 (141.4%); both directions would add 379, called-by only 184
+#    note: 2 file(s) changed, so the graph is now behind them (and its line numbers moved): run `egr index <dir> --incremental` before the next ...
+egr anchor --strip proj/                  # 每个文件都回到原来的字节
+#  strip: 3 block(s) removed from 2 file(s) of 2 scanned under proj/ (379 bytes)
+```
+
+块的样子（这是两个文件的 TypeScript 项目的真实输出；Python、Ruby 和 shell 改用 `#`）：
+
+```ts
+export class Shape {
+  // egr:anchor v1 begin
+  // in-class: Shape
+  // calls: helper (src/b.ts)
+  // called-by: compute
+  // file-defines: area, compute
+  // egr:anchor v1 end 11b9148e
+  area(): number {
+    return helper(2);
+  }
+}
+```
+
+- **有哪几行。** `calls:` 和 `called-by:` 是这个函数向外、向内的 CALLS 边（另一个文件用括号标出；不写行号，所以行号移动时文本不会变）。函数的 id 是 `<Class>.<name>`、且文件里有同名的 Class 节点时，会写 `in-class:`。`file-defines:`、`file-imports:`、`file-imported-by:`（文件的 DEFINES 和 IMPORTS 边）每个文件只写一次，放在第一个定义的块里。每一行最多列 8 个名称，之后写 `+N more`，并且排序，所以再跑一次会得到相同的文本。
+- **没写的内容，因为图谱里没有。** *继承*：schema 里没有继承边，`egr index` 也不读 `extends`，所以不会写继承那一行，也不会从源代码文本去猜。*类上方的块*：Class 表没有行号，所以只放在函数上方。*C/C++ 和 shell 以外的 imports*：IMPORTS 边只为 `#include` 和 `source` 绘出，所以其他语言不会出现两条 `file-imports` 行。测试块（`it`、`describe` 的回调）没有自己的块，但从测试发出的调用会出现在被测函数的 `called-by` 里。
+- **写在哪里。** 在定义第一行（图谱给出的那一行）正上方，独立成行，缩进与定义相同，行尾字符沿用该文件自己的。Go 中，若函数已有文档注释组，块会落在该组之内。只对下一行有效的注释（`eslint-disable-next-line`、`@ts-ignore`、`@ts-expect-error`、`prettier-ignore` 等）会留在原行旁边：块放在那条注释的上面。定义所在的行若是 JSX 标签之间的文字，就不放块并列出来（`unsafe-position`），因为页面会把它显示出来。
+- **语言。** TypeScript、TSX、JavaScript、C#、Go、Java、Kotlin、Rust、C、C++、Dart 和 Swift 用 `//`；Python、Ruby 和 shell 用 `#`。含有测试回调（`it`、`describe`、hook）的文件保持原样并列出（`test-blocks`）：图谱用行和列为这种回调命名（`file#test@12:3`），所以在该文件任何函数上方加块，下次索引时它们就会有别的 id，图谱就不只是行号不同。PHP 文件保持原样并列出（`unsupported-language`）：`.php` 文件是夹着代码岛的 HTML，无法证明按行号放下去的那一行落在代码岛之内。定义的第一行落在字符串、模板字符串、heredoc、注释或宏之内时，不动它并列出（`unsafe-position`）；该行不含它的名称时同样处理（`not-placed`）。没有任何东西是悄悄跳过的：每个跳过的项目都在输出里，`--json` 中放在 `skipped`。
+- **拒绝的情况（退出码 1，什么都不写）。** 图谱落后于文件（与 `callers`、`explore`、`diff-impact` 使用的 `index is behind` 规则相同）、最后一次建索引失败或没有结束、读不到索引健康状态，或者没有解析健康 manifest。这条规则的盲点也相同：最后一次建索引之后才创建的文件不在图谱里，不会得到块。写入会让图谱再度落后（文件更新了、行号移动了），所以第二次 `egr anchor` 之前要先跑 `egr index <dir> --incremental`；之后它会先去掉旧块，把图谱给出的行号当作已加块的文件的行号，并在相同位置写下相同的块。
+- **全写或全不写。** 先算出每个文件的新内容并逐一检查：再剥离一次，必须等于没有块的文件。接着才就地写入各文件（保留权限模式），逐一读回；若有一次写入失败、有文件在 egr 工作期间被改过、或有文件读回来和写入的不同，已写入的每个文件都会放回去（字节和时间），命令以退出码 1 结束，并指明文件和还原了什么。
+- **精确移除。** 块由 `begin`、1 到 6 行 key 行、`end <hash>`（key 行的 SHA-256 前 8 个十六进制字符）组成，各自独立成行。`--strip` 只移除在这个意义上完整的块，不论缩进；只是长得像标记的行，或被人改过的块，会**保留并列出行号**（以剥离之后的文件为准），因为交付检查要知道的就是“我们的东西是否一点不剩”。无论有没有这种行，都以 0 结束。一整个完整块的逐字副本与我们写的无从区分，会被移除。字节就按字节处理：BOM、CRLF、没有结尾换行、tab，以及不是 UTF-8 的文件，都原封不动地回来。`--strip` 不需要图谱。
+- **来自项目的文本。** 名称和路径会先转义再放进注释：控制字符、行分隔符（U+2028/U+2029，在 JavaScript 里会结束注释）、双向覆盖字符和反斜杠，写成 `\x1b`、`\u2028`、`\u202e`、`\x5c`；同时含有 `implements` 和规格 id 的路径会被拆开，让块无法使索引器画出 IMPLEMENTS 边。
+- **重新索引会改变图谱吗？** 除了行号之外不会。已在 fixture 项目上测过，也在 EngramGraph 自己的源代码和测试的副本（322 个文件）上手动测过：图谱的完整转储（函数、类、模块、规格、CALLS、IMPORTS、DEFINES、IMPLEMENTS，连同置信度和 provider）在 `anchor` 之前、在 `anchor` 加 `egr index --incremental` 之后、在第二次 `anchor` 加索引之后完全相同，而且第二次 `anchor` 写下的字节与第一次相同。在 fixture 项目中：项目的节点和边（函数、类、模块、规格、CALLS、IMPORTS、DEFINES、IMPLEMENTS，连同置信度和 provider）在 `anchor` 和 `egr index --incremental` 之后与之前相同，只有 `start_line`、`end_line`、`definition_lines`、`definition_end_lines` 例外，它们计的是已加块的文件的行。`--strip` 之后它们需要再跑同样的索引。
+- **`--direction called-by`** 只写 `called-by:` 那一行（没有 `calls:`、`in-class:` 或文件级的行）。**`--dry-run`** 什么都不写，并报告两种方向各会增加的字节（`--json` 里是 `bytesAddedBoth`、`bytesAddedCalledByOnly`）。
+- **大型 repo。** 默认是两个方向。借鉴来源的论文发现，大型 repo 里只有“谁调用我”站得住，但这里没有照搬它的上限（3.5 万／12 万行），也没有自动切换。这里的测量（`--dry-run`，每行最多 8 个名称，范围是能放块的文件，不含带回调的测试文件）：EngramGraph 自己的源代码和测试，图谱中 323 个文件、其中 157 个能放块、882 个块，两个方向增加了这些文件字节的 **13.1%**，只用 `called-by` 是 **9.5%**；universal-dev-standards（commit 628063c3，图谱中 913 个文件、其中 472 个能放块、3,047 个块、5,065,222 字节）是 **15.9%** 和 **10.4%**。去掉 `calls:` 可省下新增字节的 27% 和 35%。两个 repo 只是两个点，不是一条线，而且两种模式的增幅都随规模上升，所以没有指明哪个大小是上限；字节也不是论文所归咎的对象（它归咎于枢纽函数把搜索结果推到最前面），这一点这里没有测。大型 repo 请用 `--direction called-by`，并用 `--dry-run` 看它的成本。
+- **块可能错在哪。** 它只陈述图谱有的东西。索引解析不了的调用（`egr index` 会说有几个）不在其中，只靠名称解析出的调用，显示起来和通过 import 解析出的一样：CALLS 的 `confidence` 不写。
+- **退出码。** 成功为 `0`（有些文件被保持原样并列出时也是）。上述每一种拒绝、写入失败（放回文件之后）、路径不存在或没有任何已索引的文件、错误的 `--direction`、以及没给 `<path>`，都是 `1`。
+- 只有 CLI；没有对应的 MCP 工具。
+
 ### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
 
 一步把 egr 接入 AI 编程助手（XSPEC-542）。`<agent>` 目前只有 `claude-code`；`codex` **尚未提供**（`egr setup codex` 会打印 `尚未提供`、退出码为 1，且什么都不改）。它只读写下面三个文件，加上它改动的文件的备份原文件（位置见下面第二条），不打开图。
@@ -671,7 +886,7 @@ egr doctor --json
 报告 egr／Node 版本与平台、图数据库路径、每个语言的原生模块是否加载成功（失败则附原因）、
 这个平台有哪些原生依赖必须从源码编译、**这台机器上**是否有命令需要联网，以及 MCP 的注册命令。
 
-**`problems`。** 语言表之后，`egr doctor` 会列出需要处理的事，每个语言一条：一种是这台机器没装该语言的语法（`language-unavailable`：索引时会跳过它的文件，图谱里没有这些文件），另一种是语法现在装好了、但图谱是在没有它的情况下建立的，所以图谱仍缺那些文件（`graph-needs-reindex`：再运行一次 `egr index <dir>`）。每一条都说明是什么情况与该运行什么（`fix`：安装 Python 3、make 与 C++ 编译器，然后重新安装 engramgraph）；图谱的 parse manifest 知道有多少文件被漏掉时，也会一并说出来（`filesNotInGraph`）。同一份清单是 `doctor --json` 与 MCP `doctor` 工具里的 `problems`，没有事要处理时是空的。**有 problems 时 `doctor` 仍以 0 退出**：它报告的是安装状况，脚本与 MCP 工具都依赖这一点，所以要看 `problems`，不要看退出码。在没有编译器的 Linux ARM64 上，九个语法包（`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`）没有装，会出现在这里；Dart 在除了 `linux-x64` 以外的每个平台、没有 C/C++ 编译器时也一样：有 Python 3、`make` 与 C++ 编译器时，npm 会构建出 Dart 语法，它就可用。
+**`problems`。** 语言表之后，`egr doctor` 会列出需要处理的事，每个语言一条：一种是这台机器没装该语言的语法（`language-unavailable`：索引时会跳过它的文件，图谱里没有这些文件），另一种是语法现在装好了、但图谱是在没有它的情况下建立的，所以图谱仍缺那些文件（`graph-needs-reindex`：再运行一次 `egr index <dir>`）。每一条都说明是什么情况与该运行什么（`fix`：安装 Python 3、make 与 C++ 编译器，然后重新安装 engramgraph）；图谱的 parse manifest 知道有多少文件被漏掉时，也会一并说出来（`filesNotInGraph`）。同一份清单是 `doctor --json` 与 MCP `doctor` 工具里的 `problems`，没有事要处理时是空的。**有 problems 时 `doctor` 仍以 0 退出**：它报告的是安装状况，脚本与 MCP 工具都依赖这一点，所以要看 `problems`，不要看退出码。在没有编译器的 Linux ARM64 上，九个语法包（`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`）没有装，会出现在这里；Dart 在除了 `linux-x64` 以外的每个平台、没有 C/C++ 编译器时也一样：有 Python 3、`make` 与 C++ 编译器时，npm 会构建出 Dart 语法，它就可用。0.19 之前的 egr 建的图，只要含有 Python、TypeScript 或 JavaScript，也会列出来（`graph-older-call-rules`，目录写在 `roots`，没有语言字段）：在你重跑 `egr index <dir>` 之前，它的调用可能连到别的类里同名的方法。每个会打开这张图的命令也会在 stderr 说同一件事（`[egr] warning: this graph was indexed by an older egr`），并附上要运行的命令。 在 Windows 上，数据库路径含 ASCII 以外的字符也会列出（`graph-path-non-ascii`，没有语言字段；见[图数据库位置](#图数据库位置)）。
 
 联网那一行是看磁盘上实际有什么算出来的，不是一份固定清单。`god-nodes`、`communities`、`related`
 需要 ryugraph 的 ALGO 扩展；它通常放在 `npm install` 随 `engramgraph` 一起装进来的 `ryugraph` 包里

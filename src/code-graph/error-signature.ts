@@ -88,7 +88,8 @@ function grammarVersionFor(language: SupportedLanguage): string {
 function skeleton(node: Parser.SyntaxNode): string {
   const parent = node.parent?.type ?? "none";
   const kinds: string[] = [];
-  for (let i = 0; i < node.childCount && kinds.length < SUBTREE_KIND_LIMIT; i++) {
+  const count = Math.min(node.childCount, SUBTREE_KIND_LIMIT);
+  for (let i = 0; i < count; i++) {
     const c = node.child(i);
     if (c) kinds.push(c.type);
   }
@@ -114,10 +115,8 @@ export function errorSignatures(root: Parser.SyntaxNode, language: SupportedLang
       sigs.add(`${language}@${version}:${hash}`);
       continue; // whole error subtree is one signature — do not descend
     }
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child) stack.push(child);
-    }
+    const children = node.children; // at once: see `collectComments` in tag-query-engine.ts
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]!);
   }
   return [...sigs];
 }

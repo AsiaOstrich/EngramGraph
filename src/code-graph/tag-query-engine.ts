@@ -96,6 +96,12 @@ const LITERAL_NODE_TYPES = new Set([
   "regex",
 ]);
 
+/** The receivers that name the caller's own instance or class: Python `self` / `cls`, TypeScript / JavaScript `this`. */
+export const OWN_RECEIVERS: ReadonlySet<string> = new Set(["self", "cls", "this"]);
+
+/** `receiver` of a call on the parent class: TypeScript / JavaScript `super.x()`, Python `super().x()`. */
+export const SUPER_RECEIVER = "super";
+
 /**
  * Member-access node types of the grammars whose imports egr reads (Python `attribute`, TypeScript / JavaScript
  * `member_expression`, Go `selector_expression`) -> the field holding the thing the member is read from.
@@ -141,6 +147,7 @@ export function receiverOf(nameNode: Parser.SyntaxNode): string | undefined {
   if (!object) return UNKNOWN_RECEIVER;
   // A literal receiver is told apart from any other unplain one: no project function can be called on it.
   if (LITERAL_NODE_TYPES.has(object.type)) return LITERAL_RECEIVER;
+  if (object.type === "call" && object.childForFieldName("function")?.text === "super") return SUPER_RECEIVER;
   return chainText(object);
 }
 
@@ -362,11 +369,18 @@ export interface QualifiedFunction {
    * of a top-level class is not nested in this sense; only a class does not make a scope local.
    */
   nested: boolean;
+  /** The class definition the function sits in directly, with no function in between: whose method it is. */
+  owner?: Parser.SyntaxNode;
 }
 
 /** A class definition (ids are never scope-qualified — see below). */
 export interface QualifiedClass {
   name: string;
+  /**
+   * The names of the definitions around it and its own, joined with dots, as in its methods' ids (`test_x.Client`).
+   * Two classes of one name in one file share a node id, not this.
+   */
+  path: string;
   node: Parser.SyntaxNode;
 }
 
@@ -390,17 +404,17 @@ export interface QualifiedClass {
 export function qualifyFunctions(
   filePath: string,
   definitions: DefinitionCapture[],
-): { functions: QualifiedFunction[]; classes: QualifiedClass[] } {
-  function ancestorsOf(target: DefinitionCapture): DefinitionCapture[] {
+): { functions: QualifiedFunction[]; classes: QualifiedClass[]; scopePath(node: Parser.SyntaxNode): string } {
+  function ancestorsOf(target: Parser.SyntaxNode): DefinitionCapture[] {
     const ancestors: DefinitionCapture[] = [];
     for (const candidate of definitions) {
-      if (candidate === target) continue;
+      if (candidate.node === target) continue;
       const contains =
-        candidate.node.startIndex <= target.node.startIndex &&
-        candidate.node.endIndex >= target.node.endIndex;
+        candidate.node.startIndex <= target.startIndex &&
+        candidate.node.endIndex >= target.endIndex;
       const strictlyLarger =
-        candidate.node.startIndex < target.node.startIndex ||
-        candidate.node.endIndex > target.node.endIndex;
+        candidate.node.startIndex < target.startIndex ||
+        candidate.node.endIndex > target.endIndex;
       if (contains && strictlyLarger) ancestors.push(candidate);
     }
     // outermost → innermost (mirrors scopeStack push order during the walk)
@@ -412,13 +426,14 @@ export function qualifyFunctions(
   const classes: QualifiedClass[] = [];
 
   for (const def of definitions) {
-    if (def.kind === "class") {
-      classes.push({ name: def.name, node: def.node });
-      continue;
-    }
-    const ancestors = ancestorsOf(def);
+    const ancestors = ancestorsOf(def.node);
     const scopeNames = ancestors.map((a) => a.name);
     const qualified = scopeNames.length > 0 ? `${scopeNames.join(".")}.${def.name}` : def.name;
+    if (def.kind === "class") {
+      classes.push({ name: def.name, path: qualified, node: def.node });
+      continue;
+    }
+    const around = ancestors.at(-1);
     functions.push({
       id: `${filePath}#${qualified}`,
       name: def.name,
@@ -426,10 +441,11 @@ export function qualifyFunctions(
       endLine: lastLineOf(def.node),
       node: def.node,
       nested: ancestors.some((a) => a.kind === "function"),
+      ...(around?.kind === "class" ? { owner: around.node } : {}),
     });
   }
 
-  return { functions, classes };
+  return { functions, classes, scopePath: (node) => ancestorsOf(node).map((a) => a.name).join(".") };
 }
 
 /**
@@ -524,10 +540,9 @@ export function collectComments(root: Parser.SyntaxNode): string[] {
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (COMMENT_NODE_TYPES.has(node.type)) texts.push(node.text);
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child) stack.push(child);
-    }
+    // All children at once: `child(i)` walks to the i-th one, and an error node can hold every token of the file.
+    const children = node.children;
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]!);
   }
   return texts;
 }

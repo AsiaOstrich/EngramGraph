@@ -34,7 +34,8 @@ export interface BuiltEgr {
   cleanup(): void;
 }
 
-export function buildEgr(): BuiltEgr {
+/** `lib: true` also builds `src/index.ts` (as `<dist>/index.js`), for a script that opens the graph through the package's own API. */
+export function buildEgr(opts: { lib?: boolean } = {}): BuiltEgr {
   const out = mkdtempSync(join(REPO_ROOT, "dist-test-"));
   const distRel = out.slice(REPO_ROOT.length + 1);
   execFileSync(
@@ -43,6 +44,7 @@ export function buildEgr(): BuiltEgr {
       join(REPO_ROOT, "node_modules", "tsup", "dist", "cli-default.js"),
       "src/cli/index.ts",
       "src/mcp/stdio.ts",
+      ...(opts.lib ? ["src/index.ts"] : []),
       "--no-config",
       "--format",
       "esm",

@@ -29,10 +29,12 @@
  *    looked up by the dotted name each Python file answers to, computed from its own package root (the first
  *    directory from which every directory down to the file has an `__init__.py`) and from the index root. The
  *    package root, not the index root, because `egr index` is often pointed at a repository whose package sits
- *    under `src/`;
+ *    under `src/`. Pointed at the package itself, the index root is a directory of that dotted name, which no path below
+ *    it shows ({@link belowRoot});
  *  - TypeScript / JavaScript: only relative specifiers (`./x`, `../y.js`), tried as the file itself, with each
  *    TypeScript / JavaScript extension, and as `<dir>/index.<ext>`. A package name or a `tsconfig` path alias is not
- *    resolved: it stays ambiguous (documented limit).
+ *    resolved: a function stays ambiguous (documented limit). For a class, {@link filesByTail} says which files of the
+ *    project such a specifier can name.
  *
  * Everything here is a pure function of the facts, so an incremental run that resolves the previous and the new
  * facts gets the same answer a full run would.
@@ -42,6 +44,7 @@ import { posix } from "node:path";
 
 import type { FileFacts } from "./extractor.js";
 import { importFamilyOf, type ImportBinding, type ImportFamily } from "./import-bindings.js";
+import { nodeModule } from "./not-the-projects.js";
 
 /** The per-batch lookup tables the resolution reads; build once per {@link resolveFacts} call. */
 export interface ImportIndex {
@@ -49,25 +52,56 @@ export interface ImportIndex {
   /** Python dotted module name -> the Python files that answer to it. */
   pythonModules: Map<string, FileFacts[]>;
   fnIds: Map<FileFacts, Set<string>>;
-  classIds: Map<FileFacts, Set<string>>;
+  /** The names that mean a class in the file's module itself: not a class inside another class or a function. */
+  classNames: Map<FileFacts, Set<string>>;
+  /** Every name a TypeScript / JavaScript file of the batch exports (`FileFacts.exports`). */
+  exported: Set<string>;
+  /** What modules give under a name that is not simply their own (`FileFacts.exportRefs`). */
+  given: Map<FileFacts, Given>;
   /**
    * Every directory name and file stem a Python file of the batch sits under or carries (`src/pkg/_models.py` ->
    * `src`, `pkg`, `_models`). An absolute import whose first segment is none of these cannot name a module of this
    * project, however the project's packages are laid out (see {@link isOutsideModule}).
    */
   pythonNames: Set<string>;
+  /** The names of the directories down to the index root, when that is itself a Python package (it holds an `__init__.py`). */
+  rootPackage?: readonly string[];
+  /** Last path segment, without extension -> the TypeScript / JavaScript files a specifier that ends so can name. Built when first asked for. */
+  ecmaByStem?: Map<string, Array<{ stem: string; file: FileFacts }>>;
+}
+
+interface Given {
+  /** A CommonJS module: what `require` gives of it is what it assigns to `exports`. */
+  commonjs: boolean;
+  /** name (`=`: `module.exports`) -> the reference it stands for, read in the module. */
+  refs: Map<string, string>;
+  /** Modules whose exports are all among this one's. */
+  stars: string[];
 }
 
 const ECMA_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
-export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
+/** @param root the directory the paths of `facts` are relative to, when it is known */
+export function buildImportIndex(facts: readonly FileFacts[], root?: string): ImportIndex {
   const byPath = new Map<string, FileFacts>();
   const fnIds = new Map<FileFacts, Set<string>>();
-  const classIds = new Map<FileFacts, Set<string>>();
+  const classNames = new Map<FileFacts, Set<string>>();
+  const given = new Map<FileFacts, Given>();
   for (const f of facts) {
+    if (f.exportRefs) {
+      const own: Given = { commonjs: false, refs: new Map(), stars: [] };
+      for (const [name, ref] of f.exportRefs) {
+        if (name === "?") own.commonjs = true;
+        else if (name === "*") own.stars.push(ref);
+        else own.refs.set(name, ref);
+      }
+      given.set(f, own);
+    }
     byPath.set(f.path, f);
     fnIds.set(f, new Set(f.fnIds));
-    classIds.set(f, new Set(f.classIds));
+    // a class with a plain name as its key is the module's (`receiver-type.ts`, ClassFact)
+    const own = (f.classes ?? []).map(([key]) => key).filter((key) => !/[.~&]/.test(key));
+    classNames.set(f, new Set([...own, ...(f.classNames ?? []).map(([name]) => name)]));
   }
 
   // Python: which directories are packages, then the dotted names each file answers to.
@@ -97,10 +131,28 @@ export function buildImportIndex(facts: readonly FileFacts[]): ImportIndex {
     while (start > 0 && packageDirs.has(chain.slice(0, start).join("/"))) start -= 1;
     if (start > 0) add(parts.slice(start).join("."), f);
   }
-  return { byPath, pythonModules, fnIds, classIds, pythonNames };
+  const rootPackage = root !== undefined && packageDirs.has(".") ? root.split(/[\\/]/).filter((p) => p !== "") : [];
+  const exported = new Set<string>();
+  for (const f of facts) for (const name of f.exports ?? []) exported.add(name);
+  return { byPath, pythonModules, fnIds, classNames, given, exported, pythonNames, ...(rootPackage.length > 0 ? { rootPackage } : {}) };
 }
 
 // -- spec -> file ---------------------------------------------------------------------------------------------------
+
+/**
+ * What an absolute Python module name names below the index root, when the root is a package and the name starts with it:
+ * `pkg.base` -> `base`, `pkg` -> `""` for the root `.../pkg`; `pkg.inner.x` -> `x` for the root `.../pkg/inner`. Decided by
+ * the root's path and the files alone, which an incremental run knows for both sides of its difference.
+ */
+function belowRoot(ix: ImportIndex, spec: string): string | undefined {
+  const root = ix.rootPackage;
+  if (!root) return undefined;
+  const parts = spec.split(".");
+  for (let n = Math.min(parts.length, root.length); n > 0; n--) {
+    if (root.slice(-n).every((dir, i) => dir === parts[i])) return parts.slice(n).join(".");
+  }
+  return undefined;
+}
 
 function resolvePythonModule(ix: ImportIndex, from: FileFacts, spec: string): FileFacts | undefined {
   const dots = /^\.*/.exec(spec)![0].length;
@@ -113,6 +165,12 @@ function resolvePythonModule(ix: ImportIndex, from: FileFacts, spec: string): Fi
     const init = ix.byPath.get(`${norm === "." ? "" : `${norm}/`}__init__.py`);
     // `from . import x` names the package itself, never a sibling module that happens to share its directory's name
     return rest === "" ? init : (ix.byPath.get(`${norm}.py`) ?? init);
+  }
+  const below = belowRoot(ix, rest);
+  if (below !== undefined) {
+    const stem = below.replace(/\./g, "/");
+    const own = below === "" ? ix.byPath.get("__init__.py") : (ix.byPath.get(`${stem}.py`) ?? ix.byPath.get(`${stem}/__init__.py`));
+    if (own && own !== from) return own;
   }
   const hits = (ix.pythonModules.get(rest) ?? []).filter((h) => h !== from);
   if (hits.length <= 1) return hits[0];
@@ -149,6 +207,34 @@ function resolveEcmaModule(ix: ImportIndex, from: FileFacts, spec: string): File
   return undefined;
 }
 
+/** Whether a TypeScript / JavaScript import names its module by a package name or a path alias, not by a path. */
+export function isByName(spec: string): boolean {
+  return !spec.startsWith(".");
+}
+
+/**
+ * The files of the project a package name or a path alias can stand for: what follows its first segment (`@/lib/base`,
+ * `@app/lib/base`, `src/lib/base` -> `lib/base`) is the end of the file's path, or of its directory's for an `index`
+ * file. Nothing says so for sure, the alias is in a configuration egr does not read. A name of one segment (`react`) can
+ * stand for none.
+ */
+export function filesByTail(ix: ImportIndex, spec: string): FileFacts[] {
+  const tail = spec.split("/").slice(1).join("/").replace(/\.[cm]?[jt]sx?$/, "");
+  if (tail === "") return [];
+  if (!ix.ecmaByStem) {
+    ix.ecmaByStem = new Map();
+    for (const file of ix.byPath.values()) {
+      if (importFamilyOf(file.language) !== "ecmascript") continue;
+      const stem = file.path.replace(/\.[cm]?[jt]sx?$/, "").replace(/(?<=[^/])\/index$/, "");
+      const last = posix.basename(stem);
+      const list = ix.ecmaByStem.get(last);
+      if (list) list.push({ stem, file });
+      else ix.ecmaByStem.set(last, [{ stem, file }]);
+    }
+  }
+  return (ix.ecmaByStem.get(posix.basename(tail)) ?? []).filter((f) => f.stem === tail || f.stem.endsWith(`/${tail}`)).map((f) => f.file);
+}
+
 function resolveModule(ix: ImportIndex, from: FileFacts, spec: string): FileFacts | undefined {
   const family = importFamilyOf(from.language);
   if (family === "python") return resolvePythonModule(ix, from, spec);
@@ -163,8 +249,14 @@ function joinSpec(spec: string, name: string): string {
 
 // -- what a module exports ------------------------------------------------------------------------------------------
 
-/** Where an exported name ends up. */
-type Exported = { kind: "def"; file: FileFacts; name: string } | { kind: "module"; file: FileFacts };
+/** Where an exported name ends up. `ref`: the module does not define it under that name; read the reference in `file`. */
+type Exported = { kind: "def"; file: FileFacts; name: string; ref?: string } | { kind: "module"; file: FileFacts };
+
+/** The module a reference takes as a whole (`module.exports = require("./x")`), as written. */
+function wholeModule(ref: string | undefined): string | undefined {
+  const [local, spec, name, rest] = ref?.split("|") ?? [];
+  return local?.startsWith("@") && name === "=" && rest === "" ? spec : undefined;
+}
 
 const MAX_REEXPORT_DEPTH = 6;
 
@@ -182,12 +274,24 @@ function bindingOf(f: FileFacts, local: string): ImportBinding | null | "conflic
 /**
  * What `name` is, as seen from module file `m`: a function or class it defines at the top level, a module it
  * re-exports or contains, or whatever one of its re-exports leads to. `undefined` when it cannot be told apart.
+ *
+ * @param classes the name is wanted as a class: also what the module exports under it in other words
+ *                (`FileFacts.exportRefs`). A call of a function by its bare name is not resolved through those.
  */
-function lookupExport(ix: ImportIndex, m: FileFacts, name: string, depth = 0, seen: Set<FileFacts> = new Set()): Exported | undefined {
+function lookupExport(ix: ImportIndex, m: FileFacts, name: string, depth = 0, seen: Set<FileFacts> = new Set(), classes = false): Exported | undefined {
   if (depth > MAX_REEXPORT_DEPTH || seen.has(m)) return undefined;
   seen.add(m);
   const id = moduleIdOfFacts(m);
-  if (ix.fnIds.get(m)!.has(`${id}#${name}`) || ix.classIds.get(m)!.has(`${id}#class:${name}`)) return { kind: "def", file: m, name };
+  const given = classes ? ix.given.get(m) : undefined;
+  // `export { Wrapped as Client }` is what an importer gets, also where the module has a `class Client` of its own
+  const said = given?.refs.get(name);
+  if (said !== undefined) return { kind: "def", file: m, name, ref: said };
+  if (ix.fnIds.get(m)!.has(`${id}#${name}`) || ix.classNames.get(m)!.has(name)) return { kind: "def", file: m, name };
+  // `import C from "./c"` of a CommonJS module takes what it exports
+  const whole = name === "default" && m.defaultExport === undefined ? given?.refs.get("=") : undefined;
+  if (whole !== undefined) return { kind: "def", file: m, name, ref: whole };
+  // the module's default export: what it defines itself, or an import it passes on (`import C from "./c"; export default C`)
+  if (name === "default" && m.defaultExport !== undefined) return lookupExport(ix, m, m.defaultExport, depth + 1, new Set([...seen].filter((f) => f !== m)), classes);
 
   const b = bindingOf(m, name);
   if (b === "conflict") return undefined;
@@ -195,7 +299,7 @@ function lookupExport(ix: ImportIndex, m: FileFacts, name: string, depth = 0, se
     const target = resolveModule(ix, m, b[1]);
     if (b[2] === "") return target ? { kind: "module", file: target } : undefined; // `import x as name`
     if (target) {
-      const via = lookupExport(ix, target, b[2], depth + 1, new Set(seen));
+      const via = lookupExport(ix, target, b[2], depth + 1, new Set(seen), classes);
       if (via) return via;
     }
     // `from pkg import sub`: `sub` can be a module rather than a name inside pkg
@@ -212,10 +316,10 @@ function lookupExport(ix: ImportIndex, m: FileFacts, name: string, depth = 0, se
   // `from x import *` / `export * from "./x"`: exactly one star source may lead somewhere, else nothing is claimed
   const stars = (m.bindings ?? []).filter((s) => s[0] === "*");
   const hits: Exported[] = [];
-  for (const s of stars) {
-    const target = resolveModule(ix, m, s[1]);
+  for (const spec of [...stars.map((s) => s[1]), ...(given?.stars ?? [])]) {
+    const target = resolveModule(ix, m, spec);
     if (!target) continue;
-    const via = lookupExport(ix, target, name, depth + 1, new Set(seen));
+    const via = lookupExport(ix, target, name, depth + 1, new Set(seen), classes);
     if (via) hits.push(via);
   }
   const first = hits[0];
@@ -232,7 +336,7 @@ function moduleIdOfFacts(f: FileFacts): string {
 /**
  * True when Python module `spec`, as imported by `from`, is certainly not a file of this project: an absolute name
  * (no leading dot) that resolves to no file of the batch AND whose first segment is no directory or file name of
- * any Python file of the batch (`urllib.parse`, `base64`, `json` in a project that has no `urllib` / `base64` /
+ * any Python file of the batch, nor the index root's own when that is a package (`urllib.parse`, `base64`, `json` in a project that has no `urllib` / `base64` /
  * `json` anywhere). A relative import, or an absolute one whose first segment the project does use (a namespace
  * package without `__init__.py`, a `sys.path` layout this resolver does not model), is not claimed: those may be
  * the project's own modules, and dropping a call to one would lose a true caller.
@@ -244,7 +348,7 @@ function isOutsideModule(ix: ImportIndex, from: FileFacts, spec: string): boolea
   if (importFamilyOf(from.language) !== "python") return false;
   if (spec === "" || spec.startsWith(".")) return false;
   if (resolvePythonModule(ix, from, spec) !== undefined) return false;
-  return !ix.pythonNames.has(spec.split(".")[0]!);
+  return belowRoot(ix, spec) === undefined && !ix.pythonNames.has(spec.split(".")[0]!);
 }
 
 /**
@@ -270,6 +374,141 @@ export function isImportedFromOutside(ix: ImportIndex, from: FileFacts, receiver
   const b = bindingOf(from, receiver.split(".")[0]!);
   if (!b || b === "conflict" || b[0] === "*" || b[2] !== "") return false;
   return isOutsideModule(ix, from, b[1]);
+}
+
+/** An import that brings a class in: from where, the name asked of the module, and what the class is called. */
+export interface ClassImport {
+  spec: string;
+  /** `"default"` for a default export, `""` for the whole module. `ns.C` asks for `C`. */
+  asked: string;
+  /** `asked`, but for a default export, which has no name, the file's own for it; `undefined` for a whole module. */
+  called: string | undefined;
+  /** The names taken from the module, `N` and `C` for `N.C`; none for its default export or all of it, which have no name in it. */
+  names: string[];
+}
+
+export function importOf(from: FileFacts, name: string, exact?: ImportBinding): ClassImport | undefined {
+  const [head, ...rest] = name.split(".");
+  const b = exact ?? bindingOf(from, head!);
+  if (!b || b === "conflict") return undefined;
+  // `require("events")` takes the module as a whole (`=`), which a default import does as well
+  const asked = rest.at(-1) ?? (b[2].startsWith("=") ? b[2].slice(1) || "default" : b[2]);
+  return { spec: b[1], asked, called: asked === "" ? undefined : asked === "default" ? b[0] : asked, names: [b[2].replace(/^=/, ""), ...rest].filter((n) => n !== "" && n !== "default") };
+}
+
+/** A definition of a module: see {@link Exported} for `ref`. */
+export interface Definition {
+  file: FileFacts;
+  name: string;
+  ref?: string;
+}
+
+const definitionOf = (hit: Exported | undefined): Definition | undefined =>
+  hit?.kind === "def" ? { file: hit.file, name: hit.name, ...(hit.ref !== undefined ? { ref: hit.ref } : {}) } : undefined;
+
+/** The class or function a module of the project gives under a name; the one it exports as its default for `"default"`. */
+export function exportedBy(ix: ImportIndex, module: FileFacts, name: string): Definition | undefined {
+  return definitionOf(lookupExport(ix, module, name, 0, new Set(), true));
+}
+
+/**
+ * Whether an import names one of Node.js's own modules (`node:fs`, `events`), which is no file of the project. Without
+ * `node:`, a file of the project that the path can stand for comes first (`events.ts` where `baseUrl` is set).
+ */
+export function isNodeModule(ix: ImportIndex, spec: string): boolean {
+  const known = nodeModule(spec);
+  if (known !== "usual") return known === "certain";
+  return filesByTail(ix, spec).length === 0 && filesByTail(ix, `./${spec}`).length === 0;
+}
+
+/** What `require` of a module gives under `name`; `=` for all of it. */
+function lookupRequired(ix: ImportIndex, m: FileFacts, name: string, seen: Set<FileFacts> = new Set()): Exported | undefined {
+  if (seen.has(m) || seen.size > MAX_REEXPORT_DEPTH) return undefined;
+  seen.add(m);
+  const given = ix.given.get(m);
+  const said = given?.refs.get(name);
+  if (said !== undefined) return { kind: "def", file: m, name, ref: said };
+  if (name === "=") return undefined;
+  if (!given?.commonjs) return lookupExport(ix, m, name, 0, new Set(), true);
+  for (const spec of [...given.stars, wholeModule(given.refs.get("="))]) {
+    const target = spec === undefined ? undefined : resolveModule(ix, m, spec);
+    const via = target ? lookupRequired(ix, target, name, seen) : undefined;
+    if (via) return via;
+  }
+  return undefined;
+}
+
+/** `require("./x")` bound as `binding`, then `.a.b`: the definition of the project meant. */
+function resolveRequired(ix: ImportIndex, from: FileFacts, [, spec, taken]: ImportBinding, rest: string[]): Definition | undefined {
+  const module = resolveModule(ix, from, spec);
+  if (!module) return undefined;
+  const [first = "=", ...more] = [taken.slice(1), ...rest].filter((key) => key !== "");
+  const hit = lookupRequired(ix, module, first);
+  if (more.length === 0) return definitionOf(hit);
+  // `Outer.Inner`, where `Outer` is a class
+  if (hit?.kind === "def") return hit.ref === undefined ? { file: hit.file, name: [hit.name, ...more].join(".") } : undefined;
+  return hit ? definitionOf(lookupExport(ix, hit.file, more.join("."), 0, new Set(), true)) : undefined;
+}
+
+/** `spec.name` of what `name` is bound to in `from`, for a name an import binds: `unittest.TestCase` either way it was imported. */
+export function importedFrom(from: FileFacts, name: string, exact?: ImportBinding): string | undefined {
+  const [head, ...rest] = name.split(".");
+  const b = exact ?? bindingOf(from, head!);
+  if (!b || b === "conflict") return undefined;
+  return [b[1], ...(b[2] === "" ? [] : [b[2] === "default" ? b[0] : b[2]]), ...rest].join(".");
+}
+
+/**
+ * True when `name` is brought in by an import that certainly leads out of the project (see {@link isOutsideModule}),
+ * directly or through modules of the project that only pass it on.
+ */
+export function isOutsideImport(ix: ImportIndex, from: FileFacts, name: string, exact?: ImportBinding, depth = 0): boolean {
+  const b = exact ?? bindingOf(from, name.split(".")[0]!);
+  if (!b || b === "conflict") return false;
+  if (isOutsideModule(ix, from, b[1])) return true;
+  const via = b[2] === "" || b[2] === "default" || depth >= MAX_REEXPORT_DEPTH ? undefined : resolveModule(ix, from, b[1]);
+  return !!via && via !== from && lookupExport(ix, via, b[2]) === undefined && isOutsideImport(ix, via, b[2], undefined, depth + 1);
+}
+
+/**
+ * What a name that nothing else in the file binds means through its star imports: the definition, `undefined` when they
+ * do not say, `"none"` when there is no star import that could bring it.
+ */
+export function lookupStarImport(ix: ImportIndex, from: FileFacts, name: string): Definition | undefined | "none" {
+  if (!from.bindings?.some((b) => b[0] === "*") || importFamilyOf(from.language) !== "python") return "none";
+  const hit = name.includes(".") ? undefined : lookupExport(ix, from, name, 0, new Set(), true);
+  return hit?.kind === "def" && hit.file !== from ? definitionOf(hit) : undefined;
+}
+
+// -- an imported class -----------------------------------------------------------------------------------------------
+
+/**
+ * The class a name means through the file's imports: `C` (`from m import C`, `import { C } from "./m"`,
+ * `import C from "./m"`) or `ns.C` (`import * as ns`, `import m`). The caller checks that the definition found is a class.
+ *
+ * @param exact the import to go through, for a file that imports the name twice, differently
+ */
+export function resolveImportedClass(ix: ImportIndex, from: FileFacts, name: string, exact?: ImportBinding): Definition | undefined {
+  if (exact?.[2].startsWith("=")) return resolveRequired(ix, from, exact, name.split(".").slice(1));
+  if (!from.bindings?.length) return undefined;
+  const segments = name.split(".");
+  const last = segments.pop()!;
+  const head = exact ?? bindingOf(from, segments[0] ?? last);
+  if (!head || head === "conflict" || head[0] === "*") return undefined;
+  if (segments.length === 0) {
+    const target = head[2] === "" ? undefined : resolveModule(ix, from, head[1]);
+    return definitionOf(target ? lookupExport(ix, target, head[2], 0, new Set(), true) : undefined);
+  }
+  let module: FileFacts | undefined;
+  if (head[2] === "") module = resolveModule(ix, from, [head[1], ...segments.slice(1)].join("."));
+  else if (segments.length === 1) {
+    const target = resolveModule(ix, from, head[1]);
+    const via = target ? lookupExport(ix, target, head[2], 0, new Set(), true) : undefined;
+    // `Outer.Inner`, where `Outer` is a class
+    if (via?.kind === "def") return via.ref === undefined ? { file: via.file, name: `${via.name}.${last}` } : undefined;
+    module = via?.kind === "module" ? via.file : head[2] === "default" ? undefined : resolveModule(ix, from, joinSpec(head[1], head[2]));
+  }
+  return definitionOf(module ? lookupExport(ix, module, last, 0, new Set(), true) : undefined);
 }
 
 // -- the call -------------------------------------------------------------------------------------------------------

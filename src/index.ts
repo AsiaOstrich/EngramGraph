@@ -40,7 +40,7 @@ export type {
 export { extractCodeGraph, extractProject, indexFile, indexProject } from "./code-graph/index.js";
 export { callers, callees, callChain, resolveDefinitionFile, DefinitionFileError } from "./code-graph/index.js";
 // "Is it in the graph at all?" — kept apart from the queries (XSPEC-457 R4).
-export { NotInGraphError, requireFunction, requireSpec, requireNode } from "./code-graph/index.js";
+export { NotInGraphError, NotASpecError, requireFunction, requireSpec, requireNode } from "./code-graph/index.js";
 export type {
   ExtractOptions,
   IndexResult,

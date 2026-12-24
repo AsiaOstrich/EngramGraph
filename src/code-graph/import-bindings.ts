@@ -53,10 +53,7 @@ export function extractImportBindings(language: SupportedLanguage, root: Parser.
   if (family === undefined) return [];
   const out: ImportBinding[] = [];
   if (family === "python") {
-    for (const node of root.descendantsOfType(["import_statement", "import_from_statement"])) {
-      if (node.type === "import_statement") pythonImport(node, out);
-      else pythonFromImport(node, out);
-    }
+    for (const node of root.descendantsOfType(["import_statement", "import_from_statement"])) out.push(...importBindingsOf(family, node));
   } else {
     // import / export declarations are top-level statements only
     for (const node of root.namedChildren) {
@@ -71,6 +68,15 @@ export function extractImportBindings(language: SupportedLanguage, root: Parser.
     seen.add(key);
     return true;
   });
+}
+
+/** The bindings of one import statement (not a re-export, which binds nothing in the file). */
+export function importBindingsOf(family: ImportFamily, node: Parser.SyntaxNode): ImportBinding[] {
+  const out: ImportBinding[] = [];
+  if (family === "ecmascript") ecmaImport(node, out);
+  else if (node.type === "import_statement") pythonImport(node, out);
+  else pythonFromImport(node, out);
+  return out;
 }
 
 // -- Python ---------------------------------------------------------------------------------------------------------

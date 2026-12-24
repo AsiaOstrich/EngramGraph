@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -380,6 +380,7 @@ describe("XSPEC-457 R2: the command table covers every command the CLI has", () 
       "lint", // reads documents, never the graph, so a locked graph cannot touch it; findings exit 0 by design and its exit-1 cases (no <dir>, not a directory) are in kg-consistency-lint.test.ts
       "mcp", "serve", // long-running servers
       "affected-tests", // diff-impact underneath: asks git first, so not under this table's non-git cwd; its exit-1 cases (unknown ref, stale file, bad --depth) are in affected-tests.test.ts
+      "anchor", // opens the graph read-only (a writer that holds it can still refuse it: that exit-1 case is in anchor.test.ts) and writes source files; its other exit-1 cases (graph behind, last index failed, a write that fails, a bad option, no such path) are there too
       "diff-impact", // asks git first (a directory that is not a work tree is its own error), so it cannot run under this table's non-git cwd; its locked-graph case is in diff-impact.test.ts
       "setup", // edits the assistant's config files, never the graph, so a locked graph cannot touch it; its exit-1 cases (invalid JSON, codex not provided, a write that does not read back) are in xspec542-setup.test.ts and xspec542-inprocess.test.ts
       "hook", // `hook post-edit` exits 0 on EVERY error by design (a hook must not block an edit), a locked graph included; that is what xspec542-hook.test.ts asserts
@@ -389,4 +390,45 @@ describe("XSPEC-457 R2: the command table covers every command the CLI has", () 
     expect(unknown, `commands with no exit-status case: ${unknown.join(", ")} — add each to the tables in this file`).toEqual([]);
     expect(found.size).toBeGreaterThanOrEqual(15);
   });
+});
+
+// The one run of the non-ASCII path advice against the real engine on the system it is about. The same entry points are
+// run on every system, with the refusal supplied, in test/open-error-non-ascii-path.test.ts.
+describe.skipIf(process.platform !== "win32")("Windows only: egr index in a folder with a Chinese name", () => {
+  it("says to set ENGRAM_DB, and with ENGRAM_DB on an ASCII path the same folder indexes and answers [open-error-windows-real]", () => {
+    const root = mkdtempSync(join(tmpdir(), "egr-nonascii-"));
+    try {
+      // The temporary folder itself can hold such characters (the user's name); the ASCII arm needs one that does not.
+      if (/[^\x00-\x7f]/.test(root)) throw new Error(`set TEMP to a folder with an ASCII path to run this test: ${root}`);
+      const folder = join(root, "中文資料夾");
+      mkdirSync(folder);
+      writeFileSync(join(folder, "a.ts"), "export function alpha() { return beta(); }\nexport function beta() { return 1; }\n");
+      const env = { ...process.env };
+      for (const k of ["ENGRAM_DB", "CODESAGE_DB", "ENGRAM_ISOLATION", "CODESAGE_ISOLATION"]) delete env[k];
+      const run = (args: string[], extra: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } => {
+        const r = spawnSync(process.execPath, [built.cli, ...args], { cwd: folder, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000 });
+        return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+      };
+
+      const direct = run(["index", "."]);
+      if (direct.status === 0) {
+        throw new Error(
+          "egr index succeeded in a folder with a Chinese name: the engine opens such a path on this machine. " +
+            "If that is so for the released engine, the advice and the limit in docs/CLI.md are out of date. " +
+            `(database written: ${existsSync(join(folder, ".engram", "graph.db"))})`,
+        );
+      }
+      expect(direct.status, direct.stderr).toBe(1);
+      expect(direct.stderr).toContain("ENGRAM_DB");
+
+      const elsewhere = { ENGRAM_DB: join(root, "db", "graph.db") };
+      const indexed = run(["index", "."], elsewhere);
+      expect(indexed.status, indexed.stderr).toBe(0);
+      const callers = run(["callers", "beta"], elsewhere);
+      expect(callers.status, callers.stderr).toBe(0);
+      expect(callers.stdout).toContain("alpha");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 300_000);
 });

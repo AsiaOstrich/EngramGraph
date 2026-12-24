@@ -8,19 +8,20 @@
 
 import { parseArgs } from "node:util";
 import { createServer as createHttpServer } from "node:http";
-import { Readable } from "node:stream";
 
 import pkg from "../../package.json" with { type: "json" };
 import { graphFollowsBranch, openGraph, resolveDbPath, type GraphLocationOptions, type IsolationMode } from "../graph-db/open.js";
+import { nodeRequestListener } from "../api/node-bridge.js";
 import { createServer } from "../api/server.js";
 import { startMcpStdio } from "../mcp/serve-stdio.js";
 import { TOOLCHAIN_FIX } from "../../language-support.js";
-import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, notInGraphLines, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
+import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, notInGraphLines, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, CODE_EXTS, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { attemptNote, incompleteNote, readIndexHealth, staleNote, describeDefinitionScope, explore, formatExplore, DEFAULT_EXPLORE_LIMIT, DEFAULT_EXPLORE_MAX_CHARS, type IndexHealth } from "../code-graph/index.js";
 import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
+import { olderCallRulesNotice } from "./call-rules.js";
 import { newerGraphVersion, newerGraphWarning } from "../code-graph/egr-version.js";
 import { formatLint } from "../knowledge-graph/lint.js";
 import { unresolvedIdClusters, type DocIdConflict, type ReplacedDocument } from "../knowledge-graph/parser.js";
@@ -34,7 +35,8 @@ import { coChange, formatCoChange, undeterminedMessage, DEFAULT_COCHANGE_COMMITS
 import { checkpointOrWarn } from "../graph-db/checkpoint.js";
 import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
-import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH } from "./affected-tests.js";
+import { cmdAnchor, cmdAnchorStrip, formatAnchor, formatStrip, type Direction } from "./anchor.js";
+import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH, unlinkedCallsNote } from "./affected-tests.js";
 import { ignoreClosedOutput } from "./closed-output.js";
 import { escapeTerminalOutput } from "./safe-output.js";
 import { runSetup } from "./setup-command.js";
@@ -231,6 +233,45 @@ Commands:
                                   the strength of it (a test that reaches the
                                   code through a route, a dynamic import or a
                                   mock is not in the call graph). Read-only.
+  anchor <path> [--direction both|called-by] [--dry-run] [--json]
+                                  Write what the graph knows about each
+                                  function as a comment block directly above
+                                  its first line, in every indexed file under
+                                  <path> (a file or a directory), so a tool
+                                  that only greps or reads files sees it:
+                                  "calls:" and "called-by:" (CALLS edges),
+                                  "in-class:", and, in the block of the file's
+                                  first function, "file-defines:" and, where
+                                  the graph has IMPORTS edges (C/C++ #include,
+                                  shell source), "file-imports:" and
+                                  "file-imported-by:". There is no inheritance
+                                  edge in the graph and no line for a class,
+                                  so neither is written. --direction called-by
+                                  writes only "called-by:" (for a large
+                                  repository; the default is both). --dry-run
+                                  writes nothing and reports the bytes the
+                                  blocks would add for both directions.
+                                  Refused, nothing written, exit 1: a graph
+                                  that is behind its files (run "egr index
+                                  <dir> --incremental" first), whose last index
+                                  run did not end, or with no manifest. Writing
+                                  makes the graph behind again (the lines
+                                  moved): index again before the next anchor.
+                                  A definition inside a string, template or
+                                  macro, a file of test callbacks (it,
+                                  describe), PHP, or a definition whose line
+                                  does not hold its name is left alone and
+                                  listed. All files or
+                                  none: a write that fails puts every file
+                                  back and exits 1. Reads the graph, writes
+                                  source files.
+  anchor --strip <path> [--dry-run] [--json]
+                                  Take out every block "egr anchor" wrote under
+                                  <path>, leaving each file byte for byte as it
+                                  was before (CRLF, BOM, tabs, a missing final
+                                  newline). Needs no graph. A line that only
+                                  looks like a marker, or a block that was
+                                  edited, is not removed and is listed.
   refs check <path...>            Check file-path/symbol references (in
                                   backticks) inside Markdown files or
                                   directories against the graph + git —
@@ -513,6 +554,12 @@ function warnIfGraphIsNewer(dbPath: string): void {
   if (newer !== null) process.stderr.write(newerGraphWarning(newer, VERSION) + "\n");
 }
 
+/** A graph whose calls were linked by older rules answers, but may name another function: say so, with what to run. */
+function warnIfOlderCallRules(dbPath: string): void {
+  const older = olderCallRulesNotice(readManifest(manifestPathForDb(dbPath)));
+  if (older) process.stderr.write(`[egr] warning: ${older.detail}. Run: ${older.fix}\n`);
+}
+
 /**
  * The writable connection this process opened, once it has one. `main().catch` below uses it:
  * a command that fails after it has written (an `index` whose `--scip` file is missing, say)
@@ -575,6 +622,8 @@ async function main(): Promise<void> {
       remove: { type: "boolean" },
       dir: { type: "string" },
       "hook-command": { type: "string" },
+      strip: { type: "boolean" },
+      direction: { type: "string" },
     },
   });
 
@@ -657,6 +706,16 @@ async function main(): Promise<void> {
       process.stderr.write(`egr: lint: 無法判定 (cannot determine) — ${r.undeterminedReason}; the report is above (exit 1)\n`);
       process.exitCode = 1;
     }
+    return;
+  }
+
+  // anchor --strip reads and writes source files, not the graph: above `openGraph` like lint, so it needs no
+  // graph, takes no lock, and works where the graph is behind, broken or gone.
+  if (cmd === "anchor" && values.strip) {
+    if (!a1) throw new Error("anchor --strip requires a <path>");
+    if (values.direction !== undefined) throw new Error("--direction belongs to \"egr anchor <path>\"; --strip takes out whatever was written");
+    const r = cmdAnchorStrip({ path: a1, codeExts: CODE_EXTS, dryRun: values["dry-run"] });
+    out(r, values.json, (d) => formatStrip(d as typeof r));
     return;
   }
 
@@ -751,8 +810,10 @@ async function main(): Promise<void> {
         // Grouped by package (TypeScript and TSX are one package) so nine missing grammars are nine lines, and the
         // fix, which is the same for all of them, is said once.
         const groups = new Map<string, DoctorResult["problems"]>();
-        for (const p of t.problems) groups.set(`${p.kind}\u0000${p.package}`, [...(groups.get(`${p.kind}\u0000${p.package}`) ?? []), p]);
-        lines.push("", `problems: ${groups.size} — to act on, not to read past`);
+        for (const p of t.problems.filter((p) => p.package !== undefined)) groups.set(`${p.kind}\u0000${p.package}`, [...(groups.get(`${p.kind}\u0000${p.package}`) ?? []), p]);
+        // Problems that are not about a grammar package (an older graph, a path): one entry each.
+        const others = t.problems.filter((p) => p.package === undefined);
+        lines.push("", `problems: ${groups.size + others.length} — to act on, not to read past`);
         const fixes = new Set<string>();
         for (const g of groups.values()) {
           const first = g[0]!;
@@ -766,7 +827,8 @@ async function main(): Promise<void> {
           fixes.add(first.fix);
         }
         for (const f of fixes) lines.push(`  fix: ${f}`);
-        lines.push(
+        for (const p of others) lines.push(`  ✗ ${p.detail}`, `  fix: ${p.fix}`);
+        if (groups.size > 0) lines.push(
           "",
           "An unavailable language means its native module could not be loaded here —",
           "usually because this platform has no prebuilt binary for it (or a wrong one) and the machine",
@@ -857,21 +919,7 @@ async function main(): Promise<void> {
     process.on("SIGTERM", stop);
     const app = createServer({ connection: conn, manifestPath: manifestPathForDb(resolveDbPath(loc)) });
     const port = num(values.port, 3000);
-    createHttpServer(async (req, res) => {
-      const url = `http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`;
-      const method = req.method ?? "GET";
-      const hasBody = method !== "GET" && method !== "HEAD";
-      const init: RequestInit & { duplex?: "half" } = {
-        method,
-        headers: req.headers as Record<string, string>,
-        body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
-      };
-      if (hasBody) init.duplex = "half";
-      const response = await app.fetch(new Request(url, init));
-      res.statusCode = response.status;
-      response.headers.forEach((value, key) => res.setHeader(key, value));
-      res.end(await response.text());
-    }).listen(port, () => {
+    createHttpServer(nodeRequestListener((request) => app.fetch(request))).listen(port, () => {
       process.stdout.write(`EngramGraph REST on http://localhost:${port} (db: ${resolveDbPath(loc)})\n`);
     });
     return;
@@ -879,6 +927,7 @@ async function main(): Promise<void> {
 
   // Data commands: open graph, run, print, exit.
   warnIfGraphIsNewer(resolveDbPath(loc));
+  if (cmd !== "index") warnIfOlderCallRules(resolveDbPath(loc));
   const conn = await openGraph(loc, { readOnly: READ_ONLY_COMMANDS.has(cmd) });
   if (!conn.readOnly) openedForWriting = conn;
   // Set by a command whose RESULT is a failure verdict although it ran fine
@@ -1137,6 +1186,8 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       const anchor = [...(ans.file !== undefined ? [ans.file] : ans.definitions.map((d) => d.file)), ...rows.map((r) => r.file)];
       const health = readIndexHealth(manifestPathForDb(resolveDbPath(loc)), anchor);
       const scopeNote = describeDefinitionScope(ans, a1);
+      // The same for call sites of the name that the index could not link: a short list, or "(none)", is not all of them.
+      const unlinked = cmd === "callers" ? unlinkedCallsNote(readManifest(manifestPathForDb(resolveDbPath(loc))), a1) : "";
       // --json stays the bare array it has always been, for every answer: scripts parse it (this repo's own
       // release verifier does), and an array cannot carry a statement about itself. So an answer that
       // combines several definitions says so on stderr, in the words of the text output, where a person
@@ -1144,7 +1195,8 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       // needs the definitions as data gets them from the MCP tool `call_chain` (`definitions`,
       // `mergedDefinitions`). `egr blindspots` is the machine-readable surface for index health.
       if (values.json && ans.mergedDefinitions > 1) process.stderr.write(`egr: ${scopeNote}\n`);
-      out(rows, values.json, () => `${cmd}(${a1}):\n${scopeNote ? `  ${scopeNote}\n` : ""}${fmtNodes(rows)}${healthNote(health)}`);
+      if (values.json && unlinked) process.stderr.write(`egr: ${unlinked}\n`);
+      out(rows, values.json, () => `${cmd}(${a1}):\n${scopeNote ? `  ${scopeNote}\n` : ""}${fmtNodes(rows)}${unlinked ? `\n  ${unlinked}` : ""}${healthNote(health)}`);
       break;
     }
     case "implementers": {
@@ -1280,6 +1332,16 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       }
       break;
     }
+    case "anchor": {
+      if (!a1) throw new Error("anchor requires a <path> (a file or a directory under an indexed root)");
+      if (values.direction !== undefined && values.direction !== "both" && values.direction !== "called-by") {
+        throw new Error(`--direction must be "both" or "called-by" (got "${values.direction}")`);
+      }
+      const manifestPath = manifestPathForDb(resolveDbPath(loc));
+      const r = await cmdAnchor(conn, { path: a1, manifestPath, manifest: readManifest(manifestPath), direction: values.direction as Direction | undefined, dryRun: values["dry-run"] });
+      out(r, values.json, (d) => formatAnchor(d as typeof r));
+      break;
+    }
     case "affected-tests": {
       if (!a1) throw new Error("affected-tests requires a <git-ref> (a branch, tag or commit to compare the working tree with, for example: egr affected-tests origin/main)");
       let depth: number | undefined;
@@ -1406,5 +1468,5 @@ main().catch((err) => {
   // by another process this cannot take the lock either.
   const writer = openedForWriting;
   const folded = writer ? checkpointOrWarn(writer, () => undefined).catch(() => undefined) : Promise.resolve();
-  folded.finally(() => void exitAfterFlush(1));
+  void folded.finally(() => void exitAfterFlush(1));
 });

@@ -1,12 +1,22 @@
 import type { Database, Connection, QueryResult } from "ryugraph";
 
 import { loadRyugraph } from "./native.js";
+import { describeOpenError } from "./open-error.js";
 
 import type { EngineValue, GraphRow } from "./types.js";
 
 /** Normalise the `QueryResult | QueryResult[]` shape to a plain array (a single multi-statement `query`/`execute` call can return either). */
 function asResultArray(result: QueryResult | QueryResult[]): QueryResult[] {
   return Array.isArray(result) ? result : [result];
+}
+
+/** How a {@link GraphConnection} is opened. */
+export interface OpenConnectionOptions {
+  readOnly?: boolean;
+  /** Test seam: the platform whose failures to open are described. Defaults to `process.platform`. */
+  platform?: string;
+  /** Test seam: the step at which the engine opens the database file. Defaults to the engine's `Database.init()`. */
+  openDatabase?: (db: Database) => Promise<void>;
 }
 
 /**
@@ -23,11 +33,15 @@ export class GraphConnection {
   private readonly conn: Connection;
   private readonly dbFilePath: string;
   private closed = false;
+  private opened = false;
+  private readonly platform: string;
+  private readonly openDatabase: (db: Database) => Promise<void>;
   private readonly readOnlyMode: boolean;
   /** The statement most recently queued; the next one starts when it settles. See {@link query}. */
   private tail: Promise<unknown> = Promise.resolve();
 
-  private constructor(dbPath: string, readOnly: boolean) {
+  private constructor(dbPath: string, opts: OpenConnectionOptions) {
+    const readOnly = opts.readOnly === true;
     // 4th positional arg is ryugraph's readOnly flag.
     // Loaded here, not at import: a system the engine cannot load on still runs `egr --help` (see native.ts).
     const ryu = loadRyugraph();
@@ -35,6 +49,8 @@ export class GraphConnection {
     this.conn = new ryu.Connection(this.db);
     this.dbFilePath = dbPath;
     this.readOnlyMode = readOnly;
+    this.platform = opts.platform ?? process.platform;
+    this.openDatabase = opts.openDatabase ?? ((db) => db.init());
   }
 
   /**
@@ -59,8 +75,8 @@ export class GraphConnection {
    * read-only command now says so, rather than taking a write lock it never
    * needed (XSPEC-374).
    */
-  static open(dbPath: string, opts: { readOnly?: boolean } = {}): GraphConnection {
-    return new GraphConnection(dbPath, opts.readOnly === true);
+  static open(dbPath: string, opts: OpenConnectionOptions = {}): GraphConnection {
+    return new GraphConnection(dbPath, opts);
   }
 
   /** Whether this connection was opened read-only. */
@@ -103,6 +119,7 @@ export class GraphConnection {
     if (this.closed) {
       throw new Error("GraphConnection is closed");
     }
+    if (!this.opened) await this.openFile();
 
     const result =
       params && Object.keys(params).length > 0
@@ -131,6 +148,20 @@ export class GraphConnection {
         r.close();
       }
     }
+  }
+
+  /**
+   * The engine does not open the file in `new Database`: it does when first asked to. That step is taken here, on its
+   * own, so that a failure to open is told apart from a failure of the statement that follows and can be described
+   * (see `open-error.ts`). Every user of a graph comes through this, whether it writes or only reads.
+   */
+  private async openFile(): Promise<void> {
+    try {
+      await this.openDatabase(this.db);
+    } catch (err) {
+      throw describeOpenError(err, this.dbFilePath, this.platform);
+    }
+    this.opened = true;
   }
 
   /** Run a statement when the result set is irrelevant (DDL, writes). */

@@ -69,7 +69,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import type { GraphConnection } from "../graph-db/connection.js";
 import { isTestPath, type ReachingCaller } from "../code-graph/explore.js";
 import { callers } from "../code-graph/query.js";
-import { MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
+import { CALL_RULES, MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
 import type { DroppedCalls } from "../code-graph/extractor.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
@@ -313,8 +313,8 @@ export async function callerClosure(conn: GraphConnection, target: { id: string;
 }
 
 /** What the index recorded of the call sites it could not draw an edge for: per name, or `null` when some root has no record. */
-function recordedDrops(manifest: ParseManifest | null): { drops: Map<string, { ambiguous: number; topLevel: number }>; unrecorded: string[] } {
-  const drops = new Map<string, { ambiguous: number; topLevel: number }>();
+export function recordedDrops(manifest: ParseManifest | null): { drops: Map<string, Required<DroppedCalls[string]>>; unrecorded: string[] } {
+  const drops = new Map<string, Required<DroppedCalls[string]>>();
   const unrecorded: string[] = [];
   const sections = Object.entries(manifest?.runs ?? {}).filter(([root]) => root !== MCP_INDEX_ROOT);
   if (sections.length === 0) unrecorded.push("(no index root)");
@@ -325,13 +325,27 @@ function recordedDrops(manifest: ParseManifest | null): { drops: Map<string, { a
       continue;
     }
     for (const [name, n] of Object.entries(rec)) {
-      const cur = drops.get(name) ?? { ambiguous: 0, topLevel: 0 };
+      const cur = drops.get(name) ?? { ambiguous: 0, topLevel: 0, linked: 0 };
       cur.ambiguous += n.ambiguous ?? 0;
       cur.topLevel += n.topLevel ?? 0;
+      cur.linked += n.linked ?? 0;
       drops.set(name, cur);
     }
   }
   return { drops, unrecorded };
+}
+
+/**
+ * The line `egr callers` adds when the graph holds call sites of the name that lead to no function: the callers behind
+ * them are not in its list. Empty when there is none, or when a root was indexed by older call rules, whose record also
+ * counts calls that have an edge (the command warns about such a graph).
+ */
+export function unlinkedCallsNote(manifest: ParseManifest | null, name: string): string {
+  if (Object.entries(manifest?.runs ?? {}).some(([root, run]) => root !== MCP_INDEX_ROOT && (run.callRules ?? 0) < CALL_RULES)) return "";
+  const n = recordedDrops(manifest).drops.get(name);
+  const count = n ? n.ambiguous - n.linked + n.topLevel : 0;
+  if (count === 0) return "";
+  return `⚠ ${count} more call site(s) of the name "${name}" were not linked to a function, so their callers are not listed; search the source for the name to find them.`;
 }
 
 /**

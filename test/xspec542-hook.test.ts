@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
-import { cleanEnv, git, runCli } from "./helpers/xspec542.js";
+import { git, runCli } from "./helpers/xspec542.js";
 
 /**
  * `egr hook post-edit` (XSPEC-542 R3), the built CLI run the way Claude Code runs it: the hook's JSON on stdin, the

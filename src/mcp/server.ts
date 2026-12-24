@@ -68,6 +68,7 @@ import {
   NotInGraphError,
   requireFunction,
   requireSpec,
+  refuseOtherKind,
 } from "../code-graph/index.js";
 import { cmdBlindspots, cmdSignatures, cmdDoctor, cmdLint } from "../cli/run.js";
 import { existsSync } from "node:fs";
@@ -442,7 +443,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         // An id that is not a spec in the graph is "unknown", not "no decisions
         // affect it" — both used to come back as `decisions: []` (XSPEC-457 R4).
         const impact = await source.use(async (conn) => {
-          await requireSpec(conn, nodeId);
+          await requireSpec(conn, nodeId, "impact_analysis");
           return impactAnalysis(conn, nodeId, maxHops ?? 3);
         });
         const impactPlan: BudgetAnswerOptions = {
@@ -511,7 +512,13 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     },
     async ({ specId, maxTokens }) => {
       try {
-        const result = await source.use((conn) => implementers(conn, specId));
+        // An id no node has stays an answer (`origin: null`). An id that is a Decision, or anything else but a
+        // spec, is not "not in the graph": say what it is.
+        const result = await source.use(async (conn) => {
+          const found = await implementers(conn, specId);
+          if (found.origin === null) await refuseOtherKind(conn, specId, "implementers");
+          return found;
+        });
         const health = readIndexHealth(manifestPath, result.modules.map((m) => m.module));
         const implementersPlan: BudgetAnswerOptions = {
           base: health ? { ...result, indexHealth: health } : { ...result },

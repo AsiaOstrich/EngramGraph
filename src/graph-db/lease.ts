@@ -39,12 +39,9 @@
 
 import type { GraphConnection } from "./connection.js";
 import { openGraph } from "./open.js";
+import { isLockContention } from "./open-error.js";
 
-/** The engine's refusal when another process holds the file (any platform). */
-export function isLockContention(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return /could not set lock|lock on file|being used by another process/i.test(message);
-}
+export { isLockContention };
 
 /** The graph is locked by another process and stayed locked for the whole wait. */
 export class GraphBusyError extends Error {

@@ -135,10 +135,12 @@ jobs:
           # This job now starts after publish.yml succeeded, so `npm publish`
           # has returned. The registry can still take seconds to a few minutes
           # to serve the new version everywhere, hence a short poll as a safety
-          # margin: 20 attempts x 15s = 5 minutes. (It was 40 x 15s while this
-          # job had to out-wait the whole publish run, which it could not do —
-          # see the header. Do not raise this number to "fix" a missing
-          # package; look at the publish run.)
+          # margin: 60 attempts x 15s = 15 minutes. 5 minutes was not enough: on
+          # 0.18.0 the publish succeeded, the registry listed the version, and
+          # the file still answered 404 more than 5 minutes later, so this job
+          # went red for a package that installed fine a minute after. (Do not
+          # raise this number to "fix" a package that never appears; look at
+          # the publish run.)
           #
           # WHAT THE POLL ASKS: whether the package FILE downloads, not whether
           # the version is listed. The registry lists a version before it serves
@@ -149,7 +151,7 @@ jobs:
           # write live in scripts/wait-for-npm-package.sh so that
           # test/wait-for-npm-package.test.ts can run them against a fake npm and
           # a fake curl. (Which is why this job checks the repository out.)
-          export WAIT_ATTEMPTS=20 WAIT_INTERVAL=15
+          export WAIT_ATTEMPTS=60 WAIT_INTERVAL=15
           exec bash scripts/wait-for-npm-package.sh "$SPEC"
 
   # NOTE: intentionally does NOT include macos-13 (Intel Mac). GitHub's

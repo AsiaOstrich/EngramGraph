@@ -94,7 +94,8 @@ import type Parser from "tree-sitter";
 
 import type { GraphEdge, GraphFragment, GraphNode } from "../../../graph-db/types.js";
 import type { SupportedLanguage } from "../../types.js";
-import { detectLanguage, isLanguageAvailable, languageFor, OWN_RECEIVERS, parserFor } from "../../extractor.js";
+import { detectLanguage, isLanguageAvailable, languageFor, OWN_RECEIVERS } from "../../extractor.js";
+import { parseSource } from "../../parse-source.js";
 import { tagsQuerySourceFor } from "../../queries/index.js";
 import {
   findEnclosingFunction,
@@ -149,7 +150,7 @@ function buildFileScope(file: ScipSourceFile): FileScope {
         `file extension. Pass file.language explicitly to force one.`,
     );
   }
-  const tree = parserFor(language).parse(file.source);
+  const tree = parseSource(language, file.source);
   const { definitions, callSites } = runTagQuery(languageFor(language), language, tagsQuerySourceFor(language), tree.rootNode);
   return { ...qualifyFunctions(file.relativePath, definitions), callSites };
 }

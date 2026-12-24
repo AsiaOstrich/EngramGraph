@@ -78,6 +78,7 @@ import { realpathSync, statSync, watch as fsWatch, type FSWatcher } from "node:f
 import { basename, dirname, extname, join, resolve } from "node:path";
 
 import { compileExcludes, type ExcludeMatcher } from "./exclude.js";
+import { shellQuote } from "./call-rules.js";
 import { CODE_EXTS } from "./run.js";
 import { isLinkedWorktree, SKIP_DIRS } from "./walk.js";
 import { watchTree, type TreeWatch } from "./watch-tree.js";
@@ -221,17 +222,6 @@ function isExcluded(matcher: ExcludeMatcher, segments: readonly string[]): boole
     if (matcher.matches(rel, segments[i]!, i < segments.length - 1)) return true;
   }
   return false;
-}
-
-/**
- * `arg` as one word of a command line that a shell reads back as the same argument: as it is when it holds nothing a shell treats
- * specially, else in quotes (single quotes, except on Windows where `cmd` and PowerShell take double quotes).
- */
-function shellQuote(arg: string): string {
-  const win = process.platform === "win32";
-  if ((win ? /^[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(arg)) return arg;
-  if (win) return `"${arg.replace(/"/g, '\\"')}"`;
-  return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 export interface WatchOptions {

@@ -25,6 +25,23 @@ The directory is created on demand and the schema is ensured on every open
 (idempotent), so the first `index` works against an empty repo. See
 [Branch / project isolation](#branch--project-isolation) below.
 
+**Windows: a path with non-English characters.** This version may not be able to
+open a database whose full path has characters outside ASCII (a folder named in
+Chinese or Japanese, an accented letter, your own user folder included). The
+project can stay where it is; put the database on an ASCII path with
+`ENGRAM_DB`:
+
+```powershell
+$env:ENGRAM_DB = "C:\egr\my-project\graph.db"
+egr index .
+```
+
+Use one path for each project. The variable above lasts as long as that
+PowerShell window; set it again in a new one. An MCP server takes it from its
+own environment, set in your assistant's configuration. When such a database
+cannot be opened, egr prints this advice after the engine's own message, and
+`egr doctor` lists it (`graph-path-non-ascii`) whether or not the database opens.
+
 ## Global options
 
 | Option | Description |
@@ -358,11 +375,158 @@ however unique the name is; they are counted under `unresolved`:
   to a function the file itself defines still goes to that definition. A name
   taken *from* an outside module and then called on (`from flask import
   current_app` then `current_app.f()`) is not covered: it can be an object of a
-  project class.
+  project class. When the indexed directory is itself a package (it holds an
+  `__init__.py`), names that start with its own are the project's:
+  `egr index site-packages/pip` reads `pip._internal.x` as `_internal/x.py`.
 
-`self.x()` / `cls.x()` / `this.x()` goes to the method `x` of the class the
-caller is written in when that class defines one in the same file (before, it
-went to the file's last function named `x`, which may belong to another class).
+A call on a receiver goes by the class of the receiver where the source says it
+(Python, TypeScript, JavaScript):
+
+- `self.x()` / `cls.x()` / `this.x()` goes to the method `x` of the class the
+  caller is written in, else of what that class extends; `super.x()` /
+  `super().x()` starts at the parent. Parents are followed in the file and
+  through the project's own imports, several Python parents in Python's order.
+- `new C().x()`, `C().x()`, `C.x()`, a local variable or parameter whose class is
+  written down (`const o = new C()`, `o = C()`, `o: C`, `C | null`,
+  `Optional[C]`, `Union[C, None]`, `Type[C]`, `Readonly<C>`, `Partial<C>`,
+  `Pick<C, K>`, `Omit<C, K>`, `Awaited<C>`, `InstanceType<typeof C>`, `Mocked<C>`)
+  and `this.f.x()` / `self.f.x()` whose field's class is written
+  down (in Python also as an annotation in the class body, `f: C`) go to the
+  method of `C`, or of what `C` extends. A variable or field that has an
+  annotation and is written more than once is of the annotated class. `Any` and
+  `object` count as no annotation. A field that only binds the method again
+  (`this.x = this.x.bind(this)`) is not one.
+- Which class the name `C` means is read from the scopes around the call, as the
+  language does it. A class inside a function is meant only there, and a
+  parameter, a variable, an import in the function or a type parameter called `C`
+  hides the class `C` further out. A `let` or `const` belongs to the block it is in,
+  a `var` to the function.
+
+A call gets no edge only where something says that the project's function `x` is
+not meant. It is then counted as `ambiguous` when the project has a function of the
+name. What says so:
+
+- the class of the receiver, or the receiver itself, comes from a Python module
+  outside the project (`typing` aside: an object of the project can be a
+  `Callable`), or from a module of Node.js (`node:fs`, `events`, `fs/promises`).
+  Without `node:`, a file of the project that the import can mean (`events.ts`)
+  comes first;
+- it is a class of the language (`Map`, `Promise`, `str`, `ValueError`);
+- it is imported by its name from a package, and the project exports nothing of that
+  name (TypeScript, JavaScript; see below);
+- its type is `ReturnType<typeof f>`: what `f` gives is not read;
+- the class extends one of these, and no class of the project among its parents has
+  `x`. Python's `object`, `ABC`, `Generic`, `Protocol` and `unittest.TestCase` are
+  looked past for a method they do not have;
+- the class is defined twice in one scope (`if` / `else`) and only one of the two has
+  the method;
+- it is `super.x()` and no class can be read to start above.
+
+An `instanceof` or `isinstance` that names a class of the project takes such a reason
+back: with `err: Error`, `if (err instanceof ApiError) err.toProblem()` is matched by
+name, with `confidence` 0.4, when an `ApiError` can have that method. A guard that
+names a class of the language, of Node.js or of a package takes nothing back. The
+guard has to hold where the call is:
+
+- in the branch it leads to (`if`, `else if` / `elif`, `else` below a negated one,
+  `while`, `? :`, `... if ... else ...`), and to the right of `&&` / `and`, or of a
+  negated one before `||` / `or`;
+- in the rest of the block behind `if (!(err instanceof ApiError)) return`, or
+  `throw` / `raise`, `continue`, `break`, and behind Python's `assert isinstance(...)`;
+- not once the variable or field (`this.err`, `self.err`) is written again, and in a
+  function inside the branch only for a variable that is written at most once.
+
+Of several classes (`isinstance(err, (A, B))`, `A | B`, `a instanceof A || a
+instanceof B`) one has to be the project's. Not read as a guard, so the call stays
+without an edge: a function that is one (`err is ApiError`, `assert(...)`,
+`assertIsInstance`), a condition kept in a variable, `switch (true)`, `match`, and a
+variable typed `Error` that is given a `new ApiError()`.
+
+Where the class cannot be told, or is known and has no method `x`, the call is
+matched by name, with `confidence` 0.4: `C` is hidden by something that is not a
+class, or is bound to a class and to something else in one scope (`C = wrap(C)`,
+`try: from fast import C` with a class in the `except`); a parent cannot be found;
+the method is given to the class from elsewhere (`Object.assign(C.prototype, m)`);
+`x` is a field, or `this` is an object literal (`this.save = repo.save.bind(repo)`:
+what a field holds is not read, so a field that was handed in can be linked to an
+unrelated function when the project has only one called `x`).
+A method of a class that stands behind a parent from outside the project (`class
+T(Ext, Mixin)` and `super().x()`) is linked with `confidence` 0.4 too, because `Ext`
+may have an `x` itself; what is sure to come before `Ext` is linked as usual.
+
+A parent that the source does not name (`extends mk()`, `extends Mix(Base)`,
+`with_metaclass(Meta, Base)`, or a name bound to what a call returns, `Base =
+declarative_base()`) may have any method. The method is looked for in the
+classes among the call's arguments. Failing that, it is linked, with
+`confidence` 0.4, when the classes of the project have exactly one method `x`
+(the caller's class aside); not when that class is inside a function the
+caller's class is not in.
+
+A base class or mixin that calls a method only its subclasses have is linked when
+all of them have the same one, with `confidence` 0.4.
+
+A variable written with two classes, or with something that cannot be read and no
+annotation, is not guessed. When the class cannot be told and the caller's own
+file has two or more class methods called `x`, none of them is picked: the call is
+counted as `ambiguous` (and `affected-tests` says so), unless an import names one
+(`util.x()`). The same holds for a call from another file, when one file has two or
+more class methods called `x`. With one such method it is linked as before. An
+interface is not a class: on a receiver typed by one, or by a class egr does not
+find, the call is matched by name, with `confidence` 0.4.
+
+egr does not read `tsconfig` or `package.json`, so a TypeScript or JavaScript class
+brought in by a path alias or a package name (`import { Base } from "@/lib/base"`)
+goes by its name, with `confidence` 0.4:
+
+- the project has one class of that name: it is that one;
+- it has several: the one of the file whose path ends like the import (`lib/base`),
+  if there is one such file, else none is picked;
+- it has none, and exports nothing else of the name either (a function, a variable, a
+  namespace, a type, an interface, an enum): the class is somebody else's.
+  `this.setState()` below React's `Component` is then not linked to a `setState` of
+  the project, however unique. When the project does export the name, or the import
+  is a default import or one of the whole module, the call is matched by name, with
+  `confidence` 0.4.
+
+Known limits, first where a call can get a wrong edge:
+
+- a package from outside and one of the workspace look the same to egr, so
+  `import { Client } from "pg"` is taken for the project's `Client` when it has one
+  class of that name;
+- the project has two versions of a module side by side (`v3/`, `v4/`) with classes of
+  the same names: a call in one can be linked to the class in the other.
+
+And where a call that means the project's function gets no edge:
+
+- its receiver is typed `ReturnType<typeof f>`, `Function`, or, in Python, by a mock
+  from outside the project (`MagicMock`);
+- its receiver is typed by an interface, a protocol or a base class that the language,
+  Node.js or a package defines, and a class of the project implements it (TypeScript:
+  `logger: LoggerService` from a package, `s: Storage`; Python: `h: logging.Handler`);
+- the caller's file has two methods of the name, and what says which is meant is not in
+  the calling class or function itself: a field whose type is written in the parent
+  class, or a variable that holds what a function with a written return type gives
+  (`function open(): Db`);
+- a Python project is installed under another name than its directory has, and imports
+  itself by that name (`from shop.cart import Cart` for `lib/cart.py`): that looks like
+  a module from outside.
+
+A very long line of single inheritance is slow: 800 classes, each extending the one
+before, take some seconds.
+
+A class is followed through `require` as through `import`: `const B =
+require("./b")`, `const { B } = require("./lib")`, `require("./lib").B` and
+`lib.B`, with what the module gives (`module.exports = X`, `module.exports = {
+X }`, `module.exports = class {}`, `exports.X = X`, `module.exports =
+require("./y")`, `__exportStar`). A name a module exports a class under
+(`export { Impl as B }`, `export const B = Impl`, `exports.B = Impl`) means that
+class, also when the module has another class `B`. A `require` of a package name
+goes by the class name, as an import does. A default export passed on by another
+file is followed. Not followed: a `require` whose path is not a string literal,
+`await import()`, and TypeScript's `import X = require()`. Before all this, every such call went to the file's last function named `x`. Go, PHP, C#, Java, Ruby and
+the other languages do not have these rules: a call there is still matched by
+name, so in a file where two classes have a method of one name it can reach the
+wrong one.
 
 A call on a receiver whose type nothing here can tell (`value.decode()`,
 `transport.handle_request()`, `f().decode()`) is still linked when only one
@@ -416,6 +580,20 @@ scip-dotnet index MyProject.csproj --output index.scip
 #    index; you do not need to have run a plain `egr index` before this.
 egr index . --scip index.scip
 ```
+
+**Older ASP.NET projects (Windows).** On a solution with an old-style ASP.NET
+web application, `scip-dotnet` can leave the web project itself out and still
+exit with status 0, so the exit status does not show it: read the indexer's own
+output. Setting `VSToolsPath` to the Visual Studio folder that holds the web
+application build targets lets it load the project:
+
+```powershell
+# An example: the folder depends on the Visual Studio version and edition you have.
+$env:VSToolsPath = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Microsoft\VisualStudio\v17.0"
+scip-dotnet index MySolution.sln --output index.scip
+```
+
+This is how `scip-dotnet` and MSBuild behave, not egr; egr's tests do not run it.
 
 Requirements and failure modes:
 
@@ -724,7 +902,23 @@ definitions, the same `⚠ merged: …` sentence is written to **stderr** (stdou
 untouched, so `JSON.parse` of it works as before; a script that discards stderr
 does not see the warning). To get the definitions as data, use the MCP tool
 `call_chain` (`definitions`, `mergedDefinitions`). A name with one definition
-prints exactly what it always printed, on both streams.
+prints exactly what it always printed, on both streams, except for the next line.
+
+**The answer says when calls of that name are missing from it.** The index skips a
+call it cannot link to one function (`ambiguous`, see `index`) and one that sits
+outside every function. When there are such call sites of the name, a last line gives
+their number, for the name in the whole graph, also with `--file`:
+
+```text
+callers(setState):
+  update (use.ts)
+  ⚠ 2 more call site(s) of the name "setState" were not linked to a function, so their callers are not listed; search the source for the name to find them.
+```
+
+With `--json` this line goes to **stderr** too, and the array is unchanged. It is
+absent when every call of the name is linked, and for a graph whose index has no
+record of it (an older egr, or the MCP `index_code` tool). The MCP tool `call_chain`
+does not give the number yet.
 
 ### `callees <symbol> [--depth N] [--file <path>]`
 
@@ -753,6 +947,11 @@ egr impact SPEC-001 --max-hops 5 --json
 
 Each result row shows the decision `id`, how it was reached (`direct` |
 `supersedes`), and its `title`.
+
+`impact` and `implementers` take a **spec** id only. For an id the graph holds as
+something else (a decision such as `ADR-001`, a doc, a function) they exit `1`,
+say which kind of node it is, and point to `egr related <id>`, which lists what
+is connected to it. An id no node has is reported as not in the graph.
 
 ### `feedback <type> <node-id> [--label L]`
 
@@ -968,6 +1167,51 @@ egr affected-tests origin/main --list    # a.test.ts   (or exactly ALL)
 - `--json` carries `ref`, `depth`, `narrowed`, `reasons` (`kind`, `file`, `function` for `untested-function` and the call-site reasons, `detail`), `tests` (`file`, `changed`, `reaches` [`function`, `functionId`, `functionFile`, `hops`, `via`]), `stale`, `graphFilesIgnored`, `note`, `testJudgment` and, when the graph's index health has something to say near the answer, `indexHealth`.
 - CLI only; there is no MCP tool for it yet.
 
+### `anchor <path> [--direction both|called-by] [--dry-run] [--json]` and `anchor --strip <path>`
+
+Writes what the graph already knows about each function as a comment block directly above it, so an assistant that only greps or reads files sees who calls what without having to ask (the idea is borrowed from the CodeAnchor paper, arXiv:2606.26979). It reads the graph and **writes your source files**; `--strip` takes every block out again, byte for byte.
+
+```bash
+egr index . --incremental                 # the graph must be current: anchor refuses a graph that is behind
+egr anchor proj/                          # writes the blocks; the graph is now behind (the lines moved)
+#  anchor: 3 block(s) for 3 definition(s) in 2 changed file(s) of 2 under proj/ (direction: both)
+#    bytes: source 268, blocks add 379 (141.4%); both directions would add 379, called-by only 184
+#    note: 2 file(s) changed, so the graph is now behind them (and its line numbers moved): run `egr index <dir> --incremental` before the next ...
+egr anchor --strip proj/                  # every file is back to the bytes it had
+#  strip: 3 block(s) removed from 2 file(s) of 2 scanned under proj/ (379 bytes)
+```
+
+What a block looks like (this is the real output for a two-file TypeScript project; Python, Ruby and shell use `#`):
+
+```ts
+export class Shape {
+  // egr:anchor v1 begin
+  // in-class: Shape
+  // calls: helper (src/b.ts)
+  // called-by: compute
+  // file-defines: area, compute
+  // egr:anchor v1 end 11b9148e
+  area(): number {
+    return helper(2);
+  }
+}
+```
+
+- **Which lines.** `calls:` and `called-by:` are the CALLS edges out of and into the function (the other file is named in parentheses; no line numbers, so the text does not change when lines move). `in-class:` is written when the function's id is `<Class>.<name>` and the file has a Class node of that name. `file-defines:`, `file-imports:` and `file-imported-by:` (the DEFINES and IMPORTS edges of the file) are written once per file, in the block of its first definition. Each list shows at most 8 names, then `+N more`, sorted, so a second run gives the same text.
+- **What is not written, because the graph does not hold it.** *Inheritance*: there is no inheritance edge in the schema and `egr index` does not read `extends`, so no inheritance line is written and none is guessed from source text. *A block above a class*: the Class table has no line, so only functions are placed. *Imports outside C/C++ and shell*: IMPORTS edges are drawn for `#include` and `source` only, so for other languages the two `file-imports` lines never appear. Test blocks (`it`, `describe` callbacks) get no block of their own, but a call from one shows in the `called-by` of the function it tests.
+- **Where.** On its own lines directly above the first line of the definition (the line the graph gives), indented like it, with the file's own line ending. In Go that puts the block inside the function's doc comment group while it is there. A comment that is about the next line (`eslint-disable-next-line`, `@ts-ignore`, `@ts-expect-error`, `prettier-ignore` and the like) stays next to it: the block goes above that comment. A definition whose line is text between JSX tags gets no block and is listed (`unsafe-position`), since the page would show it.
+- **Languages.** `//` for TypeScript, TSX, JavaScript, C#, Go, Java, Kotlin, Rust, C, C++, Dart and Swift; `#` for Python, Ruby and shell. A file that holds test callbacks (`it`, `describe`, hooks) is left as it is and listed (`test-blocks`): the graph names such a callback by its line and column (`file#test@12:3`), so a block above any function of that file would give them other ids on the next index and the graph would differ by more than its line numbers. PHP files are left as they are and listed (`unsupported-language`): a `.php` file is HTML with code islands, and a line placed by its line number cannot be shown to sit inside one. A definition whose first line is inside a string, template literal, heredoc, comment or macro is left alone and listed (`unsafe-position`), as is one whose line does not hold its name (`not-placed`). Nothing is skipped silently: every skip is in the output, and in `--json` as `skipped`.
+- **Refusals (exit 1, nothing written).** A graph that is behind its files (the same `index is behind` rule `callers`, `explore` and `diff-impact` use), whose last index run failed or did not end, whose index health cannot be read, or that has no parse-health manifest. The blind spot of that rule is the same too: a file created after the last index is not in the graph and gets no block. Writing makes the graph behind again (the files are newer and their lines moved), so a second `egr anchor` needs `egr index <dir> --incremental` in between; it then takes the old blocks out first, reads the graph's lines as the lines of the anchored file, and writes the same blocks at the same places.
+- **All or nothing.** The new content of every file is computed first, and each is checked: stripped again, it must equal the file without blocks. Then the files are written in place (mode kept), each is read back, and if one write fails, a file changed while egr was working, or a file does not read back as written, every file already written is put back (bytes and times) and the command exits 1 naming the file and what was restored.
+- **Exact removal.** A block is `begin`, 1 to 6 key lines, and `end <hash>` (the first 8 hex digits of SHA-256 over the key lines), each a line of its own. `--strip` removes only blocks that are intact in that sense, whatever their indentation; a line that merely looks like a marker, or a block someone edited, is **kept and listed with its line number** (in the file as it is after stripping), because "nothing of ours is left" is what a delivery check wants to know. It exits 0 either way. A verbatim copy of a whole intact block is indistinguishable from ours and is removed. Bytes are handled as bytes: a BOM, CRLF, a missing final newline, tabs and a file that is not UTF-8 come back unchanged. `--strip` needs no graph.
+- **Text from the project.** Names and paths go into the comment after escaping: control characters, line separators (U+2028/U+2029, which end a comment in JavaScript), bidirectional overrides and backslashes are written as `\x1b`, `\u2028`, `\u202e`, `\x5c`, and a path that holds both `implements` and a spec id is broken up so that the block cannot make the indexer draw an IMPLEMENTS edge.
+- **Does re-indexing change the graph?** Not apart from line numbers. Tested on a fixture project, and by hand on a copy of EngramGraph's own source and tests (322 files): the full dump of the graph (functions, classes, modules, specs, CALLS, IMPORTS, DEFINES, IMPLEMENTS, with confidence and provider) is identical before `anchor`, after `anchor` and `egr index --incremental`, and after a second `anchor` and index, and the second `anchor` writes the same bytes as the first. In the fixture project: the nodes and edges of a project (functions, classes, modules, specs, CALLS, IMPORTS, DEFINES, IMPLEMENTS, with their confidence and provider) are the same after `anchor` and `egr index --incremental` as before, except `start_line`, `end_line`, `definition_lines` and `definition_end_lines`, which count the lines of the anchored file. After `--strip` they need the same index run again.
+- **`--direction called-by`** writes only the `called-by:` line (no `calls:`, `in-class:` or file lines). **`--dry-run`** writes nothing and reports the bytes the blocks would add in both directions (`bytesAddedBoth`, `bytesAddedCalledByOnly` in `--json`).
+- **Large repositories.** The default is both directions. The paper this borrows from found that in large repositories only "who calls me" holds up, but its limits (35k / 120k lines) were not copied, and there is no automatic switch. Measured here (`--dry-run`, with at most 8 names per line, over the files that can take a block, test files with callbacks left out): EngramGraph's own source and tests, 323 files in the graph of which 157 can take a block, 882 blocks, adds **13.1%** to their bytes with both directions and **9.5%** with `called-by` only; universal-dev-standards (commit 628063c3, 913 files in the graph of which 472 can take a block, 3,047 blocks, 5,065,222 bytes) adds **15.9%** and **10.4%**. Leaving out `calls:` saves 27% and 35% of the added bytes. Two repositories are two points, not a line, and the growth rises with size in both modes, so no size is named as the limit; and bytes are not what the paper blames (it blames hub functions pulling search results to the top), which this does not measure. Use `--direction called-by` for a large repository, and `--dry-run` to see what it costs.
+- **What a block can be wrong about.** It states what the graph has. A call the index could not resolve (`egr index` says how many) is not in it, and a call resolved by name alone is shown like one resolved through an import: the CALLS `confidence` is not written.
+- **Exit status.** `0` on success (also when some files were left alone and listed). `1` for every refusal above, a failed write (after putting the files back), a path that does not exist or holds no indexed file, a bad `--direction`, and a missing `<path>`.
+- CLI only; there is no MCP tool for it.
+
 ### `setup <agent> [--scope project|user] [--remove] [--dir <dir>] [--hook-command <cmd>]`
 
 Connect egr to a coding assistant in one step (XSPEC-542). `<agent>` is `claude-code`; `codex` is **not provided yet** (`egr setup codex` prints `尚未提供` and exits 1, and changes nothing). It reads and writes the three files below and the saved originals of the files it changes (second bullet below), and nothing else; it does not open the graph.
@@ -1058,7 +1302,7 @@ native dependencies this platform had to compile from source, whether any
 command will need network access **on this machine**, and the MCP registration
 command.
 
-**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available.
+**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available. A graph indexed by an egr before 0.19 is listed too (`graph-older-call-rules`, with its directories in `roots` and no language), when it holds Python, TypeScript or JavaScript: its calls can name a method of the same name in another class until you run `egr index <dir>` again. Every command that opens such a graph says the same on stderr (`[egr] warning: this graph was indexed by an older egr`), with the command to run. On Windows, a database path with characters outside ASCII is listed as well (`graph-path-non-ascii`, with no language; see [Graph DB location](#graph-db-location)).
 
 The network line is worked out from what is on disk, not from a fixed list.
 `god-nodes`, `communities` and `related` need ryugraph's ALGO extension; it

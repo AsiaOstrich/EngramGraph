@@ -79,8 +79,19 @@ import { grammarVersions, type ParseManifest } from "./parse-manifest.js";
  * 4: a test file's anonymous `it` / `describe` callbacks became function nodes (XSPEC-544), so the nodes and calls of an
  * unchanged test file differ from what an older egr wrote: the first `--incremental` run after upgrading parses every file again.
  * 5: a file's call sites outside every function are kept (`FileFacts.orphanCalls`), for `egr affected-tests`: an older state has none, and "none" is not what it would mean.
+ * 6: a call keeps its receiver's class and a file its classes with what they extend (`FileFacts.classes`), and a call on a
+ * receiver is resolved by them. An edge an older egr wrote by name alone would otherwise be resolved the new way on
+ * both sides of the difference and stay in the graph.
+ * 7: a file keeps what it exports under other names (`FileFacts.exportRefs`) and the interfaces it exports, and what a
+ * class extends says more than "cannot be told". An older state has none of it: unchanged files would keep lacking the
+ * edges that need it.
+ * 8: a file keeps every name it exports (`FileFacts.exports`), not its interfaces only: whether a type taken from a package
+ * is somebody else's depends on it. What the left side of `X["key"] = v` and the types `Pick`, `Omit`, `Awaited` and
+ * `InstanceType` say is read differently too, so the calls an older egr kept are not what this one reads.
+ * 9: a call keeps the classes an `instanceof` or `isinstance` around it narrows its receiver to (`receiverType`): in an
+ * older state the call of an unchanged file has none, and would stay without its edge.
  */
-export const STATE_VERSION = 5;
+export const STATE_VERSION = 9;
 
 /** One index root's remembered facts. */
 export interface RootState {
@@ -335,8 +346,8 @@ const edgeKey = (e: GraphEdge): string => `${e.label}\u0000${e.from}\u0000${e.to
 /** An edge with its properties, for "did this edge's call_count/confidence change". */
 const edgeFull = (e: GraphEdge): string => `${edgeKey(e)}\u0000${JSON.stringify(e.properties ?? {})}`;
 
-/** The nodes and edges `facts` describe — what a full index of those files would write. */
-export function deriveGraph(facts: readonly FileFacts[]): DerivedGraph {
+/** The nodes and edges `facts` describe — what a full index of those files, below that root, would write. */
+export function deriveGraph(facts: readonly FileFacts[], root?: string): DerivedGraph {
   const g: DerivedGraph = { functions: new Set(), classes: new Set(), modules: new Set(), specs: new Set(), edges: new Map() };
   const add = (e: GraphEdge): void => void g.edges.set(edgeKey(e), e);
   for (const f of facts) {
@@ -352,7 +363,7 @@ export function deriveGraph(facts: readonly FileFacts[]): DerivedGraph {
       add({ label: "IMPLEMENTS", fromLabel: "Module", from: moduleId, toLabel: "Spec", to: id });
     }
   }
-  const { calls, imports } = resolveFacts(facts);
+  const { calls, imports } = resolveFacts(facts, root);
   for (const e of calls) add(e);
   for (const e of imports) add(e);
   return g;
@@ -401,16 +412,17 @@ export async function deleteOrphanSpecStub(conn: GraphConnection, id: string): P
  * written, so a moved `start_line` lands); unchanged files' nodes are not
  * touched, which also leaves SAGE's accumulated `confidence` on them alone.
  * A function that still exists in a changed file is MERGEd in place, never
- * deleted and re-created, for the same reason.
+ * deleted and re-created, for the same reason. `root` is the directory both sets of facts are of.
  */
 export async function applyDelta(
   conn: GraphConnection,
   prev: readonly FileFacts[],
   next: readonly FileFacts[],
   freshNodes: GraphFragment["nodes"],
+  root?: string,
 ): Promise<DeltaStats> {
-  const before = deriveGraph(prev);
-  const after = deriveGraph(next);
+  const before = deriveGraph(prev, root);
+  const after = deriveGraph(next, root);
   const stats: DeltaStats = { nodesRemoved: 0, nodesAdded: 0, edgesRemoved: 0, edgesWritten: 0 };
   for (const [now, was] of [[after.functions, before.functions], [after.classes, before.classes], [after.modules, before.modules]] as const) {
     for (const id of now) if (!was.has(id)) stats.nodesAdded += 1;

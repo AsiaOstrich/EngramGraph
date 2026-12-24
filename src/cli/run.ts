@@ -29,6 +29,7 @@ import {
   requireFunction,
   requireNode,
   requireSpec,
+  refuseOtherKind,
   suggestModules,
   suggestSpecs,
   type CallNode,
@@ -55,6 +56,8 @@ import {
   type IndexAttempt,
   type ParseHealthSummary,
 } from "../code-graph/parse-manifest.js";
+import { isNonAsciiPathOnWindows, NON_ASCII_PATH_FIX, nonAsciiPathDetail } from "../graph-db/open-error.js";
+import { olderCallRulesNotice } from "./call-rules.js";
 import {
   applyDelta,
   dropRootState,
@@ -533,7 +536,7 @@ async function indexCodeIncrementally(
     // The state (if one is left) describes the graph as it was; this run edits it, and must not leave that behind if it dies
     // in the middle - the same rule the incremental branch below and a plain full index follow.
     if (statePath) dropRootState(statePath, root);
-    const extraction = extractProjectDetailed(codeFiles, { hash: true });
+    const extraction = extractProjectDetailed(codeFiles, { hash: true, root });
     await writeFragment(conn, extraction.fragment);
     return {
       extraction,
@@ -559,6 +562,7 @@ async function indexCodeIncrementally(
   const remembered = prev.files;
   const trusted = changedFrom !== undefined ? gitChangedPaths(dir, changedFrom) : null;
   const extraction = extractProjectDetailed(codeFiles, {
+    root,
     reuse: (file, language, hash) => {
       const path = toPosixPath(file.path);
       const old = remembered[path];
@@ -577,7 +581,7 @@ async function indexCodeIncrementally(
   // The state describes the graph as of the last run; from here on the graph is being edited, so it
   // must not survive a crash (see the module doc of code-graph/incremental.ts).
   if (statePath) dropRootState(statePath, root);
-  const delta = await applyDelta(conn, Object.values(remembered), extraction.facts, extraction.fragment.nodes);
+  const delta = await applyDelta(conn, Object.values(remembered), extraction.facts, extraction.fragment.nodes, root);
 
   return {
     extraction,
@@ -607,11 +611,12 @@ async function indexCodeIncrementally(
 export function collectKnowledgeDocs(
   dir: string,
   exclude?: ExcludeMatcher,
-): { docs: KnowledgeDoc[]; files: Array<{ path: string; source: string }> } {
+): { docs: KnowledgeDoc[]; files: Array<{ path: string; source: string }>; unreadable: Array<{ path: string; reason: string }> } {
   const root = resolve(dir);
-  const files = walkFiles(dir, [".md"], { exclude }).files;
+  const { files, unreadable } = walkFiles(dir, [".md"], { exclude });
   return {
     files,
+    unreadable,
     docs: files.map((f) => ({ content: f.source, fallbackId: f.path, source: canonicalFilePath(join(root, f.path)) })),
   };
 }
@@ -827,7 +832,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
       parseHealth: health,
       droppedCalls: dropped,
       ...stats
-    } = extractProjectDetailed(idFiles, { hash: true });
+    } = extractProjectDetailed(idFiles, { hash: true, root });
     await writeFragment(conn, fragment);
     wholeFragment = fragment;
     parseHealth = health;
@@ -890,7 +895,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     };
   }
   if (opts.docs) {
-    const { docs, files: docFiles } = collectKnowledgeDocs(opts.dir, exclude);
+    const { docs, files: docFiles, unreadable: unreadDocs } = collectKnowledgeDocs(opts.dir, exclude);
     // `docs` is every document under `opts.dir`, so one an earlier index read from here and this run did not is gone.
     result.knowledge = await indexKnowledgeDocs(conn, docs, { pruneUnder: opts.dir });
     // XSPEC-457 R7: the code walk saw every `.md` as "not covered by any
@@ -901,6 +906,10 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     // relative to the same root in both walks.
     const taken = new Set(docFiles.map((f) => f.path));
     result.unindexedCode = summarizeUnindexed(codeWalk.unindexed.filter((u) => !taken.has(u.path)));
+    // A document that could not be read is not in the graph either, and only the docs walk tries to read it.
+    const said = new Set(codeWalk.unreadable.map((u) => u.path));
+    const more = unreadDocs.filter((u) => !said.has(u.path));
+    if (more.length > 0) result.unreadableFiles = [...codeWalk.unreadable, ...more];
   }
   if (opts.scip) {
     result.scip = await ingestScipOverlay(conn, opts.dir, opts.scip, codeFiles);
@@ -944,22 +953,6 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   result.parseHealth = { ...summarize(parseHealth), healed, regressed };
 
   return result;
-}
-
-/**
- * Ask a symbol question only after the graph has confirmed it knows the symbol
- * (XSPEC-457 R4).
- *
- * `callers(X)` and `callees(X)` both return `[]` for "X is in the graph and has
- * none" and for "X is not in the graph" — and the CLI printed `(none)` and
- * exited 0 for both, so a mistyped name read as "nothing calls it, safe to
- * delete". Unknown symbols now throw {@link NotInGraphError}, which the CLI
- * turns into a non-zero exit, like `top BogusLabel`. A known symbol with no
- * callers still prints `(none)` and exits 0.
- */
-async function knownSymbol<T>(conn: GraphConnection, symbol: string, ask: () => Promise<T>): Promise<T> {
-  await requireFunction(conn, symbol);
-  return ask();
 }
 
 /**
@@ -1013,7 +1006,10 @@ export async function cmdCallees(conn: GraphConnection, symbol: string, depth = 
  */
 export async function cmdImplementers(conn: GraphConnection, specId: string): Promise<ImplementersResult> {
   const result = await implementers(conn, specId);
-  if (result.origin === null) throw new NotInGraphError("spec", specId, await suggestSpecs(conn, specId));
+  if (result.origin === null) {
+    await refuseOtherKind(conn, specId, "implementers");
+    throw new NotInGraphError("spec", specId, await suggestSpecs(conn, specId));
+  }
   return result;
 }
 
@@ -1037,7 +1033,7 @@ export async function cmdImplementedSpecs(conn: GraphConnection, moduleId: strin
 
 /** `egr impact <spec-id> [--max-hops N]`. A spec id the graph has never seen throws. */
 export async function cmdImpact(conn: GraphConnection, nodeId: string, maxHops = 3) {
-  await requireSpec(conn, nodeId);
+  await requireSpec(conn, nodeId, "impact");
   return impactAnalysis(conn, nodeId, maxHops);
 }
 
@@ -1434,11 +1430,18 @@ export interface DoctorProblem {
   /**
    * `language-unavailable`: this installation has no grammar for the language, so its files are skipped at index time.
    * `graph-needs-reindex`: the grammar is here now, but the graph was indexed without it and still lacks those files.
+   * `graph-older-call-rules`: the graph was indexed by an egr that chose the target of a call by older rules, so
+   * `callers` can name the wrong function; it is about directories and not about a language.
+   * `graph-path-non-ascii`: Windows only: the database path has characters outside ASCII, which this version may not be
+   * able to open. It is listed whether or not the database opens.
    */
-  kind: "language-unavailable" | "graph-needs-reindex";
-  language: SupportedLanguage;
-  label: string;
-  package: string;
+  kind: "language-unavailable" | "graph-needs-reindex" | "graph-older-call-rules" | "graph-path-non-ascii";
+  /** The three below are absent for `graph-older-call-rules` and `graph-path-non-ascii`. */
+  language?: SupportedLanguage;
+  label?: string;
+  package?: string;
+  /** The indexed directories concerned; only for `graph-older-call-rules`. */
+  roots?: string[];
   /** What the problem is, in one sentence. */
   detail: string;
   /** What to run. */
@@ -1478,7 +1481,7 @@ export interface DoctorResult {
   algo: AlgoSource;
 }
 
-export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeAlgoSource>[0]): DoctorResult {
+export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeAlgoSource>[0], platform: string = process.platform): DoctorResult {
   const unavailable = new Map(
     unavailableGrammars().map((g) => [g.language, g]),
   );
@@ -1499,7 +1502,8 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
 
   // What the graph itself lacks (its manifest records the languages an index run had to skip). Read without the
   // graph connection, like everything else here: doctor must work when the graph is the broken part.
-  const recorded = new Map(skippedSummary(readManifest(manifestPathForDb(dbPath))).map((l) => [l.language, l]));
+  const manifest = readManifest(manifestPathForDb(dbPath));
+  const recorded = new Map(skippedSummary(manifest).map((l) => [l.language, l]));
   const problems: DoctorProblem[] = [];
   for (const l of languages) {
     const inGraph = recorded.get(l.language)?.files;
@@ -1527,6 +1531,13 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
       });
     }
   }
+
+  if (isNonAsciiPathOnWindows(dbPath, platform)) {
+    problems.push({ kind: "graph-path-non-ascii", detail: nonAsciiPathDetail(dbPath), fix: NON_ASCII_PATH_FIX });
+  }
+
+  const older = olderCallRulesNotice(manifest);
+  if (older) problems.push({ kind: "graph-older-call-rules", ...older });
 
   // Read the same resolver the three commands use, instead of restating a list
   // (XSPEC-457 R3): the list said "needs network" on machines where it never did.

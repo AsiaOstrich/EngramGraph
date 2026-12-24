@@ -1,6 +1,6 @@
 {
   "name": "engramgraph",
-  "version": "0.18.0",
+  "version": "0.19.0-beta.1",
   "description": "Open-source code + knowledge graph memory engine (SAGE + CodeGraph). AsiaOstrich is only a reference consumer.",
   "license": "MIT",
   "author": "AsiaOstrich",
@@ -49,6 +49,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "audit:ship": "node scripts/check-shipped-advisories.mjs",
     "dev": "node --experimental-strip-types --watch src/api/dev-server.ts",
     "test:coverage": "vitest run --coverage",
@@ -57,7 +58,9 @@
     "check:engine-seam": "node scripts/check-engine-seam.mjs",
     "check:engine-seam:self-test": "node scripts/check-engine-seam.mjs --self-test",
     "check:prebuilt-arch": "node scripts/check-prebuilt-arch.mjs",
-    "check:prebuilt-arch:self-test": "node scripts/check-prebuilt-arch.mjs --self-test"
+    "check:prebuilt-arch:self-test": "node scripts/check-prebuilt-arch.mjs --self-test",
+    "check:incremental-rebuild": "node scripts/check-incremental-equals-rebuild.mjs",
+    "check:incremental-rebuild:self-test": "node scripts/check-incremental-equals-rebuild.mjs --self-test"
   },
   "keywords": [
     "engram",
@@ -97,9 +100,12 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@vitest/coverage-v8": "^4.1.10",
+    "eslint": "^10.17.0",
+    "fast-check": "^5.0.1",
     "husky": "^9.1.7",
     "tsup": "^9.0.0",
     "typescript": "^5.6.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^4.0.0"
   },
   "allowScripts": {

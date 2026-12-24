@@ -192,7 +192,8 @@ describe("(b) a Python member call binds to the exact name", () => {
       { path: "m.py", source: "def _run():\n    pass\n\ndef Run():\n    pass\n\ndef run():\n    pass\n" },
       {
         path: "n.py",
-        source: "class K:\n    def plain(self):\n        self.run()\n    def under(self):\n        self._run()\n    def upper(self):\n        self.Run()\n",
+        // on an untyped parameter: `self` is a `K`, which has none of them, and then no function of the name is picked
+        source: "class K:\n    def plain(self, o):\n        o.run()\n    def under(self, o):\n        o._run()\n    def upper(self, o):\n        o.Run()\n",
       },
     ]);
     expect(calls(r.fragment).sort((a, b) => a.from.localeCompare(b.from))).toEqual([

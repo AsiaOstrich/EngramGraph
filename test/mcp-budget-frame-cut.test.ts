@@ -228,6 +228,27 @@ describe("A2: budget.frameCut says that fields of the frame were left out, and i
     expect(problems).toEqual([]);
   });
 
+  it("[frame-cut-related] `related` says frameCut when the seed id it repeats was clipped, and not when it is whole", async () => {
+    const file = `deep/${"a-directory-with-a-long-name/".repeat(5)}seed.ts`;
+    const indexed = await call(client, "index_code", { files: [{ path: file, source: "export function longSeed() { return longNeighbour(); }\nexport function longNeighbour() { return 1; }\n" }] });
+    expect(indexed.isError, indexed.text).toBe(false);
+    const seedId = `${file}#longSeed`;
+
+    const whole = await call(client, "related", { seedId });
+    expect(whole.isError, whole.text).toBe(false);
+    expect(whole.json.seedId).toBe(seedId);
+    expect((whole.json.nodes as unknown[]).length, whole.text).toBeGreaterThan(0); // the seed is in the graph and has neighbours
+    expect(whole.text).not.toContain("frameCut");
+
+    const tight = await call(client, "related", { seedId, maxTokens: 100 });
+    expect(tight.isError, tight.text).toBe(false);
+    expect(tokensOf(tight.text)).toBeLessThanOrEqual(100);
+    expect(tight.json.seedId, tight.text).not.toBe(seedId);
+    expect(String(tight.json.seedId).startsWith("deep/a-directory"), tight.text).toBe(true); // the lean frame, not { budget } alone
+    expect((tight.json.budget as Budget).frameCut, tight.text).toBe(true);
+    expect((tight.json.budget as Budget).truncated).toBe(true);
+  });
+
   it("[frame-cut-budget-alone] when not even the lean frame fits the answer is { budget } alone and it says frameCut too, also with an empty list", () => {
     const entry = (i: number): BudgetEntry => ({ key: `k${i}`, full: { id: `n${i}` }, locator: `n${i}` });
     const lean = { frame: "g".repeat(1500), items: [] };

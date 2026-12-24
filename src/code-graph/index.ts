@@ -11,6 +11,8 @@ export {
   suggestModules,
   requireFunction,
   requireSpec,
+  refuseOtherKind,
+  NotASpecError,
   requireNode,
   nodeExists,
 } from "./lookup.js";
