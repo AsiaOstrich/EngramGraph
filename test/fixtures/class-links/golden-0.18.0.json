@@ -407,9 +407,9 @@
   "narrow/ts-and": ["t.ts#f->e.ts#ApiError.toProblem","t.ts#g->e.ts#ApiError.toProblem","t.ts#h->e.ts#ApiError.toProblem"],
   "narrow/ts-ternary": ["t.ts#f->e.ts#ApiError.toProblem","t.ts#g->e.ts#ApiError.toProblem"],
   "narrow/ts-else": ["t.ts#f->e.ts#ApiError.toProblem","t.ts#g->e.ts#ApiError.toProblem"],
-  "narrow/ts-loop": ["t.ts#f->e.ts#ApiError.toProblem"],
+  "narrow/ts-loop": ["t.ts#f->e.ts#ApiError.toProblem","t.ts#g->e.ts#ApiError.toProblem"],
   "narrow/ts-closure": ["t.ts#f->e.ts#ApiError.toProblem"],
-  "narrow/ts-written-later": ["t.ts#f->e.ts#ApiError.toProblem"],
+  "narrow/ts-written-later": ["t.ts#f->e.ts#ApiError.toProblem","t.ts#g->e.ts#ApiError.toProblem"],
   "narrow/ts-field": ["t.ts#R.show->e.ts#ApiError.toProblem"],
   "narrow/ts-either": ["t.ts#f->e.ts#NotFound.toProblem"],
   "narrow/ts-package": ["t.ts#f->n.ts#Star.spin"],
@@ -436,7 +436,7 @@
   "exit/narrow-to-node": ["t.ts#f->s.ts#Pool.drain"],
   "exit/narrow-to-py-outside": ["t.py#f->s.py#Store.get"],
   "exit/narrow-innermost": ["t.ts#f->s.ts#Store.get","t.ts#g->s.ts#Store.get"],
-  "exit/narrow-outside-the-guard": ["t.ts#after->e.ts#ApiError.toProblem","t.ts#before->e.ts#ApiError.toProblem","t.ts#block->e.ts#ApiError.toProblem","t.ts#goesOn->e.ts#ApiError.toProblem","t.ts#labelled->e.ts#ApiError.toProblem","t.ts#maybe->e.ts#ApiError.toProblem","t.ts#or->e.ts#ApiError.toProblem","t.ts#otherwise->e.ts#ApiError.toProblem","t.ts#ternary->e.ts#ApiError.toProblem"],
+  "exit/narrow-outside-the-guard": ["t.ts#after->e.ts#ApiError.toProblem","t.ts#before->e.ts#ApiError.toProblem","t.ts#block->e.ts#ApiError.toProblem","t.ts#caught->e.ts#ApiError.toProblem","t.ts#goesOn->e.ts#ApiError.toProblem","t.ts#hoisted->t.ts#hoisted.now","t.ts#hoisted.now->e.ts#ApiError.toProblem","t.ts#labelled->e.ts#ApiError.toProblem","t.ts#maybe->e.ts#ApiError.toProblem","t.ts#or->e.ts#ApiError.toProblem","t.ts#otherwise->e.ts#ApiError.toProblem","t.ts#ternary->e.ts#ApiError.toProblem"],
   "exit/narrow-break-to-label": ["t.ts#f->e.ts#ApiError.toProblem","t.ts#g->e.ts#ApiError.toProblem"],
   "exit/narrow-written-between": ["t.ts#and->e.ts#ApiError.toProblem","t.ts#f->e.ts#ApiError.toProblem","t.ts#g->e.ts#ApiError.toProblem","t.ts#later->e.ts#ApiError.toProblem","t.ts#loop->e.ts#ApiError.toProblem"],
   "exit/narrow-field-written": ["t.ts#R.a->e.ts#ApiError.toProblem","t.ts#R.b->e.ts#ApiError.toProblem"],
@@ -444,5 +444,6 @@
   "exit/narrow-no-such-method": ["t.ts#f->m.ts#Money.toText"],
   "exit/narrow-own-function": ["t.ts#f->t.ts#format"],
   "exit/narrow-py-outside-the-guard": ["t.py#after->e.py#ApiError.problem","t.py#before->e.py#ApiError.problem","t.py#either->e.py#ApiError.problem","t.py#goes_on->e.py#ApiError.problem","t.py#otherwise->e.py#ApiError.problem","t.py#ternary->e.py#ApiError.problem"],
+  "exit/narrow-py-own-isinstance": ["t.py#f->e.py#ApiError.problem","t.py#f->t.py#isinstance"],
   "exit/narrow-py-written-between": ["t.py#f->e.py#ApiError.problem","t.py#g->e.py#ApiError.problem","t.py#h->e.py#ApiError.problem","t.py#own->t.py#own.inner","t.py#own.inner->e.py#ApiError.problem"]
 }

@@ -741,6 +741,8 @@ function resolveCall(ix: NameIndex, f: FileFacts, from: string, callee: string, 
     if (outcome.kind === "link") return { kind: "link", to: outcome.to, tier: outcome.weak ? "method-name-only" : outcome.file === f ? "same-file" : "import", local: false };
     if (outcome.kind === "none") return outcome;
     if (outcome.notHere) return { kind: "elsewhere" };
+    // the file's own function of the name is not the method of the class a guard names
+    if (outcome.narrowed && local && !outcome.narrowed.to.includes(local)) return { kind: "none", why: outcome.narrowed.why };
     // what is no class's own can be a function that is no method (`{ x() {}, go() { this.x() } }`), however many methods there are
     const isFunction = outcome.noClass === true && local !== undefined && !ix.classes.isMethod(local);
     if (!isFunction && ix.classes.methodsNamed(f, callee) >= 2) return { kind: "several" };

@@ -23,12 +23,16 @@
  * `Base = declarative_base()`) may be the project's: the one method of the name that the project's classes have is taken
  * for it, at the confidence of a name match as well.
  *
+ * An `instanceof` or `isinstance` that holds at the call takes such a reason back where it names a class of the project
+ * (`e: Error`, `if (e instanceof ApiError) e.toProblem()`): the call goes by the method's name again. One that names a class
+ * of the language or of a package takes nothing back.
+ *
  * Pure functions of {@link FileFacts}, like the rest of the cross-file resolution.
  */
 
 import type { FileFacts } from "./extractor.js";
 import { exportedBy, filesByTail, importedFrom, importOf, isByName, isNodeModule, isOutsideImport, lookupStarImport, resolveImportedClass, type ClassImport, type ImportIndex } from "./import-resolve.js";
-import { ARG_SEPARATOR, DECLARED_UNKNOWN, NAMED_TYPE, NO_CLASS, NOT_ONE_CLASS, OPEN_PARENT, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
+import { ARG_SEPARATOR, DECLARED_UNKNOWN, NAMED_TYPE, NARROWED, NO_CLASS, NOT_ONE_CLASS, OPEN_PARENT, REF_SEPARATOR, looksLikeClass, nameOfRef } from "./receiver-type.js";
 import type { ImportBinding } from "./import-bindings.js";
 import { isLanguageClass } from "./not-the-projects.js";
 
@@ -99,12 +103,13 @@ interface Method {
  *  - `none`: no function of the project is meant, and `why` says how that is known;
  *  - `by-name`: the receiver's type says nothing about a class; one function of that name may be meant. `weak` when a
  *    type was written but is no class of the project; `notHere` when it is a class of some other file; `noClass`
- *    for a field or an object literal's own (`NO_CLASS`).
+ *    for a field or an object literal's own (`NO_CLASS`). `narrowed` when a guard says which class it is: these are the
+ *    methods it has, and another function of the name is not meant.
  */
 export type Outcome =
   | { kind: "link"; to: string; file: FileFacts; weak: boolean; open?: true }
   | { kind: "none"; why: NoLinkReason }
-  | { kind: "by-name"; weak?: true; notHere?: true; noClass?: true };
+  | { kind: "by-name"; weak?: true; notHere?: true; noClass?: true; narrowed?: { to: readonly string[]; why: NoLinkReason } };
 
 const none = (why: NoLinkReason): Outcome => ({ kind: "none", why });
 
@@ -506,6 +511,29 @@ export class ClassIndex {
    *                 file, so that only an import can tell (`C.x()`)
    */
   resolve(f: FileFacts, callee: string, receiver: string, type: string | undefined, above: boolean): Outcome {
+    const [declared, narrowed] = type?.split(NARROWED) ?? [];
+    const outcome = this.asDeclared(f, callee, receiver, declared, above);
+    return outcome.kind === "none" && narrowed !== undefined ? this.asNarrowed(f, callee, narrowed.split(ARG_SEPARATOR), outcome.why) : outcome;
+  }
+
+  /**
+   * What a guard makes of a call its receiver's declared class leaves without an edge. Only a class of the project says
+   * anything, and only what a receiver typed by it would say: where that is no edge either (`err.toString()` on a class
+   * that extends `Error`), the guard changes nothing.
+   */
+  private asNarrowed(f: FileFacts, callee: string, refs: readonly string[], why: NoLinkReason): Outcome {
+    const to: string[] = [];
+    for (const ref of refs) {
+      const target = this.follow(f, ref);
+      if (target.kind !== "class") continue;
+      const outcome = this.onClass(target.cls, callee, false, true);
+      if (outcome.kind === "by-name") return BY_NAME;
+      if (outcome.kind === "link") to.push(outcome.to);
+    }
+    return to.length > 0 ? { kind: "by-name", weak: true, narrowed: { to, why } } : none(why);
+  }
+
+  private asDeclared(f: FileFacts, callee: string, receiver: string, type: string | undefined, above: boolean): Outcome {
     switch (type) {
       case DECLARED_UNKNOWN:
         return { kind: "by-name" };

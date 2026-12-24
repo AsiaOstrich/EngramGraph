@@ -36,6 +36,14 @@ const KNOWN_LOSSES: Record<string, string> = {
   "d2/ReturnType": "`ReturnType<typeof f>` is not read, and a call on it is not matched by name",
   "d2/Awaited": "`Awaited<ReturnType<typeof f>>`: the same, inside `Awaited`",
   "d2/f-ReturnType": "`ReturnType<typeof f>` is not read, and a call on it is not matched by name",
+  // ways to say of a receiver typed `Error` that it is a class of the project which are not read (`narrowing.ts`)
+  "narrow/lost-type-predicate": "a function that is the guard (`e is ApiError`): what it says stands in its own declaration, mostly in another file",
+  "narrow/lost-assert-call": "`assert(e instanceof ApiError)`: a call that only returns when it holds, which nothing in the call says",
+  "narrow/lost-py-assert-is-instance": "`self.assertIsInstance(e, ApiError)`: the same in Python",
+  "narrow/lost-saved-condition": "the condition is kept in a variable first",
+  "narrow/lost-assigned": "no guard says it but `e = new ApiError()` below one: the variable keeps the class it is declared with",
+  "narrow/lost-switch-true": "`switch (true) { case e instanceof ApiError: ... }`",
+  "narrow/lost-py-match": "`match e: case ApiError():`",
 };
 
 /** Cases with a wrong edge that 0.18.0 did not have, and why. The same goes for this list. */

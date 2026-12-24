@@ -32,13 +32,18 @@
  * exactly that class (a construction). `^` before one says the receiver is what `require` gave, not an object of it. The
  * other answers are {@link DECLARED_UNKNOWN}, {@link NOT_ONE_CLASS}, {@link NAMED_TYPE} and {@link NO_CLASS}.
  *
+ * Behind any of these can stand {@link NARROWED} and the references of the classes an `instanceof` or `isinstance`
+ * around the call says the object is of (`narrowing.ts`): whether one is the project's is not known in this file.
+ *
  * What a class extends can also be {@link OPEN_PARENT} with references after it: an expression no class can be read
  * from (`mk()`, `Mix(Base)`, `Base = declarative_base()`), and the classes it was handed.
  */
 
 import type Parser from "tree-sitter";
 
+import { chain } from "./expressions.js";
 import { importBindingsOf, type ImportBinding } from "./import-bindings.js";
+import { Narrowings } from "./narrowing.js";
 import type { QualifiedClass, QualifiedFunction } from "./tag-query-engine.js";
 import type { SupportedLanguage } from "./types.js";
 
@@ -67,6 +72,9 @@ export const REF_SEPARATOR = "|";
 /** Starts a reference to a class that an expression makes; the classes it is handed follow, {@link ARG_SEPARATOR} apart. */
 export const OPEN_PARENT = "$";
 export const ARG_SEPARATOR = "\u0001";
+
+/** Stands between what a receiver is declared as and the classes a guard narrows it to, {@link ARG_SEPARATOR} apart. */
+export const NARROWED = "\u0002";
 
 /** A method of a {@link ClassFact}: its name when its id is `<module>#<key>.<name>`, else `[name, id]`. */
 export type MethodFact = string | [string, string];
@@ -131,17 +139,6 @@ export function nameOfRef(ref: string): string {
 
 /** Python's own types that are called like a function: what they give is no object of the project. */
 const PYTHON_TYPES = new Set(["str", "bytes", "bytearray", "memoryview", "int", "float", "complex", "bool", "list", "dict", "tuple", "set", "frozenset", "range", "object", "open"]);
-
-/** A plain name chain (`C`, `ns.C`), else `undefined`. */
-function chain(node: Parser.SyntaxNode | null | undefined): string | undefined {
-  if (!node) return undefined;
-  if (node.type === "identifier" || node.type === "type_identifier" || node.type === "property_identifier") return node.text;
-  if (node.type === "member_expression" || node.type === "attribute" || node.type === "nested_type_identifier" || node.type === "nested_identifier") {
-    const text = node.text.replace(/\s+/g, "");
-    return /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)+$/.test(text) ? text : undefined;
-  }
-  return undefined;
-}
 
 /** Wrappers around a type that leave the object what it is, or a class of it: Python's, then TypeScript's and its test libraries'. */
 const PYTHON_WRAPPERS = new Set(["Optional", "ClassVar", "Final", "Annotated", "Type", "type"]);
@@ -310,6 +307,7 @@ const CLASS_NODES = new Set(["class_declaration", "abstract_class_declaration", 
 const ECMA_SCOPES = new Set([...ECMA_FUNCTION_SCOPES, "for_in_statement", "catch_clause", "class_declaration", "abstract_class_declaration", "class"]);
 /** What decides what `this` is: everything but an arrow function. */
 const THIS_SCOPES = new Set(["program", "function_declaration", "function_expression", "generator_function_declaration", "generator_function", "method_definition", "public_field_definition", "field_definition", "class_static_block"]);
+const PYTHON_FUNCTION_SCOPES = new Set(["module", "function_definition", "lambda"]);
 const PYTHON_SCOPES = new Set([
   "module",
   "function_definition",
@@ -916,6 +914,16 @@ class Bindings {
     return ref.startsWith("*") && !looksLikeClass(name) && !PYTHON_TYPES.has(name) ? DECLARED_UNKNOWN : ref;
   }
 
+  /** What the guards of the file say of the receivers below them; see `narrowing.ts`. */
+  narrowings(): Narrowings {
+    const functions = this.family === "python" ? PYTHON_FUNCTION_SCOPES : ECMA_FUNCTION_SCOPES;
+    return new Narrowings(this.family, this.root, this.source, {
+      meaning: (at, name) => this.meaning(this.enclosing(at, this.scopeTypes), name),
+      binding: (at, subject) => (subject.includes(".") ? this.enclosing(at, this.family === "python" ? functions : THIS_SCOPES) : this.find(this.enclosing(at, this.scopeTypes), subject)?.scope)?.id,
+      functionAround: (node) => this.enclosing(node, functions),
+    });
+  }
+
   /** The class `this` / `self` / `cls` is an object of. */
   own(at: Parser.SyntaxNode, name = "this"): string | undefined {
     const owner = this.family === "ecmascript" ? this.thisClass(at) : this.selfClass(at, name);
@@ -1343,6 +1351,7 @@ export function readClasses(file: ClassSource): ClassReading {
   const classNames = bindings.moduleClassNames();
   const exportRefs = bindings.exportRefs();
   const exports = family === "ecmascript" ? bindings.exportedNames() : [];
+  const narrowings = bindings.narrowings();
   const methodsOf = new Map(classes.map((c) => [c[0], new Set(c[2].map((m) => (typeof m === "string" ? m : m[0])))]));
   return {
     // read it after the receivers: a call can be the first to use a name that has several classes
@@ -1364,7 +1373,10 @@ export function readClasses(file: ClassSource): ClassReading {
         const cls = bindings.ownClass(target, target.text);
         if (cls && bindings.isField(cls, callee)) return NO_CLASS;
       }
-      return type;
+      // what goes by the method's name anyway needs no guard to
+      if (type === undefined || /^[?!~{^]/.test(type)) return type;
+      const classesHere = narrowings.classesOf(target);
+      return classesHere.length > 0 ? `${type}${NARROWED}${classesHere.join(ARG_SEPARATOR)}` : type;
     },
   };
 }
