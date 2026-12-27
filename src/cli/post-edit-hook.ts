@@ -30,11 +30,12 @@
  * file, functions, how many lines were attached, a note. The measurement of XSPEC-542 R4 reads it.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { GraphConnection } from "../graph-db/connection.js";
 import { resolveDbPath } from "../graph-db/open.js";
+import { realPath } from "../code-graph/path-utils.js";
 import { collectExtraction, detectLanguage } from "../code-graph/extractor.js";
 import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
 import { coChange as realCoChange } from "../cochange/index.js";
@@ -136,7 +137,7 @@ export async function postEdit(event: unknown, cwd: string, deps: PostEditDeps =
   if (!existsSync(dbPath)) return none("no graph (run egr index)");
   const manifest = readManifest(manifestPathForDb(dbPath));
   if (!manifest) return none("no parse-health manifest");
-  const located = locate(manifest, realpathSync(dirname(abs)), basename(abs));
+  const located = locate(manifest, realPath(dirname(abs)), basename(abs));
   if (!located) return none("file is not in the index");
   if (located.failed) return none("file failed to parse when it was indexed");
 

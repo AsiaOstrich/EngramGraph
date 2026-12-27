@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { resolveDbPath } from "../src/graph-db/open.js";
@@ -66,23 +66,23 @@ describe("resolveDbPath priority (SPEC-245)", () => {
   });
 
   it("defaults to single ./.engram/graph.db", () => {
-    expect(resolveDbPath({ cwd: "/tmp/proj" })).toBe("/tmp/proj/.engram/graph.db");
+    expect(resolveDbPath({ cwd: "/tmp/proj" })).toBe(resolve("/tmp/proj", ".engram", "graph.db"));
   });
 
   it("ENGRAM_DB env wins over everything", () => {
     process.env.ENGRAM_DB = "/abs/custom.db";
-    expect(resolveDbPath({ cwd: "/tmp/proj", graph: "x", isolation: "git-branch" })).toBe("/abs/custom.db");
+    expect(resolveDbPath({ cwd: "/tmp/proj", graph: "x", isolation: "git-branch" })).toBe(resolve("/abs/custom.db"));
   });
 
   it("--graph names the file under .engram", () => {
-    expect(resolveDbPath({ cwd: "/tmp/proj", graph: "clientX" })).toBe("/tmp/proj/.engram/clientX.db");
+    expect(resolveDbPath({ cwd: "/tmp/proj", graph: "clientX" })).toBe(resolve("/tmp/proj", ".engram", "clientX.db"));
   });
 
   it("git-branch isolation maps to per-branch DB under the git dir", () => {
     const repo = initRepo();
     try {
       const onMain = resolveDbPath({ cwd: repo, isolation: "git-branch" });
-      expect(onMain).toContain("/.git/engram/");
+      expect(onMain).toContain(`${sep}${join(".git", "engram")}${sep}`);
       expect(onMain).toContain(sanitizeBranch("main"));
 
       git(repo, ["checkout", "-b", "feature/x"]);

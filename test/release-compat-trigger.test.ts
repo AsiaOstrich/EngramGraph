@@ -174,7 +174,8 @@ function runResolve(env: Record<string, string>, published: string[], downloadab
   return { status: r.status, output: readFileSync(outFile, "utf8"), asked: askedLog, stdout: `${r.stdout}\n${r.stderr}` };
 }
 
-describe("release-compat-check.yml resolve step, run for real", () => {
+// Not on Windows: the script runs only in an ubuntu job, and there the stand-ins for npm, curl and sleep are not picked up.
+describe.skipIf(process.platform === "win32")("release-compat-check.yml resolve step, run for real", () => {
   it("after a publish run, tests exactly the version of the tag that run shipped", () => {
     const r = runResolve({ EVENT_NAME: "workflow_run", PUBLISHED_REF: "v0.14.0-beta.3" }, ["engramgraph@0.14.0-beta.3"]);
     expect(r.status).toBe(0);

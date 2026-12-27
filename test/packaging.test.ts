@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+
+import { runNpm } from "./helpers/run-npm.js";
 
 /**
  * What actually ends up in the published tarball. // implements XSPEC-365 AC-11
@@ -120,13 +122,14 @@ function packedFiles(): PackedTarball {
       cpSync(join(ROOT, alwaysShipped), join(packRoot, alwaysShipped));
     }
 
-    execFileSync("npm", ["pack", "--pack-destination", destDir, "--ignore-scripts"], {
+    const packRun = runNpm(["pack", "--pack-destination", destDir, "--ignore-scripts"], {
       cwd: packRoot,
       // stdout is deliberately ignored — nothing here reads it, so nothing here
       // can be broken by what npm or a lifecycle script decides to print.
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
       env: { ...process.env, npm_config_ignore_scripts: "true" },
     });
+    if (packRun.status !== 0) throw new Error(`npm pack failed (${packRun.error?.message ?? `exit ${packRun.status}`}): ${packRun.stderr}`);
 
     const tarball = readdirSync(destDir).find((f) => f.endsWith(".tgz"));
     if (!tarball) {
@@ -135,11 +138,13 @@ function packedFiles(): PackedTarball {
       );
     }
 
-    const listing = execFileSync("tar", ["-tzf", join(destDir, tarball)], {
+    // Relative names, with `cwd`: GNU tar (Git's, on a Windows PATH) reads `C:\...` as a file on a host called C.
+    const listing = execFileSync("tar", ["-tzf", tarball], {
+      cwd: destDir,
       encoding: "utf8",
     });
     const files = listing
-      .split("\n")
+      .split(/\r?\n/)
       .filter(Boolean)
       // npm wraps everything in a top-level `package/` directory.
       .map((entry) => entry.replace(/^package\//, ""))
@@ -148,7 +153,7 @@ function packedFiles(): PackedTarball {
 
     // Unpack the tarball itself, so that tests can read back what a consumer
     // would receive — not what the repo has next to this test.
-    execFileSync("tar", ["-xzf", join(destDir, tarball), "-C", unpackDir]);
+    execFileSync("tar", ["-xzf", tarball, "-C", relative(destDir, unpackDir).replace(/\\/g, "/")], { cwd: destDir });
     // Read now: the unpacked copy is deleted when this function returns.
     const texts: Record<string, string> = {};
     for (const path of READ_BACK) {

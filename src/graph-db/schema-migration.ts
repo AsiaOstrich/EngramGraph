@@ -617,17 +617,19 @@ export async function migrateSchemaColumns(
   // stop reading the file while it is open at all, rather than to look for a
   // cleverer way to read it.
   //
-  // `reopen` is optional so a caller that owns the connection object (tests,
-  // direct API users) keeps the old single-connection behaviour; `openGraph`
-  // supplies it because it owns the connection's lifetime and can hand the
-  // replacement back to its own caller.
+  // `reopen` is optional: a caller that owns the connection object (tests,
+  // direct API users) does not have it swapped underneath it. Its connection
+  // releases the file for the length of the copy and takes it again
+  // (`withFileReleased`); reading it while open failed for those callers on
+  // Windows just the same. `openGraph` supplies `reopen` because it owns the
+  // connection's lifetime and can hand the replacement back to its own caller.
   let active = conn;
   if (reopen) {
     await conn.close();
   }
   let backupPath: string;
   try {
-    backupPath = ensureBackup(dbPath, pending);
+    backupPath = reopen ? ensureBackup(dbPath, pending) : await conn.withFileReleased(() => ensureBackup(dbPath, pending));
   } catch (err) {
     // A bare `EBUSY: resource busy or locked, read` told the one user who hit
     // this nothing: not that a schema migration was in progress, not that the

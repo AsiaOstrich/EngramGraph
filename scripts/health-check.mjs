@@ -4,7 +4,7 @@
  * the public API the way a consumer would. Self-contained (no external corpus).
  *
  * Usage (from EngramGraph repo root):
- *   npm run build && node poc/health-check.mjs
+ *   npm run build && npm run health
  *
  * Exit 0 = all green; exit 1 = a check failed (CI-usable).
  */
@@ -32,9 +32,13 @@ const dir = mkdtempSync(join(tmpdir(), "cs-health-"));
 const conn = GraphConnection.open(join(dir, "g.db"));
 await initSchema(conn);
 
-// 1. graph-db schema (Kuzu)
-check("graph-db: Kuzu schema", NODE_TABLES.length === 6 && REL_TABLES.length === 7,
-  `${NODE_TABLES.length} NODE + ${REL_TABLES.length} REL`);
+// 1. graph-db schema (Kuzu): ask the database which tables it has, and compare with the declared names.
+// No count is written here: a count turns red when a table is added, and says nothing about whether it was created.
+const made = (await conn.query("CALL show_tables() RETURN *;")).map((t) => `${t.type}:${t.name}`);
+const declared = [...NODE_TABLES.map((n) => `NODE:${n}`), ...REL_TABLES.map((n) => `REL:${n}`)];
+const missingTables = declared.filter((t) => !made.includes(t));
+check("graph-db: Kuzu schema", NODE_TABLES.length > 0 && REL_TABLES.length > 0 && missingTables.length === 0,
+  missingTables.length ? `not in the database: ${missingTables.join(", ")}` : `${NODE_TABLES.length} NODE + ${REL_TABLES.length} REL`);
 
 // 2. CodeGraph — cross-file CALLS + call-chain query (Phase 2 + P1)
 await indexProject(conn, [
@@ -79,10 +83,19 @@ const [ct, st] = InMemoryTransport.createLinkedPair();
 await Promise.all([mcp.connect(st), mcpClient.connect(ct)]);
 const { tools } = await mcpClient.listTools();
 const callRes = await mcpClient.callTool({ name: "call_chain", arguments: { symbol: "b", direction: "callers" } });
-check("mcp: tools + protocol", tools.length === 5 && !callRes.isError,
-  `${tools.length} tools (${tools.map((t) => t.name).join(", ")})`);
+// The tools a client is told to start with. A new tool does not turn this red; losing one of these does.
+const missingTools = ["explore", "call_chain", "impact_analysis", "implementers", "implemented_specs"]
+  .filter((n) => !tools.some((t) => t.name === n));
+check("mcp: tools + protocol", missingTools.length === 0 && !callRes.isError,
+  missingTools.length ? `not offered: ${missingTools.join(", ")}` : `${tools.length} tools (${tools.map((t) => t.name).join(", ")})`);
 
-rmSync(dir, { recursive: true, force: true });
+try {
+  rmSync(dir, { recursive: true, force: true });
+} catch (e) {
+  // Windows may refuse to remove a folder whose database is still open (see below); that is not a failed check.
+  if (process.platform !== "win32") throw e;
+  console.log(`(temporary folder left behind: ${e.message})`);
+}
 // NOTE: no conn.close() — Kuzu's native close can deadlock with tree-sitter
 // co-loaded; the OS reclaims the temp DB on exit (documented caveat).
 console.log(failures === 0 ? "\nEngramGraph: all modules healthy." : `\n${failures} check(s) FAILED.`);

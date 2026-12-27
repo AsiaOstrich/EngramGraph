@@ -20,7 +20,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 export const REPO_ROOT = join(__dirname, "..", "..");
 
@@ -62,4 +62,15 @@ export function buildEgr(opts: { lib?: boolean } = {}): BuiltEgr {
     distRel,
     cleanup: () => rmSync(out, { recursive: true, force: true }),
   };
+}
+
+/** Build one more entry from the current sources (a test's own child process), into a private directory like {@link buildEgr}. */
+export function buildEntry(entry: string): { file: string; cleanup(): void } {
+  const out = mkdtempSync(join(REPO_ROOT, "dist-test-"));
+  execFileSync(
+    process.execPath,
+    [join(REPO_ROOT, "node_modules", "tsup", "dist", "cli-default.js"), entry, "--no-config", "--format", "esm", "--target", "node22", "--shims", "--out-dir", out.slice(REPO_ROOT.length + 1)],
+    { cwd: REPO_ROOT, stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 },
+  );
+  return { file: join(out, `${basename(entry).replace(/\.ts$/, "")}.js`), cleanup: () => rmSync(out, { recursive: true, force: true }) };
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,19 +50,25 @@ function egr(cwd: string, args: string[], extra: Record<string, string> = {}): {
 function project(dir: string): string {
   mkdirSync(dir);
   writeFileSync(join(dir, "a.ts"), "export function alpha() { return beta(); }\nexport function beta() { return 1; }\n");
-  return realpathSync(dir);
+  // The real name (long on Windows), which is what a path built from the working directory is compared with.
+  return realpathSync.native(dir);
 }
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-path-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-path-")));
   chinese = project(join(work, "中文專案"));
   ascii = project(join(work, "plain"));
-  // A graph in each, so that the commands that only read have one to open.
-  for (const dir of [chinese, ascii]) {
-    const r = egr(dir, ["index", "."]);
-    if (r.status !== 0) throw new Error(`fixture index failed: ${r.stderr}`);
-  }
+  // A graph in each, so that the commands that only read have one to open. The one for the Chinese folder is indexed at
+  // an ASCII path and copied there: the engine on Windows does not create a database at such a path (that is the case
+  // this file is about, and test/cli-exit-codes.test.ts shows it with the real engine).
+  const built1 = egr(ascii, ["index", "."]);
+  if (built1.status !== 0) throw new Error(`fixture index failed: ${built1.stderr}`);
+  const elsewhere = join(work, "chinese-fixture.db");
+  const built2 = egr(chinese, ["index", "."], { ENGRAM_DB: elsewhere });
+  if (built2.status !== 0) throw new Error(`fixture index failed: ${built2.stderr}`);
+  mkdirSync(join(chinese, ".engram"), { recursive: true });
+  copyFileSync(elsewhere, join(chinese, ".engram", "graph.db"));
 }, 180_000);
 
 afterAll(() => {
@@ -146,7 +152,8 @@ describe("a database that cannot be opened, by platform, path and cause", () => 
     await conn.close().catch(() => undefined);
   });
 
-  it("a statement that fails after the database opened is not about the path [open-error-after-open]", async () => {
+  // Not on Windows: it needs a database that really opens at a non-ASCII path, and there the engine does not open one.
+  it.skipIf(process.platform === "win32")("a statement that fails after the database opened is not about the path [open-error-after-open]", async () => {
     const conn = GraphConnection.open(join(chinese, ".engram", "graph.db"), { platform: "win32", readOnly: true });
     try {
       const e = await conn.query("MATCH (x:NoSuchTable) RETURN x").then(

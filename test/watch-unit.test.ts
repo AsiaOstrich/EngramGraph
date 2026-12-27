@@ -17,7 +17,7 @@
  * No source file was changed to make this possible (the mocks are at the module boundary).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -39,6 +39,10 @@ const world = await vi.hoisted(async () => {
     fsCallback: undefined as ((event: string, filename: string | null) => void) | undefined,
     fsWatchOpts: undefined as unknown,
     fsWatchThrows: undefined as Error | undefined,
+    /** A directory below which `realpathSync` hands a path back as written, as it does with a Windows 8.3 short name. */
+    shortAlias: undefined as string | undefined,
+    /** `realpathSync.native` throws, as it does on some Windows virtual disks for a path that exists. */
+    nativeRefuses: false,
   };
 });
 type FakeChild = InstanceType<typeof world.FakeChild>;
@@ -58,8 +62,18 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
+  const realpathSync = Object.assign(
+    (p: string) => (world.shortAlias !== undefined && p.startsWith(world.shortAlias) ? p : actual.realpathSync(p)),
+    {
+      native: (p: string) => {
+        if (world.nativeRefuses) throw Object.assign(new Error("EISDIR: the system call is refused, from the test"), { code: "EISDIR" });
+        return actual.realpathSync.native(p);
+      },
+    },
+  );
   return {
     ...actual,
+    realpathSync,
     watch: vi.fn((_dir: string, opts: unknown, cb: (event: string, filename: string | null) => void) => {
       if (world.fsWatchThrows) throw world.fsWatchThrows;
       world.fsCallback = cb;
@@ -70,7 +84,7 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
-import { startWatch, parseDebounceMs, DEFAULT_DEBOUNCE_MS, type Watcher } from "../src/cli/watch.js";
+import { graphOwnFiles, isRelevantChange, startWatch, parseDebounceMs, DEFAULT_DEBOUNCE_MS, type Watcher } from "../src/cli/watch.js";
 
 let dir: string;
 /** The log, with the timing at the end of an "index done" line cut off; `raw` has the lines as they were printed. */
@@ -89,6 +103,8 @@ beforeEach(() => {
   world.fsw = undefined;
   world.fsCallback = undefined;
   world.fsWatchThrows = undefined;
+  world.shortAlias = undefined;
+  world.nativeRefuses = false;
   dir = mkdtempSync(join(tmpdir(), "egr-watch-unit-"));
   lines = [];
   raw = [];
@@ -112,6 +128,11 @@ function start(extra: Partial<Parameters<typeof startWatch>[0]> = {}): Watcher {
   return w;
 }
 
+/**
+ * `arg` as the printed command writes it for macOS, which these cases read as: bare, or in single quotes when a shell
+ * would treat a character of it. The temporary folder of a Windows machine has such characters (`\`, `~`).
+ */
+const word = (arg: string): string => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg}'`);
 const spawned = (): number => world.children.length;
 const lastChild = (): FakeChild => world.children[world.children.length - 1]!.child;
 const fsEvent = (filename: string | null): void => world.fsCallback!("change", filename);
@@ -167,7 +188,7 @@ describe("argument rules", () => {
     const begin = (): unknown => startWatch({ dir, debounceMs: 100 });
     expect(begin).toThrow(`cannot watch ${dir}: ENOSPC: no watchers left`);
     expect(begin).toThrow("fs.inotify.max_user_watches");
-    expect(begin).toThrow(`egr index ${dir} --incremental`);
+    expect(begin).toThrow(`egr index ${word(dir)} --incremental`);
     expect(spawned()).toBe(0);
   });
 });
@@ -182,6 +203,41 @@ describe("the graph's own files", () => {
     fsEvent("other-script"); // a file with no extension that is not the graph still starts one
     await flush(200);
     expect(spawned()).toBe(2);
+  });
+});
+
+describe("the graph's own files, when the graph is named by a short name", () => {
+  it("is still known as the graph's own below the directory's real name [watch-own-short-name]", () => {
+    const root = realpathSync.native(dir);
+    mkdirSync(join(root, "long-name"));
+    world.shortAlias = join(root, "SHORT~1");
+    symlinkSync(join(root, "long-name"), world.shortAlias, "dir");
+    const own = { dir: join(root, "long-name"), files: graphOwnFiles(join(world.shortAlias, "graphfile")) };
+    expect(isRelevantChange("graphfile", { docs: false, exclude: undefined, own })).toBe(false);
+    expect(isRelevantChange("graphfile.wal", { docs: false, exclude: undefined, own })).toBe(false);
+  });
+
+  it("starts no run when the watched directory itself is named by the short name [watch-dir-short-name]", async () => {
+    const root = realpathSync.native(dir);
+    mkdirSync(join(root, "long-name"));
+    world.shortAlias = join(root, "SHORT~1");
+    symlinkSync(join(root, "long-name"), world.shortAlias, "dir");
+    await startReady({ dir: world.shortAlias, dbPath: join(world.shortAlias, "graphfile") });
+    fsEvent("graphfile");
+    await flush(30_000);
+    expect(spawned()).toBe(1); // the catch-up only
+    fsEvent("other-script");
+    await flush(200);
+    expect(spawned()).toBe(2);
+  });
+
+  it("is still resolved where the system refuses to name the real path [realpath-native-refused]", () => {
+    const root = realpathSync.native(dir);
+    mkdirSync(join(root, "real"));
+    symlinkSync(join(root, "real"), join(root, "link"), "dir");
+    world.nativeRefuses = true;
+    const own = { dir: join(root, "real"), files: graphOwnFiles(join(root, "link", "graphfile")) };
+    expect(isRelevantChange("graphfile", { docs: false, exclude: undefined, own })).toBe(false);
   });
 });
 
@@ -489,7 +545,7 @@ describe("the files can no longer be watched", () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("[watch] stopped: the file watcher failed (EMFILE: cannot watch)");
     expect(errors[0]).toContain("ulimit -n");
-    expect(errors[0]).toContain(`egr index ${dir} --incremental`);
+    expect(errors[0]).toContain(`egr index ${word(dir)} --incremental`);
     expect(world.fsw!.close).toHaveBeenCalled();
     fsEvent("a.ts");
     await flush(60_000);
@@ -526,7 +582,7 @@ describe("the files can no longer be watched", () => {
     fail("EPERM");
     expect(await w.done).toBe(1);
     expect(errors[0]).not.toContain("limit");
-    expect(errors[0]).toContain(`egr index ${dir} --incremental`);
+    expect(errors[0]).toContain(`egr index ${word(dir)} --incremental`);
   });
 
   it("is said once: a second error, and an error after stop, add nothing", async () => {
@@ -543,7 +599,7 @@ describe("0.18 docs review, B1: the catch-up command that is printed carries eve
     start({ docs: true, exclude: ["a/**", "b"], graph: "my graph.db", isolation: "strict" });
     const line = lines[0]!;
     // darwin here (see `beforeEach`): single quotes around what a shell would otherwise split or expand
-    expect(line).toContain(`catching up first with: egr index ${dir} --incremental --docs --exclude 'a/**' --exclude b --graph 'my graph.db' --isolation strict`);
+    expect(line).toContain(`catching up first with: egr index ${word(dir)} --incremental --docs --exclude 'a/**' --exclude b --graph 'my graph.db' --isolation strict`);
     // the options the child is spawned with are the ones the printed command names
     const args = world.children[0]!.args;
     expect(args.slice(args.indexOf("index"))).toEqual(["index", dir, "--incremental", "--docs", "--exclude", "a/**", "--exclude", "b", "--graph", "my graph.db", "--isolation", "strict"]);
@@ -551,15 +607,15 @@ describe("0.18 docs review, B1: the catch-up command that is printed carries eve
 
   it("[watch-byhand-flags-plain] without options the command is the short one it always was", () => {
     start();
-    expect(lines[0]).toContain(`catching up first with: egr index ${dir} --incremental`);
-    expect(lines[0]!.endsWith(`egr index ${dir} --incremental`)).toBe(true);
+    expect(lines[0]).toContain(`catching up first with: egr index ${word(dir)} --incremental`);
+    expect(lines[0]!.endsWith(`egr index ${word(dir)} --incremental`)).toBe(true);
   });
 
   it("[watch-byhand-flags-blind] the command that the failure messages tell the user to run carries them too", async () => {
     await startReady({ docs: true, exclude: ["gen/**"] });
     world.fsw!.emit("error", new Error("EMFILE: too many open files, watch"));
     await flush();
-    expect(errors.join("\n")).toContain(`index by hand: egr index ${dir} --incremental --docs --exclude 'gen/**'`);
+    expect(errors.join("\n")).toContain(`index by hand: egr index ${word(dir)} --incremental --docs --exclude 'gen/**'`);
   });
 });
 

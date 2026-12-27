@@ -236,7 +236,8 @@ describe("XSPEC-545 R2: egr affected-tests, from the CLI", () => {
     expect(nonSource(out)).toEqual(["docs/guide.md"]);
   }, 120_000);
 
-  it.skipIf(process.getuid?.() === 0)("XSPEC-545 R2: a test source that cannot be read counts as mentioning the file, so non-source-file stays", () => {
+  // Not on Windows either: it has no permission bits, so `chmod 000` leaves the file readable.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("XSPEC-545 R2: a test source that cannot be read counts as mentioning the file, so non-source-file stays", () => {
     const fx = fixture({ "docs/guide.md": "g\n", "pytest.ini": "nothing here\n" });
     fx.commitEdit({ "docs/guide.md": "g\nmore\n" });
     chmodSync(join(fx.repo, "pytest.ini"), 0o000);

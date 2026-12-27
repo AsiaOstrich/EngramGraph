@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { GraphConnection } from "../src/graph-db/connection.js";
 import { initSchema } from "../src/graph-db/schema.js";
@@ -392,7 +393,8 @@ describe("XSPEC-547 R3: a batch that fails half way leaves the graph as it was",
       ...(failBatch ? { EGR_FAIL_WRITE_BATCH: String(failBatch) } : {}),
       ...(failBegin ? { EGR_FAIL_BEGIN: "1" } : {}),
     },
-    nodeArgs: ["--import", join(REPO_ROOT, "test", "helpers", "fail-nth-write.mjs")],
+    // A URL, not a path: `--import C:\...` is read as a URL with the scheme `c:` on Windows.
+    nodeArgs: ["--import", pathToFileURL(join(REPO_ROOT, "test", "helpers", "fail-nth-write.mjs")).href],
   });
 
   it("control: with nothing failing the same project indexes fully (so the failing run below fails because of the injection)", async () => {

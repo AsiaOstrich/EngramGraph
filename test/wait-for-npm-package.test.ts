@@ -87,7 +87,8 @@ exit 22
   return { status: r.status, output: readFileSync(outFile, "utf8"), text: `${r.stdout}\n${r.stderr}`, npmCalls: lines(npmLog), headRequests: lines(curlLog) };
 }
 
-describe("scripts/wait-for-npm-package.sh (dev-platform #307)", () => {
+// Not on Windows: the script runs only in an ubuntu job, and there the stand-ins for npm, curl and sleep are not picked up.
+describe.skipIf(process.platform === "win32")("scripts/wait-for-npm-package.sh (dev-platform #307)", () => {
   it("succeeds when the version is listed AND its package file downloads, and hands the spec on", () => {
     const r = run("engramgraph@0.17.0", { listed: true, fileFromAttempt: 1 });
     expect(r.status).toBe(0);

@@ -125,7 +125,8 @@ function freePort(): Promise<number> {
 }
 
 describe("egr serve (a writer that runs until it is stopped)", () => {
-  it("SIGTERM after a REST write: the write is in the main file once the process has ended", async () => {
+  // Not on Windows: there is no SIGTERM to handle there; `kill` ends the process at once, so no clean stop exists to test.
+  it.skipIf(process.platform === "win32")("SIGTERM after a REST write: the write is in the main file once the process has ended", async () => {
     const t = makeTree("serve");
     expect(egr(t.db, t.proj, ["index", t.proj]).status).toBe(0);
     const row = await readFrom(copyMainFileOnly(t.db, t.dir), "MATCH (f:Function {name: 'fn5'}) RETURN f.id AS id, f.confidence AS c", (r) => ({ id: String(r.id), c: Number(r.c) }));

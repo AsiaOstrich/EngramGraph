@@ -5,6 +5,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { runNpm } from "./helpers/run-npm.js";
+
 import { GRAMMARS, KNOWN_BROKEN_PREBUILDS, OTHER_NATIVE_DEPENDENCIES } from "../language-support.js";
 
 /**
@@ -94,7 +96,7 @@ afterAll(() => {
 
 describe("prebuilt architecture gate (issue #63)", () => {
   it("[prebuilt-arch-npm-script-clean-tree] npm run check:prebuilt-arch passes on the real installed engine, and CI and the release job run it after its own self-test", () => {
-    const r = spawnSync("npm", ["run", "--silent", "check:prebuilt-arch"], { cwd: ROOT, encoding: "utf8" });
+    const r = runNpm(["run", "--silent", "check:prebuilt-arch"], { cwd: ROOT });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     // The ruler read real headers: each platform file reports the format and CPU its name declares.
     expect(r.stdout).toMatch(/ryujs-linux-arm64\.node\s+elf\/arm64/);
@@ -117,7 +119,7 @@ describe("prebuilt architecture gate (issue #63)", () => {
   });
 
   it("[prebuilt-arch-self-test] the gate's own self-test passes", () => {
-    const r = spawnSync("npm", ["run", "--silent", "check:prebuilt-arch:self-test"], { cwd: ROOT, encoding: "utf8" });
+    const r = runNpm(["run", "--silent", "check:prebuilt-arch:self-test"], { cwd: ROOT });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
   });
 

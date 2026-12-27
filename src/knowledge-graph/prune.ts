@@ -35,8 +35,10 @@
  * they made.
  */
 
+import { isAbsolute } from "node:path";
+
 import type { GraphConnection } from "../graph-db/connection.js";
-import { canonicalFilePath } from "../code-graph/path-utils.js";
+import { canonicalFilePath, canonicalPathOfGone } from "../code-graph/path-utils.js";
 import type { ParsedKnowledgeDoc } from "./parser.js";
 import type { KnowledgeNodeKind } from "./types.js";
 
@@ -78,7 +80,9 @@ export async function pruneRemovedDocs(
   const stats: DocPruneStats = { specs: 0, decisions: 0, demoted: 0 };
   const root = canonicalFilePath(under);
   const prefix = root.endsWith("/") ? root : `${root}/`;
-  const inside = (p: unknown): boolean => typeof p === "string" && p.startsWith(prefix);
+  // A path as it was recorded, or, where that does not match, its real one: an older egr could record another spelling
+  // of the same directory. A path of another system is not absolute here and is left alone.
+  const inside = (p: unknown): boolean => typeof p === "string" && (p.startsWith(prefix) || (isAbsolute(p) && canonicalPathOfGone(p).startsWith(prefix)));
   const owned = new Set(owners.map((o) => `${o.kind}\u0000${o.id}`));
 
   for (const kind of ["Spec", "Decision"] as const) {

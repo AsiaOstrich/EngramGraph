@@ -104,7 +104,10 @@ describe("watching a tree one directory at a time", () => {
     await sees("new/inner/b.ts");
   });
 
-  it("a directory that is moved is watched under its new name", async () => {
+  // Not on Windows: one watch per directory is how Linux is watched; Windows always gets the one recursive watch
+  // (`hasNativeRecursiveWatch`). Forced on there, the watched directory inside `src` is an open handle, which is the
+  // likely reason the move does not go through.
+  it.skipIf(process.platform === "win32")("a directory that is moved is watched under its new name", async () => {
     await start();
     renameSync(join(dir, "src"), join(dir, "moved"));
     await sees("moved/deep/a.ts");

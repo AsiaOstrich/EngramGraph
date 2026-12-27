@@ -74,10 +74,11 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { realpathSync, statSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { statSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 
 import { compileExcludes, type ExcludeMatcher } from "./exclude.js";
+import { realPath } from "../code-graph/path-utils.js";
 import { shellQuote } from "./call-rules.js";
 import { CODE_EXTS } from "./run.js";
 import { isLinkedWorktree, SKIP_DIRS } from "./walk.js";
@@ -129,9 +130,18 @@ export interface RelevanceOptions {
 function canonicalPath(p: string): string {
   const abs = resolve(p);
   try {
-    return join(realpathSync(dirname(abs)), basename(abs));
+    return join(realPath(dirname(abs)), basename(abs));
   } catch {
     return abs;
+  }
+}
+
+/** The real path of a directory that exists, its last part included: {@link graphOwnFiles} are compared below it. */
+function realDir(dir: string): string {
+  try {
+    return realPath(dir);
+  } catch {
+    return canonicalPath(dir);
   }
 }
 
@@ -282,7 +292,7 @@ export function startWatch(opts: WatchOptions): Watcher {
   const relevance: RelevanceOptions = {
     docs: opts.docs === true,
     exclude: opts.exclude,
-    own: opts.dbPath !== undefined ? { dir: canonicalPath(dir), files: graphOwnFiles(opts.dbPath) } : undefined,
+    own: opts.dbPath !== undefined ? { dir: realDir(dir), files: graphOwnFiles(opts.dbPath) } : undefined,
   };
   // Fail now, with `--exclude`'s own message, on a malformed pattern rather than on the first change.
   const exclude = opts.exclude?.length ? compileExcludes(opts.exclude) : undefined;

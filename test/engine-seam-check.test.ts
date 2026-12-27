@@ -5,6 +5,8 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { runNpm } from "./helpers/run-npm.js";
+
 /**
  * The engine-seam gate (XSPEC-549 R5): only the engine layer (`src/graph-db/`, `src/structural-memory/algo-extension.ts`)
  * may reference the engine package directly.
@@ -37,7 +39,7 @@ afterAll(() => {
 
 describe("engine seam gate (XSPEC-549 R5)", () => {
   it("[engine-seam-npm-script-clean-tree] npm run check:engine-seam passes on the real tree, and CI runs it after its own self-test", () => {
-    const r = spawnSync("npm", ["run", "--silent", "check:engine-seam"], { cwd: ROOT, encoding: "utf8" });
+    const r = runNpm(["run", "--silent", "check:engine-seam"], { cwd: ROOT });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     expect(r.stdout).toMatch(/engine seam: scanned \d+ files/);
     // The engine layer really is what the gate looks at: the files it lists are the ones that reference the engine.
@@ -52,7 +54,7 @@ describe("engine seam gate (XSPEC-549 R5)", () => {
   });
 
   it("[engine-seam-self-test] the gate's own self-test passes", () => {
-    const r = spawnSync("npm", ["run", "--silent", "check:engine-seam:self-test"], { cwd: ROOT, encoding: "utf8" });
+    const r = runNpm(["run", "--silent", "check:engine-seam:self-test"], { cwd: ROOT });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
   });
 

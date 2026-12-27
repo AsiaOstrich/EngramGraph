@@ -63,7 +63,6 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
 import type { GraphConnection } from "../graph-db/connection.js";
@@ -72,7 +71,7 @@ import { callers } from "../code-graph/query.js";
 import { CALL_RULES, MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
 import type { DroppedCalls } from "../code-graph/extractor.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
-import { toPosixPath } from "../code-graph/path-utils.js";
+import { realPath, toPosixPath } from "../code-graph/path-utils.js";
 import type { ParseManifest } from "../code-graph/parse-manifest.js";
 import { attemptNote, incompleteNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
 import { diffImpact, groupDefinitions, locate, type DiffImpactResult } from "./diff-impact.js";
@@ -245,7 +244,7 @@ async function traceOutsideEntries(conn: GraphConnection, manifest: ParseManifes
 function graphFileTest(top: string, graphPath: string | undefined): (rel: string) => boolean {
   const real = (p: string): string => {
     try {
-      return realpathSync(p);
+      return realPath(p);
     } catch {
       return resolve(p);
     }
@@ -421,7 +420,7 @@ export async function affectedTests(conn: GraphConnection, manifest: ParseManife
 
   // XSPEC-545 R1: a changed line outside every function that defines a name (an import, a top-level const) makes the
   // functions of the same file that use the name changed functions too, so the same walk finds their tests.
-  const traced = manifest ? await traceOutsideEntries(conn, manifest, realpathSync(gitTop(opts.repoDir ?? process.cwd())), d) : new Map<DiffImpactResult["outsideFunctions"][number], UsingFunction[]>();
+  const traced = manifest ? await traceOutsideEntries(conn, manifest, realPath(gitTop(opts.repoDir ?? process.cwd())), d) : new Map<DiffImpactResult["outsideFunctions"][number], UsingFunction[]>();
   // The walk, once per changed function (two definitions of one id share their callers).
   const changedById = new Map<string, { id: string; name: string; file: string }>(d.functions.map((f) => [f.id, f]));
   for (const users of traced.values()) for (const u of users) if (!changedById.has(u.id)) changedById.set(u.id, u);

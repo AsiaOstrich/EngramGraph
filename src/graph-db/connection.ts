@@ -29,8 +29,8 @@ export interface OpenConnectionOptions {
  * Verified against ryugraph@25.9.1 (kuzu fork).
  */
 export class GraphConnection {
-  private readonly db: Database;
-  private readonly conn: Connection;
+  private db!: Database;
+  private conn!: Connection;
   private readonly dbFilePath: string;
   private closed = false;
   private opened = false;
@@ -42,15 +42,20 @@ export class GraphConnection {
 
   private constructor(dbPath: string, opts: OpenConnectionOptions) {
     const readOnly = opts.readOnly === true;
+    this.dbFilePath = dbPath;
+    this.readOnlyMode = readOnly;
+    this.newHandles(dbPath, readOnly);
+    this.platform = opts.platform ?? process.platform;
+    this.openDatabase = opts.openDatabase ?? ((db) => db.init());
+  }
+
+  /** The engine handles for this file. The file itself is opened by the first statement (see {@link openFile}). */
+  private newHandles(dbPath: string, readOnly: boolean): void {
     // 4th positional arg is ryugraph's readOnly flag.
     // Loaded here, not at import: a system the engine cannot load on still runs `egr --help` (see native.ts).
     const ryu = loadRyugraph();
     this.db = new ryu.Database(dbPath, undefined, undefined, readOnly);
     this.conn = new ryu.Connection(this.db);
-    this.dbFilePath = dbPath;
-    this.readOnlyMode = readOnly;
-    this.platform = opts.platform ?? process.platform;
-    this.openDatabase = opts.openDatabase ?? ((db) => db.init());
   }
 
   /**
@@ -186,6 +191,30 @@ export class GraphConnection {
    */
   get path(): string {
     return this.dbFilePath;
+  }
+
+  /**
+   * Run `fn` while the engine does not hold the database file, then open it again; this object stays usable and
+   * statements issued meanwhile wait. For copying the file: on Windows the engine locks a byte range of it, so no
+   * other handle, not even one of this process, can read it while it is open. A {@link raw} connection taken before
+   * the call is closed by it.
+   */
+  withFileReleased<T>(fn: () => T): Promise<T> {
+    const run = this.tail.then(async () => {
+      if (this.closed) {
+        throw new Error("GraphConnection is closed");
+      }
+      await this.conn.close();
+      await this.db.close();
+      this.opened = false;
+      try {
+        return fn();
+      } finally {
+        this.newHandles(this.dbFilePath, this.readOnlyMode);
+      }
+    });
+    this.tail = run.catch(() => undefined);
+    return run;
   }
 
   /** Close the connection and database. Idempotent. */

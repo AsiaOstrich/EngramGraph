@@ -14,7 +14,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -511,7 +511,9 @@ describe("which changes start an index run", () => {
   });
 
   it("the graph's own files never count, wherever they are, even with no extension; a source file with a similar name still does", () => {
-    const own = { dir: "/w/proj", files: graphOwnFiles("/w/proj/graphfile") };
+    // Absolute as this platform writes it (with a drive letter on Windows), as `egr watch` passes it.
+    const root = resolve("/w/proj");
+    const own = { dir: root, files: graphOwnFiles(join(root, "graphfile")) };
     const o = { docs: false, exclude: undefined, own };
     expect(isRelevantChange("graphfile", o)).toBe(false);
     expect(isRelevantChange("graphfile.wal", o)).toBe(false);
@@ -522,7 +524,7 @@ describe("which changes start an index run", () => {
     // Without the graph's location nothing is excluded on this ground: a file with no extension counts.
     expect(isRelevantChange("graphfile", { docs: false, exclude: undefined })).toBe(true);
     // `.db` form: <name>.db -> <name>.parse-manifest.json / <name>.incremental-state.json
-    const db = { dir: "/w/proj", files: graphOwnFiles("/w/proj/g.db") };
+    const db = { dir: root, files: graphOwnFiles(join(root, "g.db")) };
     expect(isRelevantChange("g.parse-manifest.json", { docs: false, exclude: undefined, own: db })).toBe(false);
     expect(isRelevantChange("g.ts", { docs: false, exclude: undefined, own: db })).toBe(true);
   });

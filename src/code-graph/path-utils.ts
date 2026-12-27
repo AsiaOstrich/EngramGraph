@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /**
  * Path-separator normalization shared by every producer of a code-graph id
@@ -57,6 +57,25 @@ export function toPosixPath(p: string): string {
 }
 
 /**
+ * The one way egr resolves a path to its real location (throws like `realpathSync` when the path does not exist).
+ *
+ * `realpathSync.native`, not `realpathSync`: on Windows the JavaScript version keeps an 8.3 short name
+ * (`C:\Users\RUNNER~1\...`) as it is, while git (`rev-parse --show-toplevel`) and the system answer with the long
+ * one, so a path compared with what git printed did not match. The native version expands it, and gives the on-disk
+ * spelling on a case-insensitive disk. Every comparison must resolve BOTH sides with this function; a lint rule would
+ * not see a side that was left out.
+ *
+ * Some Windows virtual disks refuse the native call for a path that exists; the JavaScript version still answers there.
+ */
+export function realPath(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return realpathSync(p);
+  }
+}
+
+/**
  * A file's identity for comparing "is this the same document" (XSPEC-481 R4): its
  * real location, `/`-separated. A path through a symlinked directory and the path
  * of the directory it points to name the same file; `resolve` alone keeps them
@@ -67,8 +86,22 @@ export function toPosixPath(p: string): string {
  */
 export function canonicalFilePath(p: string): string {
   try {
-    return toPosixPath(realpathSync(p));
+    return toPosixPath(realPath(p));
   } catch {
     return toPosixPath(resolve(p));
+  }
+}
+
+/**
+ * {@link canonicalFilePath}, also for a file that is gone: the deepest directory that still exists is resolved and the
+ * rest kept. For a path the graph recorded, whose spelling (a short name, another letter case) may be an older egr's.
+ */
+export function canonicalPathOfGone(p: string): string {
+  const abs = resolve(p);
+  try {
+    return toPosixPath(realPath(abs));
+  } catch {
+    const parent = dirname(abs);
+    return toPosixPath(parent === abs ? abs : join(canonicalPathOfGone(parent), basename(abs)));
   }
 }

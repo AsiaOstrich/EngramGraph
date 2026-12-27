@@ -57,7 +57,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import type Parser from "tree-sitter";
 
@@ -66,7 +66,7 @@ import type { ParseManifest } from "../code-graph/parse-manifest.js";
 import { MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
 import { readIndexHealth, staleNote, attemptNote } from "../code-graph/index-health.js";
 import { parseSource } from "../code-graph/parse-source.js";
-import { toPosixPath } from "../code-graph/path-utils.js";
+import { realPath, toPosixPath } from "../code-graph/path-utils.js";
 import { extractImplementsSpecs } from "../knowledge-graph/linker.js";
 import type { SupportedLanguage } from "../code-graph/types.js";
 import { escapeControlChars } from "./safe-output.js";
@@ -693,7 +693,7 @@ function filesUnder(manifest: ParseManifest, targetReal: string): Located[] {
     if (root === MCP_INDEX_ROOT) continue;
     let rootReal: string;
     try {
-      rootReal = realpathSync(root);
+      rootReal = realPath(root);
     } catch {
       continue; // another machine's root
     }
@@ -735,7 +735,7 @@ export async function cmdAnchor(conn: GraphConnection, opts: AnchorOptions): Pro
 
   let targetReal: string;
   try {
-    targetReal = realpathSync(resolve(opts.path));
+    targetReal = realPath(resolve(opts.path));
   } catch {
     throw new AnchorError(`${opts.path} does not exist`);
   }
@@ -862,7 +862,7 @@ function listCandidates(target: string, codeExts: readonly string[]): { files: s
 export function cmdAnchorStrip(opts: { path: string; codeExts: readonly string[]; dryRun?: boolean }): StripResult {
   let targetReal: string;
   try {
-    targetReal = realpathSync(resolve(opts.path));
+    targetReal = realPath(resolve(opts.path));
   } catch {
     throw new AnchorError(`${opts.path} does not exist`);
   }

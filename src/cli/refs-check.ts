@@ -194,7 +194,7 @@ import { cleanGitEnv } from "../code-graph/incremental.js";
 import { homedir } from "node:os";
 
 import type { GraphConnection } from "../graph-db/connection.js";
-import { toPosixPath } from "../code-graph/path-utils.js";
+import { realPath, toPosixPath } from "../code-graph/path-utils.js";
 import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
 import { SKIP_DIRS } from "./walk.js";
 import { compileExcludes } from "./exclude.js";
@@ -630,6 +630,15 @@ type PartialItem = Omit<RefCheckItem, "sourceFile" | "sourceLine">;
  */
 type ToplevelCache = Map<string, string>;
 
+/** The real location of `p`, or `p` as it is when it cannot be resolved (a root recorded on another machine). */
+function realOr(p: string): string {
+  try {
+    return realPath(p);
+  } catch {
+    return p;
+  }
+}
+
 /**
  * `git -C <dir> rev-parse --show-toplevel` — the real repo root, realpath
  * resolved (so a symlinked index root, e.g. `dev-platform/vibeops`, and its
@@ -646,9 +655,9 @@ function gitToplevel(dir: string, cache: ToplevelCache): string {
       env: cleanGitEnv(), encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    result = out.length > 0 ? out : dir;
+    result = realOr(out.length > 0 ? out : dir);
   } catch {
-    result = dir;
+    result = realOr(dir);
   }
   cache.set(dir, result);
   return result;
@@ -694,8 +703,9 @@ function repoRelativeCandidates(roots: string[], normalized: string, topCache: T
   for (const root of roots) {
     const toplevel = gitToplevel(root, topCache);
     push(toplevel, normalized); // already repo-root-relative (the common case)
-    if (toplevel !== root) {
-      const offset = toPosixPath(relative(toplevel, root));
+    const realRoot = realOr(root);
+    if (toplevel !== realRoot) {
+      const offset = toPosixPath(relative(toplevel, realRoot));
       push(toplevel, toPosixPath(join(offset, normalized))); // index-root-relative, converted
     }
   }
@@ -991,7 +1001,7 @@ async function resolvePathRef(
   }
 
   if (isAbsolute(normalized) || /^[A-Za-z]:\//.test(normalized)) {
-    const matchingRoot = roots.find((r) => isUnderRoot(r, normalized));
+    const matchingRoot = roots.map(toPosixPath).find((r) => isUnderRoot(r, normalized));
     if (!matchingRoot) {
       return { ...base, status: "unresolvable", reason: "absolute path (or expanded ~) is not under any of this graph's indexed roots" };
     }

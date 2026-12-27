@@ -41,13 +41,13 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { extname, join, sep } from "node:path";
 
 import type { GraphConnection } from "../graph-db/connection.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
 import { isTestPath } from "../code-graph/explore.js";
-import { toPosixPath } from "../code-graph/path-utils.js";
+import { realPath, toPosixPath } from "../code-graph/path-utils.js";
 import { MCP_INDEX_ROOT, type ManifestRun, type ParseManifest } from "../code-graph/parse-manifest.js";
 import { attemptNote, incompleteNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
 import { detectLanguage } from "../code-graph/extractor.js";
@@ -221,7 +221,7 @@ export function locate(manifest: ParseManifest, topReal: string, relPath: string
     .map(([root, run]) => {
       let real = root;
       try {
-        real = realpathSync(root);
+        real = realPath(root);
       } catch {
         /* a root that is not on this machine cannot contain the file */
       }
@@ -333,7 +333,7 @@ export async function diffImpact(conn: GraphConnection, manifest: ParseManifest 
   if (!manifest || Object.keys(manifest.runs ?? {}).length === 0) {
     throw new DiffImpactError("this graph has no parse-health manifest beside it, so changed files cannot be matched to what was indexed; run `egr index <dir>` first");
   }
-  const topReal = realpathSync(top);
+  const topReal = realPath(top);
 
   // A source file is one egr indexes by extension, or one an index run lists (an extension-less script it recognised by its
   // shebang): the manifest is the authority on what was read, the extension list only on what would be.

@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 import {
   EGR_BEGIN,
@@ -49,6 +49,8 @@ afterAll(() => {
   if (work) rmSync(work, { recursive: true, force: true });
 });
 
+/** The absolute paths below `root` (itself made absolute) as this platform writes them. */
+const below = (root: string, ...parts: string[][]): string[] => parts.map((p) => join(resolve(root), ...p));
 const targets = (dir: string): SetupTargets => resolveTargets({ scope: "project", dir, home: join(dir, "home") });
 const put = (path: string, text: string): void => {
   mkdirSync(join(path, ".."), { recursive: true });
@@ -59,13 +61,13 @@ const rd = (p: string): string => readFileSync(p, "utf8");
 describe("resolveTargets", () => {
   it("project scope: .mcp.json, .claude/settings.local.json, CLAUDE.md, backups under .engram", () => {
     const t = resolveTargets({ scope: "project", dir: "/p", home: "/h" });
-    expect([t.mcpFile, t.settingsFile, t.instructionsFile, t.backupDir]).toEqual(["/p/.mcp.json", "/p/.claude/settings.local.json", "/p/CLAUDE.md", "/p/.engram/setup-backups"]);
+    expect([t.mcpFile, t.settingsFile, t.instructionsFile, t.backupDir]).toEqual(below("/p", [".mcp.json"], [".claude", "settings.local.json"], ["CLAUDE.md"], [".engram", "setup-backups"]));
   });
   it("user scope: ~/.claude.json and ~/.claude/..., or everything inside CLAUDE_CONFIG_DIR when it is set", () => {
     const u = resolveTargets({ scope: "user", dir: "/p", home: "/h" });
-    expect([u.mcpFile, u.settingsFile, u.instructionsFile]).toEqual(["/h/.claude.json", "/h/.claude/settings.json", "/h/.claude/CLAUDE.md"]);
+    expect([u.mcpFile, u.settingsFile, u.instructionsFile]).toEqual(below("/h", [".claude.json"], [".claude", "settings.json"], [".claude", "CLAUDE.md"]));
     const c = resolveTargets({ scope: "user", dir: "/p", home: "/h", claudeConfigDir: "/cfg" });
-    expect([c.mcpFile, c.settingsFile, c.instructionsFile, c.backupDir]).toEqual(["/cfg/.claude.json", "/cfg/settings.json", "/cfg/CLAUDE.md", "/cfg/egr-setup-backups"]);
+    expect([c.mcpFile, c.settingsFile, c.instructionsFile, c.backupDir]).toEqual(below("/cfg", [".claude.json"], ["settings.json"], ["CLAUDE.md"], ["egr-setup-backups"]));
   });
 });
 
@@ -101,7 +103,8 @@ describe("installClaudeCode / removeClaudeCode in process", () => {
     expect(rd(t.settingsFile).endsWith("\n")).toBe(false);
     expect(r.files[1]!.backup).toBeDefined();
     expect(rd(r.files[1]!.backup!)).toContain('"other"');
-    expect(statSync(r.files[1]!.backup!).mode & 0o777).toBe(0o600);
+    // Windows has no permission bits: every writable file reads as 0o666 there.
+    if (process.platform !== "win32") expect(statSync(r.files[1]!.backup!).mode & 0o777).toBe(0o600);
   });
 
   it("keeps CRLF line endings, a BOM and tab indentation of an existing JSON file", () => {
@@ -247,21 +250,29 @@ describe("small helpers", () => {
     chmodSync(f, 0o640);
     atomicWrite(f, "b");
     expect(rd(f)).toBe("b");
-    expect(statSync(f).mode & 0o777).toBe(0o640);
+    // Windows has no permission bits to keep; the content and the temporary file are checked there too.
+    if (process.platform !== "win32") expect(statSync(f).mode & 0o777).toBe(0o640);
     expect(readdirSync(join(dir, "x"))).toEqual(["f.json"]);
   });
   it("findOnPath finds an executable file on a PATH string and says null when it is not there", () => {
     const dir = dirs();
     put(join(dir, "mytool"), "#!/bin/sh\n");
-    expect(findOnPath("mytool", `/nonexistent:${dir}`, [""])).toBe(join(dir, "mytool"));
+    expect(findOnPath("mytool", `/nonexistent${delimiter}${dir}`, [""])).toBe(join(dir, "mytool"));
     expect(findOnPath("mytool", "/nonexistent", [""])).toBeNull();
     expect(findOnPath("mytool", undefined, [""])).toBeNull();
-    expect(findOnPath("mytool", `:${dir}`, ["", ".cmd"])).toBe(join(dir, "mytool"));
+    expect(findOnPath("mytool", `${delimiter}${dir}`, ["", ".cmd"])).toBe(join(dir, "mytool"));
+  });
+  it("formatSetupReport shortens a path written with backslashes below the working directory, as on Windows [setup-report-backslash]", () => {
+    const files = [{ label: "hook", file: "C:\\w\\a\\.claude\\s.json", action: "updated" as const, detail: "d", backup: "C:\\w\\a\\b.bak" }];
+    const text = formatSetupReport({ scope: "project", mode: "install", warnings: [], files }, "C:\\w\\a", "\\");
+    expect(text).toContain("updated   .claude\\s.json — d");
+    expect(text).toContain("originals saved: b.bak");
   });
   it("formatSetupReport shows paths relative to the working directory, the saved originals and the way back", () => {
-    const text = formatSetupReport({ scope: "user", mode: "install", warnings: ["w"], files: [{ label: "hook", file: "/w/a/.claude/s.json", action: "updated", detail: "d", backup: "/w/a/b.bak" }] }, "/w/a");
+    const cwd = resolve("/w/a");
+    const text = formatSetupReport({ scope: "user", mode: "install", warnings: ["w"], files: [{ label: "hook", file: join(cwd, ".claude", "s.json"), action: "updated", detail: "d", backup: join(cwd, "b.bak") }] }, cwd);
     expect(text).toContain("scope: user");
-    expect(text).toContain(".claude/s.json — d");
+    expect(text).toContain(`${join(".claude", "s.json")} — d`);
     expect(text).toContain("originals saved: b.bak");
     expect(text).toContain("warning: w");
     expect(text).toContain("--remove --scope user");

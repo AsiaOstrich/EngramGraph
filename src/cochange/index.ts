@@ -44,10 +44,12 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, basename, isAbsolute, join, posix, relative, resolve } from "node:path";
 
 import { cleanGitEnv } from "../code-graph/incremental.js";
+
+import { realPath } from "../code-graph/path-utils.js";
 
 export const DEFAULT_COCHANGE_COMMITS = 200;
 export const DEFAULT_COCHANGE_MAX_FILES = 30;
@@ -170,7 +172,7 @@ function runGit(
 /** realpath of `p`, or of its deepest existing ancestor with the rest appended (a deleted file has no realpath). */
 function realOrAncestorReal(p: string): string {
   try {
-    return realpathSync(p);
+    return realPath(p);
   } catch {
     const parent = dirname(p);
     if (parent === p) return p;

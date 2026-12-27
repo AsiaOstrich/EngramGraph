@@ -30,7 +30,7 @@
 
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 
 export const EGR_BEGIN = "<!-- egr:begin -->";
 export const EGR_END = "<!-- egr:end -->";
@@ -504,9 +504,9 @@ export function findOnPath(name: string, pathVar: string | undefined, exts: read
 }
 
 /** The report as text for a person. */
-export function formatSetupReport(r: SetupReport, cwd: string): string {
+export function formatSetupReport(r: SetupReport, cwd: string, separator: string = sep): string {
   const show = (p: string): string => {
-    const rel = p.startsWith(cwd + "/") ? p.slice(cwd.length + 1) : p;
+    const rel = p.startsWith(cwd + separator) ? p.slice(cwd.length + 1) : p;
     return rel;
   };
   const lines = [r.mode === "install" ? `egr setup claude-code (scope: ${r.scope})` : `egr setup claude-code --remove (scope: ${r.scope})`];

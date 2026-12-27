@@ -287,7 +287,7 @@ async function checkBatch(batch: Batch): Promise<void> {
         const unnamed = new Set(k.docsUnresolved);
         const aside = new Set(k.conflicts.flatMap((c) => (c.setAside ?? []).map((d) => d.path)));
         for (const d of docs) {
-          const places = [owned.has(posix(realpathSync(join(repo, d.path)))), unnamed.has(d.path), aside.has(d.path)].filter(Boolean).length;
+          const places = [owned.has(posix(realpathSync.native(join(repo, d.path)))), unnamed.has(d.path), aside.has(d.path)].filter(Boolean).length;
           expect(places, `document ${JSON.stringify(d.path)} must be a node, unnamed or set aside`).toBe(1);
         }
         expect(nodes.filter((n) => n.id === "SPEC-9001")).toHaveLength(1);

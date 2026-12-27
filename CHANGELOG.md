@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`GraphConnection.withFileReleased(fn)`**, for code that embeds egr: runs `fn` while the engine does not hold the database file, so that it can be copied (on Windows an open one cannot be read), then opens it again. The same object goes on working; a connection taken from `raw` before the call is closed.
+
+### Fixed
+
+- **egr finds a project reached by another spelling of its path.** On Windows a folder can be named by an 8.3 short name (`C:\Users\LONGNA~1\...`); on macOS the letter case typed can differ from the case on disk. git answers with the name on disk, and egr did not, so where the two differed `egr diff-impact` listed changed files as `not-in-graph`, `egr affected-tests` could not narrow the list, `egr cochange` with an absolute path said that the file is outside the repository, `egr anchor` found no indexed file, the edit hook of `egr setup claude-code` printed nothing, and `egr index --docs` could report a document as a conflict with itself. Both sides are now resolved by the system. A graph that holds the other spelling does not have to be made again.
+- **Windows: `egr refs check` reads an absolute path below an indexed directory.** Every one was reported as `unresolvable`, "not under any of this graph's indexed roots".
+- **`egr refs check` follows a rename when an indexed directory below the repository root was reached through a link.** A moved file cited relative to that directory was not reported as `moved`.
+- **Windows: `egr setup claude-code` prints paths below the current directory as relative paths**, as on the other systems.
+
 ## [0.19.0] - 2026-12-24
 
 > **Stable Release**: the same content as 0.19.0-beta.1 below, which passed the Windows release verification (run 51602043665, installing 0.19.0-beta.1 from npm), the cross-platform install check (run 51601982104) and the same checklist on macOS arm64. New since 0.18.0 (details under 0.19.0-beta.1): a call on a receiver (`this.x()`, `new C().x()`, `o.x()`) goes to the method of the receiver's class, or is left out; `egr callers` says how many call sites of the name are not in its list; `egr anchor` writes who calls what above each function and takes it out again byte for byte; on Windows, an error for a database path with characters outside ASCII says what to do. Index your project again after upgrading: the links an older version wrote stay until then.

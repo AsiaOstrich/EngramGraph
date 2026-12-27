@@ -133,9 +133,9 @@ process.exit(spawnSync(process.execPath, [${JSON.stringify(built.cli)}, ...args]
     expect(yml).toMatch(/\n {2}publish:\n[\s\S]*?needs: \[[^\]]*consumer-resolution/);
   });
 
-  it("[inc-rebuild-ci] ci.yml runs them too, on a full checkout, for every pull request and push to main", () => {
+  it("[inc-rebuild-ci] ci.yml runs them too, on a full checkout, for every pull request and push to main or pretest/**", () => {
     const { yml, code } = jobSteps("ci.yml", "test");
     expectReplaySteps(code);
-    expect(yml).toMatch(/\non:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n {4}branches: \[main\]\n/);
+    expect(yml).toMatch(/\non:\n {2}push:\n {4}(?:#[^\n]*\n {4})*branches: \[main, 'pretest\/\*\*'\]\n {2}pull_request:\n {4}branches: \[main\]\n/);
   });
 });

@@ -1,10 +1,38 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, statSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { GraphConnection } from "../src/graph-db/connection.js";
 import { migrateSchemaColumns } from "../src/graph-db/schema-migration.js";
+
+/** Runs just before the real backup is taken; unset, the backup is the product's own. */
+const beforeBackup = vi.hoisted(() => ({ run: undefined as ((dbPath: string) => void) | undefined }));
+vi.mock("../src/graph-db/backup.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/graph-db/backup.js")>();
+  return {
+    ...actual,
+    backupDbFile: (dbPath: string) => {
+      beforeBackup.run?.(dbPath);
+      return actual.backupDbFile(dbPath);
+    },
+  };
+});
+
+const RYU = createRequire(import.meta.url).resolve("ryugraph");
+
+/**
+ * Whether another process can open the graph for writing, i.e. whether no engine handle holds the file. This is what
+ * every platform can tell about the lock that, on Windows, also stops the backup from reading the file.
+ */
+function fileIsFree(dbPath: string): boolean {
+  const script = `const {Database,Connection}=require(${JSON.stringify(RYU)});
+    (async()=>{ const c=new Connection(new Database(${JSON.stringify(dbPath)})); await c.query("RETURN 1"); process.exit(0); })()
+      .catch((e)=>{ console.error(String(e)); process.exit(3); });`;
+  return spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 60_000 }).status === 0;
+}
 
 /**
  * The pre-migration backup runs with the database closed (XSPEC-373 follow-up).
@@ -34,6 +62,7 @@ describe("pre-migration backup closes the connection first", () => {
   });
 
   afterEach(() => {
+    beforeBackup.run = undefined;
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -89,6 +118,38 @@ describe("pre-migration backup closes the connection first", () => {
 
     expect(report.conn).toBe(conn);
     expect(report.migrated.length).toBeGreaterThan(0);
+    await conn.close();
+  });
+
+  it("without a reopen factory, the engine does not hold the file while the backup reads it, and the same connection works after [migration-backup-released]", async () => {
+    await seedPreMigrationDb();
+    const conn = GraphConnection.open(dbPath);
+    await conn.query(`MATCH (s:Spec) RETURN s.id`);
+    expect(fileIsFree(dbPath), "control: an open connection holds the file, so the probe can tell").toBe(false);
+
+    const free: boolean[] = [];
+    beforeBackup.run = (path) => free.push(fileIsFree(path));
+    const report = await migrateSchemaColumns(conn);
+
+    expect(free).toEqual([true]);
+    expect(report.conn).toBe(conn);
+    expect(statSync(report.backupPath as string).size).toBeGreaterThan(0);
+    expect(await conn.query(`MATCH (s:Spec) RETURN s.id AS id, s.origin AS origin`)).toEqual([{ id: "SPEC-1", origin: null }]);
+    expect(fileIsFree(dbPath), "the connection took the file again").toBe(false);
+    await conn.close();
+  });
+
+  it("without a reopen factory, a backup that fails leaves the connection usable and the schema as it was [migration-backup-failed]", async () => {
+    await seedPreMigrationDb();
+    const conn = GraphConnection.open(dbPath);
+    beforeBackup.run = () => {
+      throw new Error("disk full, from the test");
+    };
+
+    await expect(migrateSchemaColumns(conn)).rejects.toThrow(/could not back up[\s\S]*disk full, from the test/);
+
+    expect(await conn.query(`MATCH (s:Spec) RETURN s.id AS id`)).toEqual([{ id: "SPEC-1" }]);
+    await expect(conn.query(`MATCH (s:Spec) RETURN s.origin`)).rejects.toThrow(/origin/);
     await conn.close();
   });
 

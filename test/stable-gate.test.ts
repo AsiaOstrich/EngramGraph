@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /**
  * `scripts/stable-gate.mjs` stands between a GitHub Release and `npm publish`
@@ -183,10 +184,15 @@ function callsOf(gh: FakeGh): string[][] {
   return readFileSync(gh.log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as string[]);
 }
 
+/** Starts the `#!` stand-in through node, which Windows would not do by itself (see the helper). */
+const STAND_IN_PRELOAD = pathToFileURL(join(ROOT, "test", "helpers", "run-script-as-exe.mjs")).href;
+
 function runGate(repo: string, version: string, gh: FakeGh | { exe: string }, extraArgs: string[] = ["--github-repo", SLUG]) {
-  const r = spawnSync(process.execPath, [SCRIPT, version, "--repo", repo, ...extraArgs], {
+  // Only for a stand-in that exists: an executable that does not must still fail to start, as it does for real.
+  const standIn = "log" in gh;
+  const r = spawnSync(process.execPath, [...(standIn ? ["--import", STAND_IN_PRELOAD] : []), SCRIPT, version, "--repo", repo, ...extraArgs], {
     encoding: "utf8",
-    env: cleanEnv({ STABLE_GATE_GH: gh.exe }),
+    env: cleanEnv({ STABLE_GATE_GH: gh.exe, ...(standIn ? { EGR_TEST_NODE_SCRIPT: gh.exe } : {}) }),
   });
   return { status: r.status, out: r.stdout, err: r.stderr };
 }

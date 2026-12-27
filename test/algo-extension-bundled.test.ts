@@ -15,7 +15,7 @@
  *   - a path containing an apostrophe breaks a single-quoted statement.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -36,6 +36,7 @@ import {
   setBundledAlgoResolver,
 } from "../src/structural-memory/algo-extension.js";
 import { godNodes, resetAlgoStateForTests } from "../src/structural-memory/query.js";
+import { buildEntry } from "./helpers/build-cli.js";
 
 const ROOT = join(__dirname, "..");
 const KEY = `${process.platform}-${process.arch}`;
@@ -195,7 +196,13 @@ describe("ensureAlgoExtension with the extension bundled in ryugraph (real ryugr
 
   afterAll(async () => {
     await conn.close();
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (e) {
+      // Windows does not delete a library this process still has loaded (the copy under the apostrophe directory);
+      // the temporary folder is left to the system. Anywhere else the removal must work.
+      if (process.platform !== "win32") throw e;
+    }
   });
 
   it("with the real resolver, loads the file inside node_modules/ryugraph and never runs INSTALL", async () => {
@@ -236,35 +243,40 @@ describe("ensureAlgoExtension with the extension bundled in ryugraph (real ryugr
       if (process.env.CI) throw new Error(`${BUNDLED_FILE} is missing — node_modules/ryugraph must be @asiaostrich/ryugraph >= ${ALGO_MIN_RYUGRAPH_VERSION}`);
       return;
     }
-    const pkgDir = join(dir, "node_modules", "@asiaostrich", "moved-algo");
-    mkdirSync(pkgDir, { recursive: true });
-    const extFile = join(pkgDir, "libalgo.ryu_extension");
-    copyFileSync(cached, extFile);
-    setBundledAlgoResolver(() => ({ pkg: "ryugraph", path: extFile.replace(/\\/g, "/") }));
+    // Its own folder: the library this test loads must be one no process still holds when it is removed.
+    const own = mkdtempSync(join(tmpdir(), "engram-test-algo-moved-"));
+    const loader = buildEntry("test/helpers/load-algo-and-die.ts");
+    try {
+      const pkgDir = join(own, "node_modules", "@asiaostrich", "moved-algo");
+      mkdirSync(pkgDir, { recursive: true });
+      const extFile = join(pkgDir, "libalgo.ryu_extension").replace(/\\/g, "/");
+      copyFileSync(cached, extFile);
+      const db = join(own, "graph.db");
 
-    await godNodes(conn, 5);
+      // The process ends without closing the graph: that is what egr leaves on disk when it is stopped. Closing
+      // first would checkpoint and hide the defect.
+      const load = spawnSync(process.execPath, [loader.file, db, extFile], { encoding: "utf8", timeout: 120_000 });
+      expect(load.stdout, `the loading process said nothing:\n${load.stderr}`).not.toBe("");
+      const loaded = JSON.parse(load.stdout.trim()) as { top: string; statements: string[] };
+      expect(loaded.top).toBe("f.core");
+      expect(loaded.statements).toContain(`LOAD EXTENSION "${extFile}";`);
 
-    // Copy the files while the connection is still open: that is what egr leaves
-    // on disk when it exits. Closing first would checkpoint and hide the defect.
-    const snap = join(dir, "snapshot");
-    mkdirSync(snap);
-    for (const f of readdirSync(dir).filter((n) => n.startsWith("graph.db"))) copyFileSync(join(dir, f), join(snap, f));
-    // Remove every package this connection loaded from, not just this one: a
-    // second LOAD of an already-loaded library writes no new record, so the WAL
-    // may still name the previous test's directory.
-    rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+      rmSync(join(own, "node_modules"), { recursive: true, force: true });
 
-    // Reopen in a fresh process. In this one the library is still loaded, so a
-    // replayed load finds it in memory and the missing file never matters.
-    const ryugraph = pathToFileURL(join(ROOT, "node_modules/ryugraph/index.mjs")).href;
-    const script =
-      `import ryu from ${JSON.stringify(ryugraph)};` +
-      `const c = new ryu.Connection(new ryu.Database(${JSON.stringify(join(snap, "graph.db"))}));` +
-      `const r = await c.query("MATCH (f:Function) RETURN count(f) AS n");` +
-      `console.log(JSON.stringify(await r.getAll()));`;
-    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-    expect(child.status, `reopen failed:\n${child.stderr}`).toBe(0);
-    expect(JSON.parse(child.stdout.trim())[0]?.n).toBe(2);
+      // Reopen in a fresh process: the library is loaded in neither, so a replayed load has to find the file.
+      const ryugraph = pathToFileURL(join(ROOT, "node_modules/ryugraph/index.mjs")).href;
+      const script =
+        `import ryu from ${JSON.stringify(ryugraph)};` +
+        `const c = new ryu.Connection(new ryu.Database(${JSON.stringify(db)}));` +
+        `const r = await c.query("MATCH (f:Function) RETURN count(f) AS n");` +
+        `console.log(JSON.stringify(await r.getAll()));`;
+      const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+      expect(child.status, `reopen failed:\n${child.stderr}`).toBe(0);
+      expect(JSON.parse(child.stdout.trim())[0]?.n).toBe(2);
+    } finally {
+      loader.cleanup();
+      rmSync(own, { recursive: true, force: true });
+    }
   });
 });
 

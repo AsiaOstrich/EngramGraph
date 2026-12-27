@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 import { GraphConnection } from "../src/graph-db/connection.js";
 import { stripContent } from "../src/cli/anchor.js";
@@ -109,7 +109,8 @@ function readTree(dir: string): Map<string, Buffer> {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const f = join(d, e.name);
       if (e.isDirectory()) walk(f);
-      else out.set(relative(dir, f), readFileSync(f));
+      // `/`-separated on every platform, as the tests name the files (on POSIX `sep` is `/` and nothing changes).
+      else out.set(relative(dir, f).split(sep).join("/"), readFileSync(f));
     }
   };
   walk(dir);
@@ -125,7 +126,9 @@ function expectSameTree(actual: Map<string, Buffer>, expected: Map<string, Buffe
 
 const LATIN1_GO = Buffer.concat([Buffer.from("// caf"), Buffer.from([0xe9]), Buffer.from("\nfunc goOne() int { return goTwo() }\nfunc goTwo() int { return 1 }\n")]);
 const BOM_C = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("int c_one(void) { return c_two(); }\nint c_two(void) { return 1; }\n")]);
-const EVIL_NAME = `evil\u2028\u001b[2J\u202ename.ts`;
+// Windows does not allow a control character in a file name, so no path there can hold ESC; the other two it can.
+const ESC_IN_NAMES = process.platform !== "win32";
+const EVIL_NAME = `evil\u2028${ESC_IN_NAMES ? "\u001b" : ""}[2J\u202ename.ts`;
 // A file whose name holds the two words the indexer reads as "this file implements that spec".
 const TRAP_DIR = "src/implements XSPEC-9 notes";
 
@@ -323,7 +326,7 @@ describe("egr anchor", () => {
     expect(text.split("\n").filter((l) => l.startsWith("// calls:")).length).toBe(1);
     expect(text).not.toMatch(/[\u2028\u2029\u202e\u001b]/);
     expect(text).toContain("\\u2028");
-    expect(text).toContain("\\x1b");
+    if (ESC_IN_NAMES) expect(text).toContain("\\x1b");
     expect(text).toContain("\\u202e");
     // The definition is where it was: nothing was swallowed by the comment.
     expect(text.trimEnd().split("\n").slice(-3)).toEqual(["export function callsEvil(): number {", "  return evilFn();", "}"]);
@@ -331,7 +334,9 @@ describe("egr anchor", () => {
     // The name IS printed by --strip (the fake marker in that file is listed), and what reaches the terminal is the written-out form.
     const s = egr(p, ["anchor", "--strip", p.proj]);
     expect(s.status, s.stderr).toBe(0);
-    expect(s.stdout).toContain("\\x1b[2J");
+    // Without ESC (Windows) the written-out character of the name is the right-to-left override; the terminal rule leaves
+    // U+2028 as it is.
+    expect(s.stdout).toContain(ESC_IN_NAMES ? "\\x1b[2J" : "[2J\\u202ename.ts");
     expect(s.stdout + s.stderr).not.toMatch(/\u001b/);
   });
 

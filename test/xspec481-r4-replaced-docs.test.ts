@@ -51,6 +51,8 @@ afterAll(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
+/** The path the graph records for `<dir>/adr/ADR-903.md`: the real one (long names on Windows), `/`-separated. */
+const stored = (dir: string): string => `${realpathSync.native(dir).replaceAll("\\", "/")}/adr/ADR-903.md`;
 const newDb = (): string => join(work, `r4-${seq++}.db`);
 const egr = (db: string, args: string[]) => runEgr(built.cli, args, { env: { ...process.env, ENGRAM_DB: db }, cwd: work });
 
@@ -83,8 +85,8 @@ describe("XSPEC-481 R4: an id taken over from an earlier index", () => {
 
     const second = egr(db, ["index", dirB, "--docs"]);
     expect(second.status, second.stderr).toBe(0);
-    const pathA = join(realpathSync(dirA), "adr", "ADR-903.md");
-    const pathB = join(realpathSync(dirB), "adr", "ADR-903.md");
+    const pathA = stored(dirA);
+    const pathB = stored(dirB);
     expect(second.stdout).toMatch(/knowledge: WARNING — ADR-903 was indexed from .* by an earlier index and is now overwritten by /);
     expect(second.stdout).toContain(pathA);
     expect(second.stdout).toContain(pathB);
@@ -104,13 +106,13 @@ describe("XSPEC-481 R4: an id taken over from an earlier index", () => {
     expect(c.id).toBe("ADR-903");
     expect(c.kind).toBe("Decision");
     expect(c.reason).toBe("replaced-from-earlier-index");
-    expect(c.previous!.path).toBe(join(realpathSync(dirA), "adr", "ADR-903.md"));
-    expect(c.current!.path).toBe(join(realpathSync(dirB), "adr", "ADR-903.md"));
+    expect(c.previous!.path).toBe(stored(dirA));
+    expect(c.current!.path).toBe(stored(dirB));
     expect(c.current!.source).toBe("front-matter");
     // And it works the other way round: the graph remembered dirB's path, so taking it back says so.
     const back = indexJson(db, dirA);
     const ids = back.conflicts.filter((x) => x.reason === "replaced-from-earlier-index").map((x) => [x.id, x.previous!.path]);
-    expect(ids).toContainEqual(["ADR-903", join(realpathSync(dirB), "adr", "ADR-903.md")]);
+    expect(ids).toContainEqual(["ADR-903", stored(dirB)]);
   });
 
   it("indexing the same file again is not a conflict, however many times [xspec481-r4-same-file-silent]", () => {
@@ -170,7 +172,7 @@ describe("XSPEC-481 R4: an id taken over from an earlier index", () => {
     // The migrated column is writable and read back: dirB's index recorded its path, so dirA's run names it.
     const second = egr(db, ["index", dirA, "--docs"]);
     expect(second.status, second.stderr).toBe(0);
-    expect(second.stdout).toContain(join(realpathSync(dirB), "adr", "ADR-903.md"));
+    expect(second.stdout).toContain(stored(dirB));
   });
 
   it("the same document reached through a symlinked directory and through its real path is one document: no warning either way, a different file still warns [xspec481-r4-symlink-same-file]", () => {
@@ -186,7 +188,7 @@ describe("XSPEC-481 R4: an id taken over from an earlier index", () => {
     // A genuinely different file is still reported, and the path named is the real one, not the link.
     const other = indexJson(db, dirB);
     expect(other.conflicts).toHaveLength(1);
-    expect(other.conflicts[0]!.previous!.path).toBe(join(realpathSync(dirA), "adr", "ADR-903.md"));
+    expect(other.conflicts[0]!.previous!.path).toBe(stored(dirA));
     expect(other.conflicts[0]!.previous!.path).not.toContain(link);
   });
 

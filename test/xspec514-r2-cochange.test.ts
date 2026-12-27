@@ -554,7 +554,8 @@ describe("XSPEC-514 R2: coChange in this process (coverage, and what a child pro
     expect(r.status).toBe("ok");
     const ok = r as CoChangeOk;
     expect(ok.cochanged).toEqual(CORE_EXPECTED);
-    expect(ok.repoRoot).toBe(realpathSync(repo));
+    // As git prints it: the real path (long names on Windows), `/`-separated.
+    expect(ok.repoRoot).toBe(realpathSync.native(repo).replaceAll("\\", "/"));
     expect(formatCoChange(ok)).toContain("4  a.ts");
     // A hundred is plenty: nothing is hidden, so no "more file(s)" line.
     expect(formatCoChange(ok)).not.toContain("more file(s)");

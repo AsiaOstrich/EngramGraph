@@ -9,12 +9,18 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # pretest/**: a change is tested here on three platforms before it reaches main.
+    branches: [main, 'pretest/**']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   test:
+    # repo 是私有時不自動跑（跳過的 job 不用 Actions 分鐘數）；公開時照舊在推送 main 與 PR 時跑。
+    # 寫成條件而不是拿掉觸發：這個檔會隨發行匯出到公開 repo，拿掉觸發會讓公開 repo 也停止檢查。
+    # 私有時要跑，就從 Actions 頁手動啟動（workflow_dispatch）。
+    if: ${{ github.event.repository.private == false || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,3 +101,34 @@ jobs:
       # self-test 先跑：壞掉的判別式對每個檔都回綠。
       - run: npm run check:prebuilt-arch:self-test
       - run: npm run check:prebuilt-arch
+      # 用建置好的套件走一遍每個模組。CONTRIBUTING 要求開 PR 前跑，但以前 CI 沒跑，紅了沒人知道。
+      - run: npm run health
+
+  # The same suite on macOS and Windows, before a change reaches main. The job above stays the only one that builds the ALGO
+  # extension and measures coverage; here the extension comes from the engine package, which is what users of these two get.
+  # Only on pretest branches and by hand: a push to main carries a commit these jobs have already passed.
+  # Never in a private repository, not even by hand: macOS and Windows minutes are billed at a multiple there.
+  platform:
+    name: platform (${{ matrix.os }})
+    if: ${{ github.event.repository.private == false && (startsWith(github.ref, 'refs/heads/pretest/') || github.event_name == 'workflow_dispatch') }}
+    strategy:
+      fail-fast: false # one platform failing must not hide the result of the other
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      # Windows runners turn LF into CRLF on checkout; tests that compare file content would then fail on line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g npm@latest
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run health
