@@ -71,6 +71,7 @@ export function realPath(p: string): string {
   try {
     return realpathSync.native(p);
   } catch {
+    // eslint-disable-next-line no-restricted-syntax -- the only answer left when the native call is refused
     return realpathSync(p);
   }
 }

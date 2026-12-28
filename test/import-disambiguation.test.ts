@@ -90,7 +90,7 @@ const callersOf = (name: string, file?: string): string[] => {
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-imp-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-imp-")));
   const home = join(work, "home");
   mkdirSync(home);
   proj = join(work, "proj");

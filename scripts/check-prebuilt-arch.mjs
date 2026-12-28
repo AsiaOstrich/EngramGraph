@@ -500,7 +500,7 @@ function main() {
 function isEntry() {
   if (!process.argv[1]) return false;
   try {
-    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
+    return realpathSync.native(resolve(process.argv[1])) === realpathSync.native(fileURLToPath(import.meta.url));
   } catch {
     return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
   }

@@ -36,6 +36,20 @@ const nodeGlobals = Object.fromEntries(
   ["AbortController", "AbortSignal", "Buffer", "Request", "TextDecoder", "TextEncoder", "URL", "URLSearchParams", "clearInterval", "clearTimeout", "console", "fetch", "process", "queueMicrotask", "setImmediate", "setInterval", "setTimeout", "structuredClone"].map((name) => [name, "readonly"]),
 );
 
+/**
+ * On Windows `realpathSync` keeps an 8.3 short name (`RUNNER~1`) while git and the system give the long one, so two
+ * paths to the same file compare unequal. It passes on every other system, which is why a rule has to catch it.
+ */
+const shortName = {
+  selector: "CallExpression[callee.name='realpathSync'], CallExpression[callee.property.name='realpathSync']",
+  message: "realpathSync keeps a Windows short name. In src use realPath() from code-graph/path-utils; in tests and scripts use realpathSync.native().",
+};
+/** `src` has one resolver, `realPath`, which also covers the disks where the native call throws. */
+const oneResolver = {
+  selector: "CallExpression[callee.object.name='realpathSync'][callee.property.name='native'], CallExpression[callee.object.property.name='realpathSync'][callee.property.name='native']",
+  message: "In src use realPath() from code-graph/path-utils: the native call throws on some Windows disks.",
+};
+
 export default defineConfig(
   {
     ignores: ["dist/**", "dist-test-*/**", "coverage/**"], // build and report output only
@@ -68,4 +82,6 @@ export default defineConfig(
       "@typescript-eslint/no-unused-vars": unused,
     },
   },
+  { files: ["**/*.{js,mjs,cjs,ts}"], rules: { "no-restricted-syntax": ["error", shortName] } },
+  { files: ["src/**/*.ts"], ignores: ["src/code-graph/path-utils.ts"], rules: { "no-restricted-syntax": ["error", shortName, oneResolver] } },
 );

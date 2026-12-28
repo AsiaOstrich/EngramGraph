@@ -89,7 +89,7 @@ const ask = (fx: Fixture, ...extra: string[]): Result => {
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-unseen-calls-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-unseen-calls-")));
 }, 120_000);
 
 afterAll(() => {

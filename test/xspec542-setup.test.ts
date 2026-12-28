@@ -20,7 +20,7 @@ let seq = 0;
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-setup-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-setup-")));
 }, 120_000);
 
 afterAll(() => {

@@ -36,7 +36,7 @@ export interface EgrProjects {
 
 export function egrProjects(prefix: string): EgrProjects {
   const built: BuiltEgr = buildEgr();
-  const work = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const work = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   const home = join(work, "home");
   mkdirSync(home);
   // git's own variables (set inside a hook) would send every git call below to the real repository

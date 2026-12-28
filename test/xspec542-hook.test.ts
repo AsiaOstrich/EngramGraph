@@ -90,7 +90,7 @@ const usage = (repo: string): string[][] =>
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-hook-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-hook-")));
 }, 120_000);
 
 afterAll(() => {

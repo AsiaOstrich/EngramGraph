@@ -81,7 +81,7 @@ const names = (rows: Row[] | undefined) => (rows ?? []).map((r) => r.name).sort(
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-514r1-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-514r1-")));
   const home = join(work, "home");
   mkdirSync(home);
   proj = join(work, "proj");

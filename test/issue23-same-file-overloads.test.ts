@@ -124,7 +124,7 @@ async function callChain(client: Client, args: Record<string, unknown>): Promise
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-23-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-23-")));
   const home = join(work, "home");
   mkdirSync(home);
   proj = join(work, "proj");

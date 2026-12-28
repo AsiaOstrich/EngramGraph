@@ -161,7 +161,7 @@ function affected(fx: Fixture, extra: string[] = []): AffectedResult {
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-xspec544-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-xspec544-")));
 }, 120_000);
 
 afterAll(() => {

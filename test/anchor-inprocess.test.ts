@@ -22,7 +22,7 @@ let conn: GraphConnection;
 let manifestPath: string;
 
 beforeAll(async () => {
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-anchor-inproc-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-anchor-inproc-")));
   const proj = join(work, "proj");
   mkdirSync(proj);
   file = join(proj, "a.ts");

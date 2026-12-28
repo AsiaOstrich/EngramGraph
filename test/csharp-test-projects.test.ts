@@ -85,7 +85,7 @@ let seq = 0;
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-csharp-test-projects-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-csharp-test-projects-")));
 }, 120_000);
 
 afterAll(() => {

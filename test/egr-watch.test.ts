@@ -19,6 +19,7 @@ import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+import { removeWorkDir, stopAndWait } from "./helpers/child-cleanup.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 import { runEgr } from "./helpers/run-egr.js";
 import { graphOwnFiles, isRelevantChange } from "../src/cli/watch.js";
@@ -27,23 +28,23 @@ const require_ = createRequire(import.meta.url);
 const RYU = require_.resolve("ryugraph");
 
 let built: BuiltEgr;
-const cleanups: Array<() => void> = [];
+const cleanups: Array<() => void | Promise<void>> = [];
 
 beforeAll(() => {
   built = buildEgr();
 }, 120_000);
 
-afterAll(() => {
-  for (const c of cleanups.splice(0).reverse()) c();
+afterAll(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
   built?.cleanup();
-});
+}, 120_000);
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** A scratch project with its own graph file (outside the project, so nothing the index writes is a source change). */
 function scratch(): { work: string; proj: string; db: string; env: NodeJS.ProcessEnv } {
   const work = mkdtempSync(join(tmpdir(), "egr-watch-"));
-  cleanups.push(() => rmSync(work, { recursive: true, force: true }));
+  cleanups.push(() => removeWorkDir(work));
   const proj = join(work, "proj");
   mkdirSync(proj, { recursive: true });
   writeFileSync(join(proj, "a.ts"), "export function helper() { return 1; }\nexport function main() { return helper(); }\n");
@@ -79,7 +80,7 @@ function startWatch(s: { work: string; proj: string; env: NodeJS.ProcessEnv }, e
   let err = "";
   child.stdout!.on("data", (d) => (out += String(d)));
   child.stderr!.on("data", (d) => (err += String(d)));
-  cleanups.push(() => child.kill("SIGKILL"));
+  cleanups.push(() => stopAndWait(child));
   const w: Watcher = {
     child,
     out: () => out,
@@ -308,7 +309,7 @@ describe("egr watch: the graph follows the files", () => {
     if (process.platform === "win32") return;
     const s = scratch();
     const c = spawn(process.execPath, [built.cli, "index", s.proj, "--incremental"], { cwd: s.work, env: s.env, stdio: ["ignore", "pipe", "pipe"] });
-    cleanups.push(() => c.kill("SIGKILL"));
+    cleanups.push(() => stopAndWait(c));
     c.stdout!.destroy(); // the reader hangs up before the run has anything to say
     c.stderr!.destroy();
     const code = await new Promise<number | null>((res) => {
@@ -329,7 +330,7 @@ describe("egr watch: the graph follows the files", () => {
     if (process.platform === "win32") return;
     const s = scratch();
     const c = spawn(process.execPath, [built.cli, "mcp"], { cwd: s.work, env: s.env, stdio: ["pipe", "pipe", "pipe"] });
-    cleanups.push(() => c.kill("SIGKILL"));
+    cleanups.push(() => stopAndWait(c));
     let exited = false;
     c.on("exit", () => (exited = true));
     c.stdin!.on("error", () => undefined); // the server may be gone by the time a later write lands
@@ -375,7 +376,7 @@ describe("egr watch: the graph follows the files", () => {
       ],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
-    cleanups.push(() => holder.kill("SIGKILL"));
+    cleanups.push(() => stopAndWait(holder));
     await new Promise<void>((res, rej) => {
       const t = setTimeout(() => rej(new Error("lock holder did not start")), 20_000);
       holder.stdout!.on("data", (d) => {
@@ -567,7 +568,7 @@ describe("0.18 docs review: what `egr watch` prints and how it stops", () => {
     mkdirSync(join(s.proj, "gen out"), { recursive: true });
     writeFileSync(join(s.proj, "gen out", "skipped.ts"), "export function shouldNotBeIndexed() { return 0; }\n");
     const child = spawn(process.execPath, [built.cli, "watch", ".", "--docs", "--exclude", "gen out/**", "--debounce", "200"], { cwd: s.proj, env: s.env, stdio: ["ignore", "pipe", "pipe"] });
-    cleanups.push(() => child.kill("SIGKILL"));
+    cleanups.push(() => stopAndWait(child));
     let out = "";
     child.stdout!.on("data", (d) => (out += String(d)));
     const end = Date.now() + 90_000;
@@ -612,7 +613,7 @@ describe("0.18 docs review: what `egr watch` prints and how it stops", () => {
       ],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
-    cleanups.push(() => holder.kill("SIGKILL"));
+    cleanups.push(() => stopAndWait(holder));
     await new Promise<void>((res, rej) => {
       const t = setTimeout(() => rej(new Error("lock holder did not start")), 20_000);
       holder.stdout!.on("data", (d) => {

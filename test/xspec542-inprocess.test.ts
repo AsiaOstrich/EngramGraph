@@ -42,7 +42,7 @@ const dirs = (): string => {
 };
 
 beforeAll(() => {
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-542-unit-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-542-unit-")));
   delete process.env.ENGRAM_DB;
 });
 afterAll(() => {

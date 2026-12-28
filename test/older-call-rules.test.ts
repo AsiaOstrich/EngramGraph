@@ -32,7 +32,7 @@ function egr(env: Env, args: string[]): { status: number | null; stdout: string;
 
 /** Index `files`, then write `rules` as the record of the rules in the manifest, or take it out, as an egr before 0.19 left it. */
 function olderGraph(files: Record<string, string>, args: string[] = [], rules?: number): Env {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "egr-older-")));
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-older-")));
   made.push(cwd);
   const env: Env = { cwd, proj: join(cwd, "my proj"), db: join(cwd, "graph.db"), manifest: join(cwd, "graph.parse-manifest.json") };
   mkdirSync(env.proj);

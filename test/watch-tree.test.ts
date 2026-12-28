@@ -43,7 +43,7 @@ let blind: Error[];
 let tree: TreeWatch | undefined;
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), "egr-watch-tree-")));
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-watch-tree-")));
   changes = [];
   blind = [];
   world.allowed = Infinity;

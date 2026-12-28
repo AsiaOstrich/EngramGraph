@@ -357,7 +357,7 @@ const ONE_FILE_LIMIT_MS = process.env.CI ? 60_000 : 5_000;
 it.each(Object.entries(SINGLE).flatMap(([ext, sources]) => sources.map((source): [string, string] => [ext, source])))(
   "a .%s file that is one definition without a line end is indexed: %j [single-definition]",
   (ext, source) => {
-    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "egr-single-")));
+    const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-single-")));
     try {
       const home = join(tmp, "home");
       mkdirSync(home);

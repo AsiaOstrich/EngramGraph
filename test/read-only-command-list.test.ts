@@ -111,7 +111,7 @@ describe("read-only command list (XSPEC-374)", () => {
 
     // `diff-impact`'s fixture: a git repository whose src/a.ts has a line changed INSIDE `beta` (5-7), and a manifest
     // that says src/a.ts was indexed from this directory after that edit (a start time in the future: not stale).
-    gitRepo = realpathSync(mkdtempSync(join(tmpdir(), "engram-rocmd-git-")));
+    gitRepo = realpathSync.native(mkdtempSync(join(tmpdir(), "engram-rocmd-git-")));
     mkdirSync(join(gitRepo, "src"), { recursive: true });
     const lines = ["function alpha() {", "  return beta();", "}", "", "function beta() {", "  return 1;", "}", ""];
     writeFileSync(join(gitRepo, "src", "a.ts"), lines.join("\n"));

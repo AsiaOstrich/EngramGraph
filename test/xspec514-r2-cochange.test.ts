@@ -112,7 +112,7 @@ const CORE_EXPECTED = [
 
 beforeAll(() => {
   built = buildEgr();
-  work = mkdtempSync(join(realpathSync(tmpdir()), "egr-514-r2-"));
+  work = mkdtempSync(join(realpathSync.native(tmpdir()), "egr-514-r2-"));
   home = join(work, "home");
   mkdirSync(home);
   writeFileSync(join(home, "empty-gitconfig"), "");

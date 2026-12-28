@@ -384,7 +384,7 @@ const callerIds = (db: string, name: string, file?: string): string[] => rows(db
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-collide-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-collide-")));
   const home = join(work, "home");
   mkdirSync(home);
   proj = join(work, "proj");

@@ -22,7 +22,7 @@ const manifest = (runs: Record<string, ManifestRun>): ParseManifest => ({ egrVer
 
 let scratch: string;
 beforeAll(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "egr-r6-ids-")));
+  scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-r6-ids-")));
 });
 afterAll(() => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });

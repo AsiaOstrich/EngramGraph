@@ -281,7 +281,7 @@ describe("the text check, in this process", () => {
   let manifestPath: string;
 
   beforeAll(async () => {
-    work = realpathSync(mkdtempSync(join(tmpdir(), "egr-textcheck-inproc-")));
+    work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-textcheck-inproc-")));
     proj = join(work, "proj");
     mkdirSync(proj);
     const files: Record<string, string> = {

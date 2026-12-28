@@ -157,7 +157,7 @@ const json = (r: { status: number | null; stdout: string; stderr: string }): Res
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-affected-tests-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-affected-tests-")));
 }, 120_000);
 
 afterAll(() => {

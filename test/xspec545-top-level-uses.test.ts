@@ -102,7 +102,7 @@ const A_TEST = ['import { check } from "./src/a";', "", 'it("check", () => {', "
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-xspec545-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-xspec545-")));
 }, 120_000);
 
 afterAll(() => {
@@ -225,7 +225,7 @@ describe("XSPEC-545 R1: egr affected-tests, from the CLI", () => {
 describe("XSPEC-545 R1: traceOutsideLines", () => {
   let dir: string;
   beforeAll(() => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), "egr-xspec545-unit-")));
+    dir = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-xspec545-unit-")));
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

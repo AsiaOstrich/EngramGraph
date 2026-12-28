@@ -129,7 +129,7 @@ interface ChangedFunction {
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-diff-impact-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-diff-impact-")));
   repo = join(work, "repo");
   db = join(work, "graph.db");
   mkdirSync(join(repo, "src"), { recursive: true });

@@ -79,7 +79,7 @@ function egr(p: Proj, args: string[], env: Record<string, string> = {}): { statu
 
 /** Write `files` under a new project directory (backdated, so the index run that follows is later than every file) and index it. */
 function makeProject(files: Record<string, string | Buffer>): Proj {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "egr-anchor-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-anchor-")));
   made.push(root);
   const proj = join(root, "proj");
   const db = join(root, "db", "graph.db");

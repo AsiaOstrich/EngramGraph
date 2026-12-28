@@ -28,7 +28,7 @@ let n = 0;
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-same-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-same-")));
   const home = join(work, "home");
   mkdirSync(home);
   const e: NodeJS.ProcessEnv = { ...process.env };

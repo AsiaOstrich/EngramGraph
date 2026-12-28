@@ -13,21 +13,22 @@
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { GraphConnection } from "../src/graph-db/connection.js";
+import { removeWorkDir, stopAndWait } from "./helpers/child-cleanup.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 import { runEgr } from "./helpers/run-egr.js";
 
 let built: BuiltEgr | undefined;
-const cleanups: Array<() => void> = [];
+const cleanups: Array<() => void | Promise<void>> = [];
 const cli = (): string => (built ??= buildEgr()).cli;
-afterAll(() => {
-  for (const c of cleanups.splice(0).reverse()) c();
+afterAll(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
   built?.cleanup();
-});
+}, 120_000);
 
 interface Project {
   work: string;
@@ -39,7 +40,7 @@ interface Project {
 /** A project with `parseInvoice` and `total`, indexed. The graph file lives outside it. */
 function project(name: string): Project {
   const work = mkdtempSync(join(tmpdir(), `egr-obs-${name}-`));
-  cleanups.push(() => rmSync(work, { recursive: true, force: true }));
+  cleanups.push(() => removeWorkDir(work));
   const proj = join(work, "proj");
   mkdirSync(proj, { recursive: true });
   writeFileSync(join(proj, "billing.ts"), "export function parseInvoice() { return total(); }\nexport function total() { return 1; }\n");
@@ -124,7 +125,7 @@ describe("O4: the command `egr watch` says it catches up with", () => {
     const p = project("o4-path");
     // Started from inside the project with `.`: the folder's name (`proj`) would not exist from there.
     const child: ChildProcess = spawn(process.execPath, [cli(), "watch", ".", "--debounce", "200"], { cwd: p.proj, env: p.env, stdio: ["ignore", "pipe", "pipe"] });
-    cleanups.push(() => child.kill("SIGKILL"));
+    cleanups.push(() => stopAndWait(child));
     let out = "";
     child.stdout!.on("data", (d) => (out += String(d)));
     const end = Date.now() + 60_000;

@@ -111,7 +111,7 @@ const mentioning = (text: string): string => `// ${text}\nit("mentions", () => {
 
 beforeAll(() => {
   built = buildEgr();
-  work = realpathSync(mkdtempSync(join(tmpdir(), "egr-xspec545r2-")));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-xspec545r2-")));
 }, 120_000);
 
 afterAll(() => {

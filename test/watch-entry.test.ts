@@ -13,25 +13,26 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { cleanGitEnv } from "../src/code-graph/incremental.js";
+import { removeWorkDir, stopAndWait } from "./helpers/child-cleanup.js";
 import { buildEgr, type BuiltEgr } from "./helpers/build-cli.js";
 import { runEgr } from "./helpers/run-egr.js";
 
 let built: BuiltEgr;
-const cleanups: Array<() => void> = [];
+const cleanups: Array<() => void | Promise<void>> = [];
 
 beforeAll(() => {
   built = buildEgr();
 }, 120_000);
 
-afterAll(() => {
-  for (const c of cleanups.splice(0).reverse()) c();
+afterAll(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
   built?.cleanup();
-});
+}, 120_000);
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const HELPER = "export function helper() { return 1; }\n";
@@ -54,8 +55,8 @@ function cleanEnv(work: string): NodeJS.ProcessEnv {
 }
 
 function project(): Project {
-  const work = realpathSync(mkdtempSync(join(tmpdir(), "egr-watch-entry-")));
-  cleanups.push(() => rmSync(work, { recursive: true, force: true }));
+  const work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-watch-entry-")));
+  cleanups.push(() => removeWorkDir(work));
   const proj = join(work, "proj");
   mkdirSync(proj);
   writeFileSync(join(proj, "a.ts"), HELPER + caller("first"));
@@ -89,7 +90,7 @@ function watch(p: Project, opts: { args?: string[]; env?: NodeJS.ProcessEnv; via
   const runs = (): number => (out.match(/^\[watch\] index done/gm) ?? []).length;
   child.stdout!.on("data", (d) => (out += String(d)));
   child.stderr!.on("data", (d) => (err += String(d)));
-  cleanups.push(() => child.kill("SIGKILL"));
+  cleanups.push(() => stopAndWait(child));
   const until = async (what: string, done: () => boolean): Promise<void> => {
     const end = Date.now() + 60_000;
     while (!done()) {

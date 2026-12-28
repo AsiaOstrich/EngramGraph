@@ -101,7 +101,7 @@ async function replay({ repo, steps, paths, docs, cli, skipIncremental = false, 
   if (!existsSync(lib)) throw new CannotMeasure(`找不到 ${lib}，先跑 npm run build`);
   const { GraphConnection } = await import(pathToFileURL(lib).href);
 
-  const work = realpathSync(mkdtempSync(join(tmpdir(), "egr-replay-")));
+  const work = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-replay-")));
   try {
     const tree = join(work, "tree");
     if (git(repo, "rev-parse", "--is-shallow-repository") === "true") throw new CannotMeasure(`${repo} 是淺層 clone，沒有歷史可以重播（CI 的 checkout 要 fetch-depth: 0）`);
@@ -178,7 +178,7 @@ function syntheticRepo(dir, { commits = 6 } = {}) {
 }
 
 async function selfTest(cli) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "egr-replay-self-")));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-replay-self-")));
   const failed = [];
   const arm = async (name, want, fn) => {
     let got;

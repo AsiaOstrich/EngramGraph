@@ -390,7 +390,7 @@ const SELF_TEST_WRONG = [
 
 /** Edges known to be right and wrong go through the same comparison; each has to come out as what it is. */
 function runSelfTest(extractProject) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "egr-class-links-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-class-links-")));
   try {
     for (const [name, content] of Object.entries(SELF_TEST)) writeFileSync(join(root, name), content);
     const withEdges = (pairs) => (input) => {
@@ -422,7 +422,7 @@ if (selfTest) process.exit(runSelfTest(extractProject));
 if (args.length === 0) cannotMeasure("name at least one directory");
 
 const older = against === undefined ? undefined : await loadBuild(against);
-const results = args.map((dir) => check(extractProject, realpathSync(resolve(dir)), older));
+const results = args.map((dir) => check(extractProject, realpathSync.native(resolve(dir)), older));
 if (asJson) console.log(JSON.stringify(results, null, 2));
 else {
   for (const r of results) {

@@ -186,7 +186,7 @@ describe("affectedTests over a real graph and git repository, in this process", 
   const M = ["class A {", "  run() {", "    return 1;", "  }", "}", "class B {", "  run() {", "    return 2;", "  }", "}", ""];
 
   beforeAll(async () => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), "egr-affected-unit-")));
+    dir = realpathSync.native(mkdtempSync(join(tmpdir(), "egr-affected-unit-")));
     repo = join(dir, "repo");
     mkdirSync(join(repo, "src"), { recursive: true });
     writeFileSync(join(repo, "src", "b.ts"), B.join("\n"));

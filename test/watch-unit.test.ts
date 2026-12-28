@@ -63,6 +63,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   const realpathSync = Object.assign(
+    // eslint-disable-next-line no-restricted-syntax -- this stands in for the function itself
     (p: string) => (world.shortAlias !== undefined && p.startsWith(world.shortAlias) ? p : actual.realpathSync(p)),
     {
       native: (p: string) => {
