@@ -57,4 +57,12 @@ describe("EmbeddedClient facade (SPEC-244)", () => {
     const rows = await client.query("MATCH (f:Function) RETURN count(f) AS n");
     expect(Number(rows[0]!.n)).toBeGreaterThanOrEqual(2);
   });
+
+  it("reports with no name, so a node an earlier version lowered comes back to 1.0 [emb-unnamed]", async () => {
+    // What an earlier version leaves behind: a lowered score and no record of who lowered it.
+    await client.query("CREATE (:Function {id: 'old.ts#f', name: 'f', file: 'old.ts', confidence: 0.25})");
+    let last = await client.ingestFeedback("old.ts#f", "test_pass");
+    for (let n = 0; n < 9; n++) last = await client.ingestFeedback("old.ts#f", "test_pass");
+    expect(last!.after).toBe(1);
+  });
 });

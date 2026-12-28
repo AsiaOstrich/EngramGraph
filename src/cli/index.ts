@@ -18,6 +18,7 @@ import { TOOLCHAIN_FIX } from "../../language-support.js";
 import { cmdIndex, cmdCallersAnswer, cmdCalleesAnswer, cmdImplementers, cmdImplementedSpecs, cmdImpact, cmdFeedback, cmdTop, cmdGodNodes, cmdCommunities, shapeCommunities, type CommunitiesReport, cmdRelated, cmdGc, cmdBlindspots, cmdSignatures, notInGraphLines, cmdDoctor, cmdRefsCheck, cmdDiffImpact, cmdAffectedTests, cmdLint, CODE_EXTS, type GcResult, type BlindspotsResult, type SignaturesResult, type DoctorResult } from "./run.js";
 import type { RefCheckResult } from "./refs-check.js";
 import { asConfidenceLabel } from "../sage/index.js";
+import { SOURCE_LIMIT, sourceName, type ConfidenceUpdate } from "../sage/writer.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { attemptNote, incompleteNote, readIndexHealth, staleNote, describeDefinitionScope, explore, formatExplore, DEFAULT_EXPLORE_LIMIT, DEFAULT_EXPLORE_MAX_CHARS, type IndexHealth } from "../code-graph/index.js";
 import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
@@ -27,6 +28,7 @@ import { formatLint } from "../knowledge-graph/lint.js";
 import { unresolvedIdClusters, type DocIdConflict, type ReplacedDocument } from "../knowledge-graph/parser.js";
 import { callResolutionHint, knowledgeNamingHint } from "./index-hints.js";
 import { READ_ONLY_COMMANDS } from "./read-only-commands.js";
+import { cmdDiagram, formatDiagram, DEFAULT_DIAGRAM_DEPTH } from "./diagram.js";
 import { exitAfterFlush } from "./flush-output.js";
 import { SKIP_DIRS } from "./walk.js";
 import { gitHeadDir } from "../graph-db/git-branch.js";
@@ -37,6 +39,7 @@ import { startWatch, parseDebounceMs } from "./watch.js";
 import { formatDiffImpact } from "./diff-impact.js";
 import { cmdAnchor, cmdAnchorStrip, formatAnchor, formatStrip, type Direction } from "./anchor.js";
 import { formatAffectedTests, formatAffectedTestsList, MAX_AFFECTED_DEPTH, unlinkedCallsNote } from "./affected-tests.js";
+import { formatTextCheck, textCheck } from "./callers-text-check.js";
 import { ignoreClosedOutput } from "./closed-output.js";
 import { escapeTerminalOutput } from "./safe-output.js";
 import { runSetup } from "./setup-command.js";
@@ -95,10 +98,21 @@ Commands:
                                   (see "Watch" below). --docs, --exclude,
                                   --graph and --isolation are passed to the
                                   index run
-  callers <symbol> [--depth N] [--file <path>]
+  callers <symbol> [--depth N] [--file <path>] [--text-check]
                                   Functions that (transitively) call <symbol>.
                                   A symbol the graph does not contain is an
-                                  error (exit 1), not "(none)". A name that
+                                  error (exit 1), not "(none)", except as
+                                  said next.
+                                  Class.method (also Class::method and
+                                  Class#method) asks about that method only.
+                                  A name of 12 characters or more that no
+                                  function has, with exactly one name close to
+                                  it as text, is answered for that name. This
+                                  is not a spelling check: it can be another
+                                  function (record for records), so read the
+                                  first line, which says which (with --json:
+                                  {"requestedSymbol", "symbol", "graph"}, not
+                                  the bare array). A name that
                                   several functions share is answered, not
                                   refused: the callers of all of them are
                                   combined, and the output says so and lists
@@ -107,21 +121,41 @@ Commands:
                                   only (a path that ends the same way is
                                   enough if it is unique); a file with no such
                                   definition is an error (exit 1), not
-                                  "(none)". --json is the bare array as
-                                  before; an answer that combines several
-                                  definitions says so on stderr (the MCP tool
-                                  call_chain returns them as data)
+                                  "(none)". Otherwise --json is the bare
+                                  array as before; an answer that combines
+                                  several definitions says so on stderr (the
+                                  MCP tool call_chain returns them as data)
+                                  --text-check also searches the indexed files
+                                  for "<symbol>(" and adds the lines the graph
+                                  has no link for (path:line, at most 20 and
+                                  the total). They are text matches, NOT
+                                  verified callers: each can be another thing
+                                  of the same name. Calls written on something
+                                  (as in x.<symbol>) are only counted; comments,
+                                  strings, definitions and calls in functions
+                                  the graph already links are left out. It
+                                  does not find calls under another name,
+                                  without parentheses, or in files added since
+                                  the index. With --json the output is
+                                  {"graph": [...], "textCheck": {...}}
   callees <symbol> [--depth N] [--file <path>]
                                   Functions that <symbol> (transitively) calls
                                   (same rules: unknown symbol, shared name,
-                                  --file, --json)
+                                  Class.method, near name, --file, --json)
   implementers <spec-id>          Files (+ functions) that implement a spec (spec→code)
   implemented-by <module-path>    Specs a file declares it implements (code→spec)
   impact <spec-id> [--max-hops N] Decisions in a spec's impact chain
-  feedback <type> <node-id> [--label L]
-                                  Evolve confidence (type: test_fail|test_pass|human_fix)
+  feedback <type> <node-id> [--label L] [--source NAME]
+                                  Evolve confidence (type: test_fail|test_pass|human_fix).
+                                  One source raises one node by at most 0.25 net: it
+                                  can give back all it took off, and the output says
+                                  what was not added. Lowering is not limited.
+                                  --source names who reports; without it (and on MCP
+                                  and REST without "source") all reports are one
+                                  source. The name is not verified: this stops
+                                  repetition, not impersonation
   top <label> [--limit N]         Highest-confidence nodes (label: Function|Spec|Decision|Doc)
-  god-nodes [--limit N]           Highest-importance nodes across code + knowledge (PageRank)
+  god-nodes [--limit N]           Highest-importance nodes across code + knowledge (PageRank; generic names, build files, test code last)
   communities [--limit N] [--include-unclustered]
                                   Function-call clusters (Louvain over CALLS edges);
                                   --limit keeps the N largest communities (all
@@ -158,6 +192,35 @@ Commands:
                                   test code like any other. "NO MATCH" means no
                                   symbol or path carried the words, not that
                                   the code does not exist. Read-only.
+  diagram [--depth N] [--path <dir>] [--include-tests] [--json]
+                                  The calls between the directories of the
+                                  project, as a Mermaid flowchart on stdout.
+                                  --depth N (default 2) is how many directory
+                                  levels make one node, counted below --path,
+                                  which limits the picture to one directory
+                                  (relative to the one "egr index" was run on).
+                                  An arrow is labelled with the number of
+                                  (calling function, called function) pairs.
+                                  Solid: a calling file imports the called
+                                  file. Dotted: that is not confirmed, and the
+                                  label says why: "no import" (Python,
+                                  TypeScript, JavaScript: none was found),
+                                  "import possible" (a path alias or package
+                                  name, or a name that cannot be traced),
+                                  "import n/a" (egr does not read the imports of
+                                  this language, or the call crosses languages),
+                                  "import unknown" (no record: index again).
+                                  A solid arrow where only some pairs have an
+                                  import says "N, M with import". Test code is
+                                  left out and counted; --include-tests draws
+                                  it. At most 40 directories, those with the
+                                  most calls; the rest are named. Comments
+                                  under the picture count what is not in it.
+                                  Only calls are drawn: an import that is never
+                                  called is not an arrow. --json gives the same
+                                  with up to 3 caller and callee pairs per
+                                  arrow (lines are where the functions are
+                                  defined, not where the call is). Read-only.
   diff-impact <git-ref>           The functions the working tree changed since
                                   <git-ref> (a branch, tag or commit), read from
                                   the indexed graph: for each, whether the
@@ -508,8 +571,18 @@ function out(data: unknown, json: boolean | undefined, human: (d: unknown) => st
   process.stdout.write((json ? JSON.stringify(data, null, 2) : human(data)) + "\n");
 }
 
+/** `id: before → after`, and, only when a rise was held back, how much and why. */
+function formatFeedback(u: ConfidenceUpdate, source: string | undefined): string {
+  const line = `${u.nodeId}: ${u.before} → ${u.after}`;
+  if (u.blocked === undefined) return line;
+  const name = sourceName(source);
+  // Quoted as JSON: a line break in a name must not start a line that reads like another result.
+  const who = name ? `source ${JSON.stringify(name)}` : "the unnamed source";
+  return `${line} (${Number(u.blocked.toFixed(4))} not added: ${who} has reached its limit of +${SOURCE_LIMIT} on this node)`;
+}
+
 const fmtNodes = (
-  rows: Array<{ name?: string; id?: string; file?: string; label?: string; confidence?: number; rank?: number; communityId?: number }>,
+  rows: Array<{ name?: string; id?: string; file?: string; label?: string; confidence?: number; rank?: number; communityId?: number; noise?: string }>,
 ): string =>
   rows.length
     ? rows
@@ -519,6 +592,7 @@ const fmtNodes = (
             r.label,
             r.confidence != null ? `confidence ${r.confidence}` : undefined,
             r.rank != null ? `rank ${r.rank.toFixed(4)}` : undefined,
+            r.noise ? `pushed down: ${r.noise}` : undefined,
             r.communityId != null ? (r.communityId === -1 ? "unclustered" : `community ${r.communityId}`) : undefined,
           ].filter(Boolean);
           return `  ${r.name ?? r.id}${extras.length ? ` (${extras.join(", ")})` : ""}`;
@@ -543,6 +617,15 @@ function healthNote(h: IndexHealth | null): string {
   const behind = (h?.staleFiles ? `\n${staleNote(h)}` : "") + (h?.lastIndexAttempts?.length ? `\n${attemptNote(h)}` : "");
   if (!h?.possiblyIncomplete) return behind;
   return `${behind}\n${incompleteNote(h)}`;
+}
+
+/**
+ * The same note for `--json`: stdout stays the plain answer scripts parse, so what is wrong with the index goes to
+ * stderr. Without it a script reading JSON got an old answer and no sign of it.
+ */
+function warnJsonHealth(json: boolean | undefined, h: IndexHealth | null): void {
+  if (!json) return;
+  for (const line of healthNote(h).split("\n")) if (line) process.stderr.write(`egr: ${line}\n`);
 }
 
 /**
@@ -594,6 +677,7 @@ async function main(): Promise<void> {
       version: { type: "boolean", short: "v" },
       json: { type: "boolean" },
       docs: { type: "boolean" },
+      source: { type: "string" },
       depth: { type: "string" },
       "max-hops": { type: "string" },
       limit: { type: "string" },
@@ -623,6 +707,7 @@ async function main(): Promise<void> {
       dir: { type: "string" },
       "hook-command": { type: "string" },
       strip: { type: "boolean" },
+      "text-check": { type: "boolean" },
       direction: { type: "string" },
     },
   });
@@ -1178,6 +1263,11 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       // a --file with no such definition throws here (exit 1) instead of printing "(none)".
       const ans = cmd === "callers" ? await cmdCallersAnswer(conn, a1, depth, values.file) : await cmdCalleesAnswer(conn, a1, depth, values.file);
       const rows = ans.rows;
+      // EGR-SPEC-002: only on request, so that without the flag not a byte of the output changes.
+      if (values["text-check"] && cmd !== "callers") throw new Error("--text-check is an option of callers only");
+      const text = values["text-check"]
+        ? await textCheck(conn, readManifest(manifestPathForDb(resolveDbPath(loc))), ans.symbol, new Set(rows.map((r) => r.id)))
+        : undefined;
       // Coarse index-health note (R2): warn a human reader when blindspot files
       // sit near this result — most pointed for `callers` ("nothing calls X,
       // safe to delete" is wrong if X's caller lives in an unparsed file). The
@@ -1185,18 +1275,32 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       // highest-risk answer) still gets the check; with --file it is that file.
       const anchor = [...(ans.file !== undefined ? [ans.file] : ans.definitions.map((d) => d.file)), ...rows.map((r) => r.file)];
       const health = readIndexHealth(manifestPathForDb(resolveDbPath(loc)), anchor);
-      const scopeNote = describeDefinitionScope(ans, a1);
+      // With a near name in place of the asked one, everything after the first line is about that name.
+      const shown = ans.substituted ? ans.symbol : a1;
+      const scopeNote = describeDefinitionScope(ans, shown);
       // The same for call sites of the name that the index could not link: a short list, or "(none)", is not all of them.
-      const unlinked = cmd === "callers" ? unlinkedCallsNote(readManifest(manifestPathForDb(resolveDbPath(loc))), a1) : "";
-      // --json stays the bare array it has always been, for every answer: scripts parse it (this repo's own
+      const unlinked = cmd === "callers" ? unlinkedCallsNote(readManifest(manifestPathForDb(resolveDbPath(loc))), ans.symbol) : "";
+      // --json stays the bare array it has always been, except for a near name and --text-check: scripts parse it (this repo's own
       // release verifier does), and an array cannot carry a statement about itself. So an answer that
       // combines several definitions says so on stderr, in the words of the text output, where a person
       // or an agent reading the terminal sees it and `JSON.parse(stdout)` is untouched. A caller that
       // needs the definitions as data gets them from the MCP tool `call_chain` (`definitions`,
-      // `mergedDefinitions`). `egr blindspots` is the machine-readable surface for index health.
+      // `mergedDefinitions`). What is wrong with the index goes to stderr too
+      // (`warnJsonHealth`); `egr blindspots` is where a program gets it as data.
+      if (values.json && ans.note) process.stderr.write(`egr: ${ans.note}\n`);
       if (values.json && ans.mergedDefinitions > 1) process.stderr.write(`egr: ${scopeNote}\n`);
       if (values.json && unlinked) process.stderr.write(`egr: ${unlinked}\n`);
-      out(rows, values.json, () => `${cmd}(${a1}):\n${scopeNote ? `  ${scopeNote}\n` : ""}${fmtNodes(rows)}${unlinked ? `\n  ${unlinked}` : ""}${healthNote(health)}`);
+      warnJsonHealth(values.json, health);
+      // A near name is never a bare array: whoever reads the data must see which name it is about.
+      const data = ans.substituted
+        ? { requestedSymbol: ans.requestedSymbol, symbol: ans.symbol, graph: rows, ...(text ? { textCheck: text } : {}) }
+        : text
+          ? { graph: rows, textCheck: text }
+          : rows;
+      // What the answer is for comes first; a note that only qualifies it comes under the header.
+      const first = ans.substituted ? `${ans.note}\n` : "";
+      const under = !ans.substituted && ans.note ? `  ${ans.note}\n` : "";
+      out(data, values.json, () => `${first}${cmd}(${shown}):\n${under}${scopeNote ? `  ${scopeNote}\n` : ""}${fmtNodes(rows)}${unlinked ? `\n  ${unlinked}` : ""}${healthNote(health)}${text ? `\n${formatTextCheck(text)}` : ""}`);
       break;
     }
     case "implementers": {
@@ -1205,6 +1309,7 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       // left here is a spec that IS in the graph, with or without implementers.
       const r = await cmdImplementers(conn, a1);
       const health = readIndexHealth(manifestPathForDb(resolveDbPath(loc)), r.modules.map((m) => m.module));
+      warnJsonHealth(values.json, health);
       out(r, values.json, (d) => {
         const res = d as Awaited<ReturnType<typeof cmdImplementers>>;
         const provenance =
@@ -1231,6 +1336,7 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
       // No module / an ambiguous path throws inside cmdImplementedSpecs (exit 1).
       const r = await cmdImplementedSpecs(conn, toPosixPath(a1));
       const health = readIndexHealth(manifestPathForDb(resolveDbPath(loc)), [r.module]);
+      warnJsonHealth(values.json, health);
       out(r, values.json, (d) => {
         const res = d as Awaited<ReturnType<typeof cmdImplementedSpecs>>;
         const via = res.resolvedFrom ? ` (resolved from ${res.resolvedFrom})` : "";
@@ -1253,9 +1359,10 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
     case "feedback": {
       if (!a1 || !a2) throw new Error("feedback requires <type> <node-id>");
       const label = values.label ? asConfidenceLabel(String(values.label), "feedback --label") : "Function";
-      const r = await cmdFeedback(conn, a1, a2, label);
+      const source = values.source === undefined ? undefined : String(values.source);
+      const r = await cmdFeedback(conn, a1, a2, label, undefined, source);
       // A node that is not there throws inside cmdFeedback (exit 1).
-      out(r, values.json, (d) => `${(d as { nodeId: string }).nodeId}: ${(d as { before: number }).before} → ${(d as { after: number }).after}`);
+      out(r, values.json, (d) => formatFeedback(d as ConfidenceUpdate, source));
       break;
     }
     case "top": {
@@ -1266,7 +1373,7 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
     }
     case "god-nodes": {
       const rows = await cmdGodNodes(conn, num(values.limit, 10));
-      out(rows, values.json, (d) => `god-nodes:\n${fmtNodes(d as Array<{ name: string; label: string; rank: number }>)}`);
+      out(rows, values.json, (d) => `god-nodes:\n${fmtNodes(d as Array<{ name: string; label: string; rank: number; noise?: string }>)}`);
       break;
     }
     case "communities": {
@@ -1318,6 +1425,18 @@ excluded: "${b.pattern}" — ${b.nothingMatched ? `nothing matched; check the pa
         : (r: Parameters<typeof formatExplore>[0]) => formatExplore(r).length + 1;
       const r = await explore(conn, { topic, path: values.path, limit, maxChars, includeTests: values["include-tests"] === true, includeTestsFlag: "`--include-tests`", manifestPath: manifestPathForDb(resolveDbPath(loc)), measure });
       out(r, values.json, (d) => formatExplore(d as typeof r));
+      break;
+    }
+    case "diagram": {
+      if (a1 !== undefined) throw new Error(`diagram takes no argument (got "${a1}"); to limit it to a directory use --path <dir>`);
+      if (values.depth !== undefined && !/^[1-9][0-9]*$/.test(values.depth)) throw new Error(`--depth must be a positive integer (got "${values.depth}")`);
+      const manifestPath = manifestPathForDb(resolveDbPath(loc));
+      const r = await cmdDiagram(conn, { manifestPath, depth: num(values.depth, DEFAULT_DIAGRAM_DEPTH), path: values.path, includeTests: values["include-tests"] === true });
+      const { warnings, ...data } = r;
+      out(data, values.json, () => formatDiagram(r));
+      // stdout is the picture, so what is wrong with the index goes to stderr with and without --json
+      warnJsonHealth(true, readIndexHealth(manifestPath, [...new Set(r.edges.flatMap((e) => e.basis.flatMap((b) => [b.callerFile, b.calleeFile])))]));
+      for (const w of warnings) process.stderr.write(`egr: diagram: ${w}\n`);
       break;
     }
     case "diff-impact": {

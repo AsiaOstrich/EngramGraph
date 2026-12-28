@@ -90,8 +90,17 @@ import { grammarVersions, type ParseManifest } from "./parse-manifest.js";
  * `InstanceType` say is read differently too, so the calls an older egr kept are not what this one reads.
  * 9: a call keeps the classes an `instanceof` or `isinstance` around it narrows its receiver to (`receiverType`): in an
  * older state the call of an unchanged file has none, and would stay without its edge.
+ * 10: a file keeps which of its functions no other file has a name for (`FileFacts.privateFunctions`) and what it loads
+ * by `require` / `import()`, and a call is no longer linked to such a function or across languages. An edge an older egr
+ * wrote for such a call would be resolved away on both sides of the difference and stay in the graph.
+ * 11: a Python file keeps the dotted names of its `import a.b` statements (`FileFacts.dottedImports`), for the import
+ * evidence `egr diagram` draws: an unchanged file of an older state would be recorded as not importing the module.
+ * 12: a file keeps the names it takes off an object and calls (`FileFacts.taken`), and a bare call is no longer linked to
+ * a method of another file: as with 10, an edge an older egr wrote for such a call would stay in the graph.
+ * 13: a C#, Java, PHP or Ruby file keeps which of several methods of a name a call means (`FileFacts.settled`), and all of
+ * them for the calls of other files: as with 10, an edge an older egr wrote to the wrong one would stay in the graph.
  */
-export const STATE_VERSION = 9;
+export const STATE_VERSION = 13;
 
 /** One index root's remembered facts. */
 export interface RootState {

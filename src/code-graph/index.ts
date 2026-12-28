@@ -10,6 +10,8 @@ export {
   suggestSpecs,
   suggestModules,
   requireFunction,
+  resolveFunction,
+  QualifiedNameError,
   requireSpec,
   refuseOtherKind,
   NotASpecError,

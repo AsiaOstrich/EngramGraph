@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { isLockContention } from "../src/graph-db/lease.js";
+import { mergeEdgesHead } from "../src/graph-db/writer.js";
 
 /**
  * The graph engine's behaviour that EngramGraph depends on, measured against the real engine (XSPEC-549 R5).
@@ -387,6 +388,30 @@ describe("engine contract: UNWIND parameters (src/graph-db/writer.ts)", () => {
     expect(integers.stored.map((r) => r.c)).toEqual([1, 2]);
   });
 
+  /** The operators of the plan for one statement over an empty `F` table. */
+  function plan(statement: string): string {
+    const r = runChild(
+      join(dir, `plan-${(unwindRuns += 1)}.db`),
+      `
+      const { conn } = open(false);
+      await conn.query("CREATE NODE TABLE F(id STRING, PRIMARY KEY(id))");
+      console.log(show(await rows(conn, ${JSON.stringify(`EXPLAIN ${statement.replace("$rows", "[{f: 'a', t: 'b'}]")} RETURN a.id`)})));
+      process.exit(0);
+      `,
+    );
+    return JSON.stringify(r.out);
+  }
+
+  it("[engine-edge-ends-join] the ends of edges are found by a hash join, not by pairing every row with every node (what keeps the index time of a large project in proportion)", () => {
+    const used = plan(mergeEdgesHead("F", "F"));
+    expect(used).toContain("HASH_JOIN_PROBE");
+    expect(used).not.toContain("CROSS_PRODUCT");
+  });
+
+  it("[engine-edge-ends-cross] the shorter form pairs every row with every node (characterization)", () => {
+    expect(plan("UNWIND $rows AS r MATCH (a:F {id: r.f}), (b:F {id: r.t})")).toContain("CROSS_PRODUCT");
+  });
+
   it("[engine-unwind-first-row-type] UNWIND takes the element type from the first row: an integer first row makes a later 0.5 come back as something else (characterization)", () => {
     const mixed = unwind([{ id: "a", c: 1 }, { id: "b", c: 0.5 }], "n.c = r.c");
     // writer.ts groups rows by value type so this never happens in egr. This test pins that the hazard still exists:
@@ -506,7 +531,7 @@ describe("engine contract: DDL and error texts egr parses (schema.ts, schema-mig
 });
 
 describe("engine contract: ALGO extension inside the engine package (structural-memory/algo-extension.ts, query.ts)", () => {
-  it("[engine-algo-from-package] the extension file in the engine package loads by path with an empty HOME, page_rank answers, a missing projection says 'does not exist' and a repeated one 'already exists'", () => {
+  it("[engine-algo-from-package] the extension file in the engine package loads by path with an empty HOME, page_rank answers, and a repeated projection says 'already exists'", () => {
     const extDir = join(ENGINE_DIR, "extensions", KEY);
     const file = existsSync(extDir) ? readdirSync(extDir).find((f) => ALGO_FILE.test(f)) : undefined;
     expect(file, `no ALGO extension file in ${extDir}: algo-extension.ts looks for <package>/extensions/<platform>-<arch>/libalgo.*`).toBeTruthy();
@@ -527,7 +552,6 @@ describe("engine contract: ALGO extension inside the engine package (structural-
       const msg = async (cypher) => { try { await conn.query(cypher); return null; } catch (e) { return String(e.message); } };
       // The statement text algoLoadStatement() builds: double-quoted, forward slashes.
       const load = await msg('LOAD EXTENSION "${extension}";');
-      const dropMissing = await msg("CALL DROP_PROJECTED_GRAPH('nope')");
       const project = await msg("CALL PROJECT_GRAPH('g', ['Function'], ['CALLS'])");
       const projectAgain = await msg("CALL PROJECT_GRAPH('g', ['Function'], ['CALLS'])");
       let ranked = null;
@@ -538,7 +562,7 @@ describe("engine contract: ALGO extension inside the engine package (structural-
       try {
         louvain = await rows(conn, "CALL louvain('g') RETURN node.id AS id, louvain_id AS communityId");
       } catch (e) { louvain = String(e.message); }
-      console.log(show({ load, dropMissing, project, projectAgain, ranked, louvain }));
+      console.log(show({ load, project, projectAgain, ranked, louvain }));
       process.exit(0);
       `,
       { HOME: emptyHome, USERPROFILE: emptyHome },
@@ -546,10 +570,9 @@ describe("engine contract: ALGO extension inside the engine package (structural-
     const o = r.out as Record<string, unknown>;
     expect(o, r.stderr).toBeTruthy();
     expect(o.load, `LOAD EXTENSION by path failed: ${String(o.load)}`).toBeNull();
-    // query.ts: ensureProjectedGraph tolerates /already exists/i; related() tolerates /does not exist/i on DROP_PROJECTED_GRAPH
+    // query.ts: ensureProjectedGraph tolerates /already exists/i
     expect(o.project).toBeNull();
     expect(String(o.projectAgain)).toMatch(/already exists/i);
-    expect(String(o.dropMissing)).toMatch(/does not exist/i);
     // god-nodes: the node with two callers ranks first, with the columns query.ts reads (id, label, rank)
     expect(Array.isArray(o.ranked), `page_rank failed: ${String(o.ranked)}`).toBe(true);
     const ranked = o.ranked as Array<{ id: string; label: string; rank: number }>;
@@ -560,5 +583,64 @@ describe("engine contract: ALGO extension inside the engine package (structural-
     expect((o.louvain as unknown[]).length).toBe(3);
     // Loaded by path, so nothing was written to the home directory (no INSTALL, no cache).
     expect(readdirSync(emptyHome), "the engine wrote into HOME").toEqual([]);
+  });
+});
+
+describe("feedback record", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "egr-contract-fb-"));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Run `body` on a new database that has one `Function` table and one record table. */
+  function withTables(body: string): unknown {
+    const r = runChild(
+      join(dir, "g.db"),
+      `
+      const { conn, db } = open(false);
+      await conn.query("CREATE NODE TABLE F(id STRING, c DOUBLE, PRIMARY KEY(id))");
+      await conn.query("CREATE NODE TABLE L(key STRING, n INT64, PRIMARY KEY(key))");
+      await conn.query("CREATE (:F {id: 'a', c: 1.0})");
+      const at = async () => (await rows(conn, "MATCH (n:F {id: 'a'}) RETURN offset(id(n)) AS o"))[0].o;
+      ${body}
+      `,
+    );
+    expect(r.out, r.stderr).toBeTruthy();
+    return r.out;
+  }
+
+  it("[engine-offset-not-reused] a node deleted and created again gets a row position no node had before, also after a reopen", () => {
+    const seen = withTables(`
+      const seen = [await at()];
+      await conn.query("MATCH (n:F) DETACH DELETE n");
+      await conn.query("CREATE (:F {id: 'a', c: 1.0})");
+      seen.push(await at());
+      await conn.query("MATCH (n:F) DETACH DELETE n");
+      await conn.query("CHECKPOINT");
+      await conn.close();
+      await db.close();
+      const again = open(false);
+      await again.conn.query("CREATE (:F {id: 'a', c: 1.0})");
+      seen.push((await rows(again.conn, "MATCH (n:F) RETURN offset(id(n)) AS o"))[0].o);
+      console.log(show(seen));
+      process.exit(0);
+    `) as number[];
+    expect(new Set(seen).size, `row positions: ${seen.join(", ")}`).toBe(3);
+  });
+
+  it("[engine-set-merge-atomic] a SET followed by a MERGE in one statement is applied whole or not at all", () => {
+    const out = withTables(`
+      let error = null;
+      try {
+        await conn.query("MATCH (n:F {id: 'a'}) SET n.c = 0.25 WITH n MERGE (l:L {key: 'a'}) SET l.n = CAST(n.id AS INT64)");
+      } catch (e) { error = String(e.message); }
+      console.log(show({ error, c: (await rows(conn, "MATCH (n:F) RETURN n.c AS c"))[0].c }));
+      process.exit(0);
+    `) as { error: string | null; c: number };
+    expect(out.error).toMatch(/cast/i);
+    expect(out.c).toBe(1);
   });
 });

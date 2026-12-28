@@ -135,7 +135,7 @@ export class EmbeddedClient {
     const mapped = feedbackForEventType(type);
     return applyFeedback(
       await this.ready(),
-      { nodeId, signal: mapped.signal, weight: weight ?? mapped.weight, source: "embedded" },
+      { nodeId, signal: mapped.signal, weight: weight ?? mapped.weight },
       nodeLabel,
     );
   }

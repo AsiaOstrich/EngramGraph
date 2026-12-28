@@ -104,28 +104,23 @@ async function callOnRealServer<T>(
 }
 
 describe("XSPEC-457: the release verifier recognises the MCP's refusal", () => {
-  it("the real MCP server does not offer related, a call to it fails, and the verifier's step 6 passes on that [verify-related-not-offered]", async () => {
-    // XSPEC-481 R3: the read-only server no longer lists the writing tools, so there is no refusal to recognise
-    // in the current build — what step 6 judges is that `related` cannot be used. A server that listed it and
-    // answered would fail here, and so would step 6.
-    const { listed, outcome } = await callOnRealServer(async (call, list) => ({
+  it("the real MCP server offers related as read-only and answers it, and the verifier's step 6 passes on that [verify-related-offered]", async () => {
+    const { listed, result } = await callOnRealServer(async (call, list) => ({
       listed: await list(),
-      outcome: await call("related", { seedId: "a.ts#alpha" }).then(
-        (r) => ({ threw: false as const, result: r }),
-        (e: unknown) => ({ threw: true as const, result: String(e) }),
-      ),
+      result: (await call("related", { seedId: "a.ts#alpha" })) as { isError?: boolean; content: Array<{ text: string }> },
     }));
-    expect(listed).not.toContain("related");
-    expect(outcome.threw || (outcome.result as { isError?: boolean }).isError === true, JSON.stringify(outcome)).toBe(true);
+    expect(listed).toContain("related");
+    expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    expect(result.content[0]!.text).toContain("seedId");
     // And the verifier, which judged the same thing in its own run, agrees.
     const s = step("6 MCP related");
     expect(s.ok, `${s.detail}\n${s.raw}`).toBe(true);
-    expect(s.detail).toMatch(/not listed in tools\/list; calling it failed/);
+    expect(s.detail).toMatch(/listed in tools\/list as read-only; calling it answered/);
   }, 60_000);
 
   it("the verifier's step 6 still judges a release that lists related and refuses it, and fails one that lists it and answers [verify-step6-both-shapes]", () => {
-    // Releases up to 0.13.0-beta.4 (and `latest`, 0.12.x) list the tool and refuse the call. The script is what
-    // decides whether they may move to `latest`, so it must keep passing that shape. Run it against a stub
+    // Releases up to 0.13.0-beta.4 (and 0.12.x) list the tool without `readOnlyHint: true` and refuse the call. The
+    // script must keep passing that shape. Run it against a stub
     // package whose MCP server behaves like one of those, and against one that answers.
     const run = (behaviour: "refuses" | "answers") => {
       const stubPkg = join(work, `stub-${behaviour}`);

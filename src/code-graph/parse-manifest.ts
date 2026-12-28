@@ -46,6 +46,7 @@ import { renameSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import type { FileParseHealth } from "./parse-health.js";
 import type { SkippedLanguage } from "./types.js";
 import type { DroppedCalls } from "./extractor.js";
+import type { ImportEvidenceRecord } from "./import-evidence.js";
 import { graphVersionAfterWrite } from "./egr-version.js";
 
 /**
@@ -144,11 +145,20 @@ export function summarize(files: FileParseHealth[]): ParseHealthSummary {
  * every release whether the rules did or not.
  *
  * 1: a call on a receiver goes by the receiver's class in Python, TypeScript and JavaScript (0.19).
+ * 2: a call is not linked across languages, nor to a TypeScript / JavaScript function private to its module, nor a bare
+ *    call to a method in Python, TypeScript and JavaScript; in C#, Java, PHP and Ruby a call of a name that several
+ *    methods of its file have goes to the one the file says, or to none (0.20).
  */
-export const CALL_RULES = 1;
+export const CALL_RULES = 2;
 
-/** The languages whose calls {@link CALL_RULES} 1 changed. */
-const CALL_RULES_LANGUAGES: ReadonlySet<string> = new Set(["python", "typescript", "tsx", "javascript"]);
+const ECMASCRIPT = ["typescript", "tsx", "javascript"];
+
+/** Whether indexing the files of `run` again can give other calls than the rules it was indexed under. */
+function rulesChangedFor(run: ManifestRun): boolean {
+  if ((run.callRules ?? 0) >= CALL_RULES) return false;
+  const languages = new Set((run.files ?? []).map((f) => f.language as string));
+  return languages.size > 1 || [...ECMASCRIPT, "python", "csharp", "java", "php", "ruby"].some((l) => languages.has(l));
+}
 
 /** One index root's section of a manifest (see `ParseManifest.runs`). */
 export interface ManifestRun {
@@ -191,6 +201,12 @@ export interface ManifestRun {
    * in the MCP `index_code` record: "not recorded", which is NOT "none" — a reader that needs it must say so.
    */
   droppedCalls?: DroppedCalls;
+  /**
+   * For each pair of this root's files with a call between them, whether an import of the calling file backs it
+   * (EGR-SPEC-001 R2): what `egr diagram` draws solid or dotted. Written by every `egr index` run, also when empty.
+   * Absent in a section an older egr wrote and in the MCP `index_code` record: "not recorded", which is NOT "no import".
+   */
+  importEvidence?: ImportEvidenceRecord;
   /** {@link CALL_RULES} of the egr that wrote this section. Absent in a section an older egr wrote. */
   callRules?: number;
   /**
@@ -280,6 +296,7 @@ export function upsertRun(
   startedAt?: string,
   droppedCalls?: DroppedCalls,
   skippedLanguages?: readonly SkippedLanguage[],
+  importEvidence?: ImportEvidenceRecord,
 ): ParseManifest {
   const runs = { ...(prev?.runs ?? {}) };
   runs[root] = {
@@ -290,6 +307,7 @@ export function upsertRun(
     ...(incrementalToken ? { incrementalToken } : {}),
     ...(rootLabel ? { rootLabel } : {}),
     ...(droppedCalls ? { droppedCalls } : {}),
+    ...(importEvidence ? { importEvidence } : {}),
     callRules: CALL_RULES,
     ...(skippedLanguages && skippedLanguages.length > 0 ? { skippedLanguages: skippedLanguages.map((l) => ({ ...l, dirs: [...(l.dirs ?? [])] })) } : {}),
   };
@@ -320,7 +338,7 @@ export function withIndexAttempt(manifest: ParseManifest | null, root: string, a
  */
 export function olderCallRules(manifest: ParseManifest | null): string[] {
   return Object.entries(manifest?.runs ?? {})
-    .filter(([root, run]) => root !== MCP_INDEX_ROOT && (run.callRules ?? 0) < CALL_RULES && (run.files ?? []).some((f) => CALL_RULES_LANGUAGES.has(f.language)))
+    .filter(([root, run]) => root !== MCP_INDEX_ROOT && rulesChangedFor(run))
     .map(([root]) => root)
     .sort();
 }

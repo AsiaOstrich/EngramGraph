@@ -62,11 +62,14 @@ import {
   runTagQuery,
   OWN_RECEIVERS,
   SUPER_RECEIVER,
+  extentOf,
 } from "./tag-query-engine.js";
 import { ClassIndex, type NoLinkReason } from "./class-resolve.js";
+import { isBareCall, sameNamed, type SameNamedGroup } from "./same-named.js";
+import { cannotBeMeant, isLoadedLibrary, LOADABLE, loadedModules, METHODS_NEED_RECEIVER, privateFunctions, takenNames, type PrivateFunction } from "./reach.js";
 import { DECLARED_UNKNOWN, defaultExportName, readClasses, type ClassFact } from "./receiver-type.js";
 export { OWN_RECEIVERS };
-import { extractImportBindings, importFamilyOf, type ImportBinding } from "./import-bindings.js";
+import { dottedImportsOf, extractImportBindings, importFamilyOf, type ImportBinding } from "./import-bindings.js";
 import { buildImportIndex, isImportedFromOutside, resolveByImport } from "./import-resolve.js";
 import { measureErrorSpan, type FileParseHealth } from "./parse-health.js";
 import { errorSignatures } from "./error-signature.js";
@@ -353,6 +356,13 @@ export interface RawCall {
   receiver?: string;
   /** What the source says the receiver's class is: a reference (`receiver-type.ts`); only ever beside a `receiver`. */
   receiverType?: string;
+  /**
+   * Where the caller's file has several methods of the name (`same-named.ts`): the one meant, `null` when the file does
+   * not say. Such a call is settled here and never resolved by name.
+   */
+  meant?: string | null;
+  /** Nothing stands before the name (PHP, Ruby): in another file it is a function in no class before it is a method. */
+  bare?: true;
 }
 
 /**
@@ -403,6 +413,8 @@ export interface Extraction {
   rawImports: RawImport[];
   /** What the file imports, as names (decision 736A); empty except for Python / TypeScript / JavaScript. See `import-bindings.ts`. */
   importBindings: ImportBinding[];
+  /** {@link FileFacts.dottedImports}. */
+  dottedImports: string[];
   /**
    * This file's bare function name → id, for the functions the rest of the file (and other
    * files) can reach by that name. A function declared INSIDE another function is not in it: it
@@ -414,6 +426,12 @@ export interface Extraction {
    * within the enclosing function resolves to one (see {@link resolveInFile}).
    */
   nested: Array<[string, string]>;
+  /** The functions another file has no name for (`reach.ts`; TypeScript / JavaScript). */
+  privateFunctions: PrivateFunction[];
+  /** The modules the source asks for by `require(...)` / `import(...)` (TypeScript / JavaScript). */
+  loads: string[];
+  /** The names the file calls bare and takes off an object somewhere: `const { join } = paths` ({@link takenNames}). */
+  taken: string[];
   /**
    * Parse-health measurement for this file (XSPEC-334 R1b) — top-most
    * `ERROR`/`MISSING` node count, the extent they cover, and the total source
@@ -425,6 +443,10 @@ export interface Extraction {
   sourceExtent: number;
   /** Parse-failure signatures for this file (XSPEC-334 R3a); `[]` when clean. */
   signatures: string[];
+  /** Where each function starts and ends in the source, as an index into it: what decides which function a call is in. */
+  functionExtents: Array<{ id: string; start: number; end: number }>;
+  /** The names several methods of the file have, with their ids (C#, Java, PHP, Ruby; `same-named.ts`). */
+  sameNamed: SameNamedGroup[];
 }
 
 /**
@@ -632,8 +654,13 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
   }
   const enclosers = testBlocks.length > 0 ? [...functions, ...testBlocks] : functions;
 
+  const functionExtents = enclosers.map((fn) => ({ id: fn.id, ...extentOf(fn.node) }));
+  const hidden = importFamilyOf(language) === "ecmascript" ? privateFunctions(tree.rootNode, functions) : [];
   const reading = readClasses({ language, root: tree.rootNode, source, module: idPath, functions, classes, scopePath });
   const defaultExport = defaultExportName(language, tree.rootNode, source);
+
+  const several = sameNamed(language, functions, classes);
+  const noNames = new Map<string, string>();
 
   for (const call of callSites) {
     // The old walker only recorded a call when it had a `currentFn` (i.e.
@@ -651,6 +678,10 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
       const type = call.receiver !== LITERAL_RECEIVER ? reading.receiverType(call.node, call.name) : undefined;
       if (type !== undefined) raw.receiverType = type;
     }
+    const meant = several.target(call);
+    // a function declared in the caller itself comes first, as ever
+    if (meant !== undefined && resolveInFile(raw.from, call.name, noNames, nested) === "") raw.meant = meant;
+    else if (isBareCall(language, call)) raw.bare = true;
     rawCalls.push(raw);
   }
 
@@ -678,8 +709,10 @@ export function collectExtraction(source: string, opts: ExtractOptions): Extract
   }
 
   const importBindings = extractImportBindings(language, tree.rootNode);
+  const bare = METHODS_NEED_RECEIVER.has(language) ? new Set(rawCalls.filter((c) => c.receiver === undefined).map((c) => c.callee)) : new Set<string>();
+  const taken = bare.size > 0 ? [...takenNames(tree.rootNode, source)].filter((name) => bare.has(name)) : [];
 
-  return { nodes, defines, implementsEdges, rawCalls, classes: reading.classes, classNames: reading.classNames, exportRefs: reading.exportRefs, exports: reading.exports, script: isScript(language, tree.rootNode, source), ...(defaultExport !== undefined ? { defaultExport } : {}), orphanCalls, rawImports, importBindings, names, nested, errorNodes, errorExtent, sourceExtent: source.length, signatures };
+  return { nodes, defines, implementsEdges, rawCalls, classes: reading.classes, classNames: reading.classNames, exportRefs: reading.exportRefs, exports: reading.exports, script: isScript(language, tree.rootNode, source), ...(defaultExport !== undefined ? { defaultExport } : {}), orphanCalls, rawImports, importBindings, dottedImports: dottedImportsOf(language, tree.rootNode), names, nested, privateFunctions: hidden, loads: importFamilyOf(language) === "ecmascript" ? loadedModules(source) : [], taken, errorNodes, errorExtent, sourceExtent: source.length, signatures, functionExtents, sameNamed: several.names };
 }
 
 /**
@@ -806,6 +839,10 @@ export function extractCodeGraph(source: string, opts: ExtractOptions): GraphFra
   const resolved: Array<{ from: string; to: string; tier: CallResolutionTier }> = [];
   for (const c of rawCalls) {
     if (c.receiver === LITERAL_RECEIVER) continue;
+    if (c.meant !== undefined) {
+      if (c.meant !== null) resolved.push({ from: c.from, to: c.meant, tier: "same-file" });
+      continue;
+    }
     const target = resolveCall(index, facts, c.from, c.callee, c.receiver, c.receiverType);
     if (target.kind === "link") resolved.push({ from: c.from, to: target.to, tier: target.tier });
   }
@@ -921,12 +958,24 @@ export interface FileFacts {
   names: Array<[string, string]>;
   /** Functions declared inside another function, as {@link Extraction.nested}. Absent in state an older egr wrote. */
   nested?: Array<[string, string]>;
+  /** {@link Extraction.privateFunctions}. Absent when there is none. */
+  privateFunctions?: PrivateFunction[];
+  /** {@link Extraction.loads}. Absent when there is none. */
+  loads?: string[];
+  /** {@link Extraction.taken}. Absent when there is none. */
+  taken?: string[];
   /**
    * Unresolved calls aggregated per (caller id, callee name, receiver, receiver's class):
    * `[from, callee, how many call sites, receiver?, class?]`.
    * The receiver is absent for a bare call and in state an older egr wrote; see {@link RawCall.receiver}.
    */
   calls: CallFact[];
+  /** The calls {@link RawCall.meant} settles: `[from, callee, the function or null, how many call sites]`. Absent when there is none. */
+  settled?: Array<[string, string, string | null, number]>;
+  /** {@link Extraction.sameNamed}. Absent when there is none. */
+  sameNamed?: SameNamedGroup[];
+  /** The calls of {@link calls} that are {@link RawCall.bare}: `[from, callee, how many call sites]`, not in `calls`. Absent when there is none. */
+  bareCalls?: Array<[string, string, number]>;
   /** {@link Extraction.classes}. Absent when the file has none. */
   classes?: ClassFact[];
   /** {@link Extraction.classNames}. Absent when there is none. */
@@ -947,6 +996,8 @@ export interface FileFacts {
   orphanCalls?: Array<[string, number]>;
   /** What the file imports, as names (decision 736A). Absent when it imports nothing a binding can describe, and in state an older egr wrote. */
   bindings?: ImportBinding[];
+  /** Python: the dotted names of `import a.b` statements. Read by the import evidence only, never by the resolution. */
+  dottedImports?: string[];
   /** Cleaned `#include`/`source` targets, unresolved. */
   imports: string[];
   /** The parse-health record this file contributes to the manifest. */
@@ -964,7 +1015,22 @@ export function moduleIdOf(f: Pick<FileFacts, "path" | "moduleId">): string {
 /** Reduce a per-file {@link Extraction} to the {@link FileFacts} resolution needs. */
 export function factsOf(ex: Extraction, language: SupportedLanguage, health: FileParseHealth, path: string, hash?: string, moduleId?: string): FileFacts {
   const callCounts = new Map<string, CallFact>();
+  const settled = new Map<string, [string, string, string | null, number]>();
+  const bare = new Map<string, [string, string, number]>();
   for (const c of ex.rawCalls) {
+    if (c.meant !== undefined) {
+      const key = `${c.from}\u0000${c.callee}\u0000${c.meant ?? ""}`;
+      const hit = settled.get(key);
+      if (hit) hit[3] += 1;
+      else settled.set(key, [c.from, c.callee, c.meant, 1]);
+      continue;
+    }
+    if (c.bare) {
+      const hit = bare.get(`${c.from}\u0000${c.callee}`);
+      if (hit) hit[2] += 1;
+      else bare.set(`${c.from}\u0000${c.callee}`, [c.from, c.callee, 1]);
+      continue;
+    }
     const key = `${c.from}\u0000${c.callee}\u0000${c.receiver === undefined ? "" : `.${c.receiver}`}\u0000${c.receiverType ?? ""}`;
     const hit = callCounts.get(key);
     if (hit) hit[2] += 1;
@@ -984,7 +1050,13 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     specIds: ex.implementsEdges.map((e) => e.to),
     names: [...ex.names.entries()],
     ...(ex.nested.length > 0 ? { nested: ex.nested } : {}),
+    ...(ex.privateFunctions.length > 0 ? { privateFunctions: ex.privateFunctions } : {}),
+    ...(ex.loads.length > 0 ? { loads: ex.loads } : {}),
+    ...(ex.taken.length > 0 ? { taken: ex.taken } : {}),
     calls: [...callCounts.values()],
+    ...(settled.size > 0 ? { settled: [...settled.values()] } : {}),
+    ...(ex.sameNamed.length > 0 ? { sameNamed: ex.sameNamed } : {}),
+    ...(bare.size > 0 ? { bareCalls: [...bare.values()] } : {}),
     ...(ex.classes.length > 0 ? { classes: ex.classes } : {}),
     ...(ex.classNames.length > 0 ? { classNames: ex.classNames } : {}),
     ...(ex.script && ex.classes.length > 0 ? { script: true as const } : {}),
@@ -993,6 +1065,7 @@ export function factsOf(ex: Extraction, language: SupportedLanguage, health: Fil
     ...(ex.exports.length > 0 ? { exports: ex.exports } : {}),
     ...(orphanCounts.size > 0 ? { orphanCalls: [...orphanCounts] } : {}),
     ...(ex.importBindings.length > 0 ? { bindings: ex.importBindings } : {}),
+    ...(ex.dottedImports.length > 0 ? { dottedImports: ex.dottedImports } : {}),
     imports: ex.rawImports.map((i) => i.target),
     health,
   };
@@ -1048,9 +1121,12 @@ export type DroppedCalls = Record<string, { ambiguous?: number; topLevel?: numbe
  *    an import names one,
  *  - a call the file's imports place outside the project (`from urllib.parse import urlencode`, `import json` +
  *    `json.dumps()`) is dropped (`isImportedFromOutside`), unless a bare call names a function the file itself defines,
+ *  - in C#, Java, PHP and Ruby, a call of a name that several methods of its file have goes to the one the file says
+ *    (`same-named.ts`), else it is dropped as ambiguous,
  *  - a call resolves to a same-file definition first (lexical shadowing),
  *  - else to the one definition of that name in the whole batch (`method-name-only` when only a method name on an
- *    unknown receiver matched),
+ *    unknown receiver matched), unless the languages rule it out (`reach.ts`: another language, or a function private to
+ *    its own module) — then the call is dropped as unresolved,
  *  - else, when several definitions carry the name, to the one the caller's imports name
  *    (`import-resolve.ts`: only ever one of those candidates, never a guess),
  *  - else it is dropped (ambiguous / unresolved: precision over recall).
@@ -1090,7 +1166,18 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
     if (importFamilyOf(f.language) === undefined) continue;
     for (const [name, ids] of classes.sharedMethods(f)) for (const id of ids) globalIndex.get(name)?.add(id);
   }
+  // The same for the languages whose classes are not read (`same-named.ts`).
+  for (const f of facts) for (const [name, ids] of f.sameNamed ?? []) for (const id of ids) globalIndex.get(name)?.add(id);
+  // Where the functions of a name are all in one file and one of them is in no class, a call with nothing before the name means that one.
+  const freeAlone = new Map<string, string>();
+  for (const f of facts) for (const [name, ids, free] of f.sameNamed ?? []) if (free !== undefined && globalIndex.get(name)?.size === ids.length) freeAlone.set(name, free);
   const resolved: Array<{ from: string; to: string; tier: CallResolutionTier; count: number }> = [];
+  const definedIn = new Map<string, FileFacts>();
+  const privacy = new Map<string, number>();
+  for (const f of facts) {
+    for (const id of f.fnIds) definedIn.set(id, f);
+    for (const [id, flags] of f.privateFunctions ?? []) privacy.set(id, flags);
+  }
   let ambiguous = 0;
   let unresolved = 0;
   const notLinked: ResolvedEdges["notLinked"] = {};
@@ -1105,7 +1192,8 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
     const moduleId = moduleIdOf(f);
     const nested = nestedByFile.get(f.path) ?? [];
     const index: NameIndex = { classes, names: localByFile.get(f.path) ?? new Map(), nested, fnIds: importIndex.fnIds.get(f)! };
-    for (const [from, callee, count, receiver, receiverType] of f.calls) {
+    const calls: readonly CallFact[] = f.bareCalls ? [...f.calls, ...f.bareCalls] : f.calls;
+    for (const [at, [from, callee, count, receiver, receiverType]] of calls.entries()) {
       // A method called on a literal (`"".join()`, `b"".decode()`) is the language's own, never a project function.
       if (receiver === LITERAL_RECEIVER) {
         unresolved += count;
@@ -1119,6 +1207,14 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
       // The class of the receiver first, before any match by name alone; then the file's own names.
       const target = resolveCall(index, f, from, callee, receiver, outside && receiver !== undefined ? DECLARED_UNKNOWN : receiverType);
       if (target.kind === "none") {
+        // An object of `ctypes.CDLL` is of no class of the project, and its functions can be the project's own.
+        if (f.language === "python" && isLoadedLibrary(receiverType)) {
+          const loadable = [...(globalIndex.get(callee) ?? [])].filter((id) => LOADABLE.has(definedIn.get(id)!.language) && !classes.isMethod(id));
+          if (loadable.length === 1) {
+            resolved.push({ from, to: loadable[0]!, tier: "method-name-only", count });
+            continue;
+          }
+        }
         notLinked[target.why] = (notLinked[target.why] ?? 0) + count;
         // `droppedCalls` keeps it where some function of the project has the name: that function may be the one
         if (outside || (!globalIndex.has(callee) && classes.methodsNamed(f, callee) === 0)) unresolved += count;
@@ -1175,17 +1271,34 @@ export function resolveFacts(facts: readonly FileFacts[], root?: string): Resolv
         // cross-file tier (see CALLS_CONFIDENCE's module doc). A call ON something (`x.name()`) is weaker still unless
         // the caller's imports say what `x` is: only the method name matched.
         const only = [...ids][0]!;
+        const target = definedIn.get(only)!;
+        const impossible = cannotBeMeant(importIndex, f, target, only, callee, receiver, privacy.get(only) ?? 0, classes.isMethod(only));
+        // Not this function, whatever the name says: a call that reaches no function of the project.
+        if (impossible) {
+          unresolved += count;
+          continue;
+        }
         const tier: CallResolutionTier =
           receiver === undefined ? "cross-file-unique" : resolveByImport(importIndex, f, imported, callee, ids) === only ? "import" : "method-name-only";
         resolved.push({ from, to: only, tier, count });
       } else {
         // Several definitions carry this name and none is in the caller's file: the caller's imports may name one.
         const viaImport = resolveByImport(importIndex, f, imported, callee, ids);
+        const free = at >= f.calls.length ? freeAlone.get(callee) : undefined;
+        const only = free !== undefined && definedIn.get(free)!.language === f.language ? free : undefined;
         if (viaImport) resolved.push({ from, to: viaImport, tier: "import", count });
+        else if (only !== undefined) resolved.push({ from, to: only, tier: "cross-file-unique", count });
         else {
           ambiguous += count;
           drop(callee, "ambiguous", count);
         }
+      }
+    }
+    for (const [from, callee, to, count] of f.settled ?? []) {
+      if (to !== null) resolved.push({ from, to, tier: "same-file", count });
+      else {
+        ambiguous += count;
+        drop(callee, "ambiguous", count);
       }
     }
     // Call sites with no enclosing function have no caller node: no edge, whatever the name resolves to.

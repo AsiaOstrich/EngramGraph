@@ -101,13 +101,20 @@ const withoutLine = (n: CallNodeAt): CallNode => ({ id: n.id, name: n.name, file
 
 /**
  * The pattern that names the definition(s) being asked about. With `file`, only
- * the Function nodes of that name stored under that file match; the parameters
- * are bound, never spliced into the query text.
+ * the Function nodes of that name stored under that file match; with `ids`, only
+ * those of the name that are one of these nodes (a method asked for as
+ * `Class.method`: two classes of one file can each have the method). The
+ * parameters are bound, never spliced into the query text.
  */
-function targetPattern(file: string | undefined): { match: string; params: Record<string, unknown> } {
-  return file === undefined
-    ? { match: "{name: $name}", params: {} }
-    : { match: "{name: $name, file: $file}", params: { file } };
+function targetPattern(
+  file: string | undefined,
+  ids?: readonly string[],
+): { match: string; where: string; params: Record<string, unknown> } {
+  return {
+    match: file === undefined ? "{name: $name}" : "{name: $name, file: $file}",
+    where: ids === undefined ? "" : "WHERE f.id IN $ids",
+    params: { ...(file === undefined ? {} : { file }), ...(ids === undefined ? {} : { ids: [...ids] }) },
+  };
 }
 
 /**
@@ -120,8 +127,9 @@ export async function callers(
   name: string,
   depth = 1,
   file?: string,
+  ids?: readonly string[],
 ): Promise<CallNode[]> {
-  return (await callersAt(conn, name, depth, file)).map(withoutLine);
+  return (await callersAt(conn, name, depth, file, false, ids)).map(withoutLine);
 }
 
 /**
@@ -135,18 +143,19 @@ export async function callersAt(
   depth = 1,
   file?: string,
   withDistance = false,
+  ids?: readonly string[],
 ): Promise<CallNodeAt[]> {
   const d = safeDepth(depth);
-  const t = targetPattern(file);
+  const t = targetPattern(file, ids);
   const rows = withDistance
     ? await conn.query(
-        `MATCH p=(c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match})
+        `MATCH p=(c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match}) ${t.where}
          RETURN c.id AS id, c.name AS name, c.file AS file, c.start_line AS line, min(length(p)) AS dist
          ORDER BY file, name, line, id`,
         { name, ...t.params },
       )
     : await conn.query(
-        `MATCH (c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match})
+        `MATCH (c:Function)-[:CALLS*1..${d}]->(f:Function ${t.match}) ${t.where}
          RETURN DISTINCT c.id AS id, c.name AS name, c.file AS file, c.start_line AS line
          ORDER BY file, name, line, id`,
         { name, ...t.params },
@@ -160,8 +169,9 @@ export async function callees(
   name: string,
   depth = 1,
   file?: string,
+  ids?: readonly string[],
 ): Promise<CallNode[]> {
-  return (await calleesAt(conn, name, depth, file)).map(withoutLine);
+  return (await calleesAt(conn, name, depth, file, false, ids)).map(withoutLine);
 }
 
 /** {@link callees}, each with the line its definition starts on, in the same order; `withDistance` as in {@link callersAt}. */
@@ -171,18 +181,19 @@ export async function calleesAt(
   depth = 1,
   file?: string,
   withDistance = false,
+  ids?: readonly string[],
 ): Promise<CallNodeAt[]> {
   const d = safeDepth(depth);
-  const t = targetPattern(file);
+  const t = targetPattern(file, ids);
   const rows = withDistance
     ? await conn.query(
-        `MATCH p=(f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function)
+        `MATCH p=(f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function) ${t.where}
          RETURN g.id AS id, g.name AS name, g.file AS file, g.start_line AS line, min(length(p)) AS dist
          ORDER BY file, name, line, id`,
         { name, ...t.params },
       )
     : await conn.query(
-        `MATCH (f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function)
+        `MATCH (f:Function ${t.match})-[:CALLS*1..${d}]->(g:Function) ${t.where}
          RETURN DISTINCT g.id AS id, g.name AS name, g.file AS file, g.start_line AS line
          ORDER BY file, name, line, id`,
         { name, ...t.params },
@@ -309,10 +320,17 @@ export function resolveDefinitionFile(
  * names none of them. A name with no definition at all gives an empty scope; the
  * entry points that must refuse an unknown name ask `requireFunction` first.
  */
-export async function definitionScope(conn: GraphConnection, name: string, file?: string): Promise<DefinitionScope> {
-  const definitions = await functionDefinitions(conn, name);
+export async function definitionScope(
+  conn: GraphConnection,
+  name: string,
+  file?: string,
+  ids?: readonly string[],
+  asked: string = name,
+): Promise<DefinitionScope> {
+  const named = await functionDefinitions(conn, name);
+  const definitions = ids === undefined ? named : named.filter((d) => ids.includes(d.id));
   if (file === undefined) return { definitions, mergedDefinitions: definitions.length };
-  const stored = resolveDefinitionFile(definitions, name, file);
+  const stored = resolveDefinitionFile(definitions, asked, file);
   return { definitions, mergedDefinitions: definitions.filter((d) => d.file === stored).length, file: stored };
 }
 
@@ -377,8 +395,10 @@ export async function callChain(
   direction: CallDirection = "both",
   depth = 1,
   file?: string,
+  ids?: readonly string[],
+  asked: string = symbol,
 ): Promise<CallChainResult> {
-  return (await callChainAt(conn, symbol, direction, depth, file)).result;
+  return (await callChainAt(conn, symbol, direction, depth, file, false, ids, asked)).result;
 }
 
 /**
@@ -392,13 +412,15 @@ export async function callChainAt(
   depth = 1,
   file?: string,
   withDistance = false,
+  ids?: readonly string[],
+  asked: string = symbol,
 ): Promise<{ result: CallChainResult; callerNodes: CallNodeAt[]; calleeNodes: CallNodeAt[] }> {
   const d = safeDepth(depth);
   const wantCallers = direction === "callers" || direction === "both";
   const wantCallees = direction === "callees" || direction === "both";
-  const scope = await definitionScope(conn, symbol, file);
-  const callerNodes = wantCallers ? await callersAt(conn, symbol, d, scope.file, withDistance) : [];
-  const calleeNodes = wantCallees ? await calleesAt(conn, symbol, d, scope.file, withDistance) : [];
+  const scope = await definitionScope(conn, symbol, file, ids, asked);
+  const callerNodes = wantCallers ? await callersAt(conn, symbol, d, scope.file, withDistance, ids) : [];
+  const calleeNodes = wantCallees ? await calleesAt(conn, symbol, d, scope.file, withDistance, ids) : [];
   return {
     result: {
       symbol,

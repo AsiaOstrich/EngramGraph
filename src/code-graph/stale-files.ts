@@ -54,12 +54,29 @@ export function clearStaleScanCache(): void {
   epoch += 1;
 }
 
+/** When the run that wrote a section began: what a file's time is compared with. `NaN` when the record has no time. */
+export function indexedSince(run: ParseManifest["runs"][string]): number {
+  return Date.parse(run.startedAt ?? run.indexedAt);
+}
+
+/**
+ * How one indexed file stands against the run that read it at `since`. Gone is its own answer; any other failure to
+ * look (permissions) is "cannot tell", which counts as unchanged.
+ */
+export function indexedFileState(abs: string, since: number): "same" | "changed" | "gone" {
+  try {
+    return statSync(abs).mtimeMs > since ? "changed" : "same";
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? "gone" : "same";
+  }
+}
+
 function scanOnce(manifest: ParseManifest): StaleScan {
   let count = 0;
   const sample: string[] = [];
   for (const [root, run] of Object.entries(manifest.runs ?? {})) {
     if (root === MCP_INDEX_ROOT) continue;
-    const since = Date.parse(run.startedAt ?? run.indexedAt);
+    const since = indexedSince(run);
     if (!Number.isFinite(since)) continue;
     try {
       if (!statSync(root).isDirectory()) continue;
@@ -67,14 +84,7 @@ function scanOnce(manifest: ParseManifest): StaleScan {
       continue; // the root is not here (another machine's manifest): nothing to compare with
     }
     for (const f of run.files ?? []) {
-      let stale = false;
-      try {
-        stale = statSync(join(root, f.path)).mtimeMs > since;
-      } catch (err) {
-        // Gone is stale; any other failure to look (permissions) is "cannot tell", which is not stale.
-        stale = (err as NodeJS.ErrnoException).code === "ENOENT";
-      }
-      if (!stale) continue;
+      if (indexedFileState(join(root, f.path), since) === "same") continue;
       count += 1;
       if (sample.length < MAX_SAMPLE) sample.push(f.id ?? f.path);
     }

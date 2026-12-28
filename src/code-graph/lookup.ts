@@ -17,6 +17,7 @@
 
 import type { GraphConnection } from "../graph-db/connection.js";
 import { NODE_TABLES } from "../graph-db/schema.js";
+import { functionDefinitions } from "./query.js";
 
 /** What kind of thing the caller named. */
 export type LookupKind = "function" | "spec" | "node" | "module";
@@ -143,9 +144,314 @@ export async function suggestSpecs(conn: GraphConnection, id: string, limit = 5)
  * `definitionFiles()` gives, so a caller that needs both asks once.
  */
 export async function requireFunction(conn: GraphConnection, name: string): Promise<string[]> {
+  const files = await filesDefining(conn, name);
+  if (files === null) throw new NotInGraphError("function", name, await suggestSymbols(conn, name));
+  return files;
+}
+
+/** The files that define a Function of exactly this name, or `null` when there is no such Function. */
+async function filesDefining(conn: GraphConnection, name: string): Promise<string[] | null> {
   const rows = await conn.query(`MATCH (f:Function {name: $name}) RETURN DISTINCT f.file AS file`, { name });
-  if (rows.length === 0) throw new NotInGraphError("function", name, await suggestSymbols(conn, name));
+  if (rows.length === 0) return null;
   return rows.map((r) => String(r.file)).filter((f) => f && f !== "null");
+}
+
+// --- the name a callers/callees question is answered for --------------------
+//
+// `requireFunction` takes the name as it is written. The two read-only call
+// chain entry points (`egr callers` / `egr callees` and the MCP tool
+// `call_chain`) ask `resolveFunction` instead, which also reads `Class.method`
+// and takes a near name when there is only one it can be. Nothing that writes
+// to the graph goes through it.
+
+/** What a call chain question is answered for. */
+export interface ResolvedFunction {
+  /** The function name asked of the graph. */
+  name: string;
+  /** The files that define what is asked about. */
+  files: string[];
+  /** What was asked, only when it is not `name`. */
+  requested?: string;
+  /** With `Class.method`: the Function nodes that are that method. */
+  ids?: string[];
+  /** True when no function has the requested name and `name` is the one near name. */
+  substituted?: boolean;
+  /** A sentence that must be shown with the answer. */
+  note?: string;
+  /** With a `note` about definitions or calls the answer can lack: the same warning, short, for an answer cut to a size. */
+  shortNote?: string;
+}
+
+/** A `Class.method` question the graph cannot answer; the message says why. */
+export class QualifiedNameError extends NotInGraphError {
+  constructor(query: string, message: string) {
+    super("function", query, []);
+    this.name = "QualifiedNameError";
+    this.message = message;
+  }
+}
+
+/** `A.save`, `A::save`, `A#save`. A `#` right after a separator belongs to the name (a JavaScript `#private` method). */
+const QUALIFIER = /::|\.|(?<![.:])#/;
+
+/** The class path (joined with ".") and the method of a qualified name, or `null` when the name is not one. */
+export function splitQualified(query: string): { classPath: string; method: string } | null {
+  if (/\s/.test(query)) return null;
+  const parts = query.split(QUALIFIER);
+  if (parts.length < 2 || parts.some((p) => p === "")) return null;
+  return { classPath: parts.slice(0, -1).join("."), method: parts.at(-1)! };
+}
+
+/**
+ * Languages where a method can be written outside its class (a Go method, a C++
+ * `A::save` out of line, a Kotlin extension function). The graph then holds the
+ * function with no class, so whose method it is cannot be told.
+ */
+const OUTSIDE_CLASS: Array<[family: string, extensions: RegExp]> = [
+  ["go", /\.go$/i],
+  ["cpp", /\.(?:cpp|cc|cxx|hpp|h|hh)$/i],
+  ["kotlin", /\.(?:kt|kts)$/i],
+];
+const outsideFamily = (file: string): string | undefined => OUTSIDE_CLASS.find(([, ext]) => ext.test(file))?.[0];
+
+interface MethodRow {
+  id: string;
+  name: string;
+  file: string;
+  line: number | null;
+  /** The scopes the function is written in (`Outer.A`), `""` for none. */
+  owner: string;
+}
+
+async function functionRows(conn: GraphConnection, where: string, params: Record<string, string | string[]>): Promise<MethodRow[]> {
+  const rows = await conn.query(
+    `MATCH (f:Function) WHERE ${where}
+     RETURN f.id AS id, f.name AS name, f.file AS file, f.start_line AS line
+     ORDER BY file, line, id`,
+    params,
+  );
+  return rows.map((r) => {
+    const id = String(r.id);
+    const name = String(r.name);
+    const file = String(r.file);
+    // the id is `<file>#<scope>.<name>`
+    const scoped = id.startsWith(`${file}#`) ? id.slice(file.length + 1) : "";
+    const owner = scoped.endsWith(`.${name}`) ? scoped.slice(0, -(name.length + 1)) : "";
+    return { id, name, file, line: r.line == null ? null : Number(r.line), owner };
+  });
+}
+
+const ownedBy = (row: MethodRow, classPath: string): boolean => row.owner === classPath || row.owner.endsWith(`.${classPath}`);
+const at = (row: MethodRow): string => (row.line === null ? row.file : `${row.file}:${row.line}`);
+
+/** `file:line` of every definition behind these rows: one row can stand for several (`definition_lines`). */
+async function allLines(conn: GraphConnection, name: string, rows: readonly MethodRow[]): Promise<string[]> {
+  const ids = new Set(rows.map((r) => r.id));
+  return (await functionDefinitions(conn, name))
+    .filter((d) => ids.has(d.id))
+    .map((d) => (d.startLine === null ? d.file : `${d.file}:${d.startLine}`));
+}
+
+/** At most `limit` of the items, and how many are left. */
+function some(items: string[], limit = 5): string {
+  return items.slice(0, limit).join(", ") + (items.length > limit ? ` (+${items.length - limit} more)` : "");
+}
+
+/**
+ * The rows that are a method of a class. A scope in an id can also be a function
+ * (`{ close() {} }` returned by `watch`), which is no class: the innermost scope
+ * has to be a Class node of the same file.
+ */
+async function methodsOfClasses(conn: GraphConnection, rows: readonly MethodRow[]): Promise<MethodRow[]> {
+  const scoped = rows.filter((r) => r.owner !== "");
+  if (scoped.length === 0) return [];
+  const classes = await conn.query(`MATCH (c:Class) WHERE c.file IN $files RETURN c.name AS name, c.file AS file`, {
+    files: [...new Set(scoped.map((r) => r.file))],
+  });
+  const held = new Set(classes.map((c) => `${String(c.file)}\n${String(c.name)}`));
+  return scoped.filter((r) => held.has(`${r.file}\n${r.owner.split(".").at(-1)!}`));
+}
+
+/** The files whose calls are linked by the receiver's class or the caller's own; elsewhere by the name alone. */
+const RECEIVER_READ = /\.(?:py|pyi|ts|tsx|mts|cts|js|jsx|mjs|cjs|cs|java|php|rb)$/i;
+
+const CANNOT_TELL = "a method written outside its class (Go, C++, Kotlin extension) is in the graph without its type";
+
+async function resolveQualified(
+  conn: GraphConnection,
+  query: string,
+  classPath: string,
+  method: string,
+): Promise<ResolvedFunction | null> {
+  const rows = await functionRows(conn, "f.name = $name", { name: method });
+  const className = classPath.split(".").at(-1)!;
+  const classRows = await conn.query(`MATCH (c:Class {name: $name}) RETURN DISTINCT c.file AS file`, { name: className });
+  const classFiles = new Set(classRows.map((r) => String(r.file)));
+  const families = new Set([...classFiles].map(outsideFamily).filter((f) => f !== undefined));
+
+  const methods = rows.filter((r) => ownedBy(r, classPath) && classFiles.has(r.file));
+  const outside = rows.filter((r) => r.owner === "" && families.has(outsideFamily(r.file)!));
+
+  if (methods.length > 0) {
+    const notes: string[] = [];
+    if (outside.length > 0) {
+      notes.push(
+        `"${method}" is also written outside a class at ${some(await allLines(conn, method, outside))}; ${CANNOT_TELL}, ` +
+          `so whether that is ${classPath}'s is not known and it is not in this answer.`,
+      );
+    }
+    // where calls are linked by name, a file with two methods of the name gives every call in it to one of them
+    const byName = methods.filter((m) => !RECEIVER_READ.test(m.file) && rows.some((r) => r.file === m.file && r.id !== m.id));
+    if (byName.length > 0) {
+      notes.push(
+        `calls of "${method}" inside ${some([...new Set(byName.map((m) => m.file))])} are linked by name only, and the file ` +
+          `has more than one "${method}": callers can be missing here or belong to the other one.`,
+      );
+    }
+    const note = notes.join(" ");
+    const shortNote = "calls may be missing or mixed up; ask without maxTokens";
+    return {
+      name: method,
+      requested: query,
+      ids: [...new Set(methods.map((r) => r.id))],
+      files: [...new Set(methods.map((r) => r.file))],
+      ...(note ? { note, shortNote } : {}),
+    };
+  }
+
+  const head = `no function named "${query}" is in the graph`;
+  const inClasses = await methodsOfClasses(conn, rows);
+  const elsewhere = some(inClasses.map((r) => `${r.owner} (${at(r)})`));
+
+  if (classFiles.size > 0) {
+    const members = (await functionRows(conn, "f.file IN $files", { files: [...classFiles] })).filter((r) => ownedBy(r, classPath));
+    const names = [...new Set(members.map((r) => r.name))];
+    const near = rankSimilar(method, names);
+    const listed = some([...near, ...names.filter((n) => !near.includes(n))]);
+    if (outside.length > 0) {
+      throw new QualifiedNameError(
+        query,
+        `cannot tell whether "${method}" belongs to "${classPath}": ${CANNOT_TELL}. ` +
+          `"${method}" is defined at ${some(await allLines(conn, method, outside))}, and every definition of one name in a file shares one node. ` +
+          `Ask for "${method}" (with a file to narrow it); that answer is not limited to "${classPath}".` +
+          (names.length > 0 ? ` Methods written inside ${classPath}: ${listed}.` : ""),
+      );
+    }
+    // `Outer.Inner` is only known from the functions written in it: a Class node has its own name alone
+    if (members.length > 0 || classPath === className) {
+      const none = families.size > 0
+        ? `The graph does not tie a method written outside its class to the type, so it lists none for it.`
+        : `The graph lists no method for it.`;
+      throw new QualifiedNameError(
+        query,
+        `${head}: class "${classPath}" is in the graph (${some([...classFiles].sort())}), but it has no method "${method}" there ` +
+          `(inherited methods are not listed). ${names.length > 0 ? `Methods of ${classPath}: ${listed}.` : none}` +
+          (elsewhere ? ` "${method}" is a method of: ${elsewhere}.` : ""),
+      );
+    }
+  }
+
+  if (rows.length === 0) return null;
+  const inNoClass = rows.filter((r) => !inClasses.includes(r));
+  const untyped = inNoClass.filter((r) => outsideFamily(r.file) !== undefined);
+  const found = [
+    elsewhere ? `"${method}" is a method of: ${elsewhere}.` : "",
+    untyped.length > 0 ? `"${method}" is also defined at ${some(await allLines(conn, method, untyped))}; ${CANNOT_TELL}, so which type it belongs to is not known.` : "",
+    inNoClass.length > untyped.length
+      ? `"${method}" is a function in no class at ${some(inNoClass.filter((r) => !untyped.includes(r)).map(at))}.`
+      : "",
+  ].filter(Boolean);
+  throw new QualifiedNameError(query, `${head}: no class "${classPath}" is known to have "${method}". ${found.join(" ")}`);
+}
+
+/**
+ * A near name is taken in place of the asked one only when both are at least this
+ * long. In a short name one or two changed letters are most often another
+ * function, and the error with its "Did you mean" costs one more call.
+ */
+const MIN_SUBSTITUTE_LENGTH = 12;
+
+/**
+ * And only when at least this share of the longer name is unchanged (1 - edit
+ * distance / length). `_decorative_infos_for_class` for
+ * `_decorator_infos_for_class` is 0.89; `parseConfig` for `parseConfigFile`,
+ * a longer name that is another function, is 0.73.
+ */
+const MIN_SIMILARITY = 0.85;
+
+const words = (name: string): string[] =>
+  name
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
+    .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1 $2")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/**
+ * Whether `candidate` can be taken for `query` without asking. This compares text,
+ * it does not check spelling: `set_…` and `get_…`, `…_v1` and `…_v2`,
+ * `_private` and `public`, `…transfer…` and `…transform…` are refused, but
+ * `…_record` and `…_records` pass and can be two different functions. The
+ * answer therefore has to say which name it is for.
+ */
+export function isSameNameMisspelt(query: string, candidate: string): boolean {
+  if (Math.min(query.length, candidate.length) < MIN_SUBSTITUTE_LENGTH) return false;
+  const [a, b] = [query.toLowerCase(), candidate.toLowerCase()];
+  const longer = Math.max(a.length, b.length);
+  if (1 - editDistance(a, b, longer) / longer < MIN_SIMILARITY) return false;
+  if (/^_*/.exec(query)![0] !== /^_*/.exec(candidate)![0]) return false;
+  if ((query.match(/\d+/g) ?? []).join() !== (candidate.match(/\d+/g) ?? []).join()) return false;
+  const [x, y] = [words(query), words(candidate)];
+  // the same letters written another way (`parse_config`, `parseConfig`)
+  if (x.join("") === y.join("")) return true;
+  return x.length === y.length && x.every((w, i) => beginsAlike(w, y[i]!));
+}
+
+/**
+ * Whether the beginning two words share is at least 70% of the longer one:
+ * `decorative`/`decorator` (7 of 10) yes, `transfer`/`transform` (6 of 9) no.
+ * In whole numbers, so that exactly 70% is not lost to rounding.
+ */
+function beginsAlike(a: string, b: string): boolean {
+  let shared = 0;
+  while (shared < a.length && a[shared] === b[shared]) shared++;
+  return shared * 10 >= Math.max(a.length, b.length) * 7;
+}
+
+/**
+ * The function(s) a call chain question is about. A name the graph has is taken
+ * as it is. Otherwise `Class.method` is read as that method (and never turned
+ * into another class or name), and any other name is replaced by a near one only
+ * when there is exactly one and it passes {@link isSameNameMisspelt}; the result
+ * then says so. Throws {@link NotInGraphError} when none of these applies.
+ */
+export async function resolveFunction(conn: GraphConnection, query: string, file?: string): Promise<ResolvedFunction> {
+  const files = await filesDefining(conn, query);
+  if (files !== null) return { name: query, files };
+
+  const qualified = splitQualified(query);
+  if (qualified) {
+    const found = await resolveQualified(conn, query, qualified.classPath, qualified.method);
+    if (found) return found;
+  }
+
+  const suggestions = await suggestSymbols(conn, query);
+  const [only] = suggestions;
+  if (!qualified && suggestions.length === 1 && only !== undefined && isSameNameMisspelt(query, only)) {
+    const defined = (await filesDefining(conn, only)) ?? [];
+    // with a `file` the near name does not have, the answer stays "not in the graph"
+    const wanted = file?.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+    if (wanted === undefined || defined.some((d) => d === wanted || d.endsWith(`/${wanted}`) || wanted.endsWith(`/${d}`))) {
+      return {
+        name: only,
+        files: defined,
+        requested: query,
+        substituted: true,
+        note: `no function named "${query}" is in the graph — these are the results for "${only}".`,
+      };
+    }
+  }
+  throw new NotInGraphError("function", query, suggestions);
 }
 
 /** Near-miss module paths (compared on the whole path and on the file name). */
@@ -198,8 +504,13 @@ export async function requireSpec(conn: GraphConnection, id: string, asker = "th
 /** True when any node table has a node with this id. */
 export async function nodeExists(conn: GraphConnection, id: string): Promise<boolean> {
   for (const table of NODE_TABLES) {
-    const rows = await conn.query(`MATCH (n:${table} {id: $id}) RETURN n.id AS id LIMIT 1`, { id });
-    if (rows.length > 0) return true;
+    try {
+      const rows = await conn.query(`MATCH (n:${table} {id: $id}) RETURN n.id AS id LIMIT 1`, { id });
+      if (rows.length > 0) return true;
+    } catch (err) {
+      // A graph opened read-only may predate a table; it holds no node of that kind.
+      if (!/Table \w+ does not exist/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    }
   }
   return false;
 }

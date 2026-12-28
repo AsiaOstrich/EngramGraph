@@ -111,7 +111,7 @@ egr index .
   **现行行为。**
   - 每一次全量 `egr index <dir>`，无论有没有加 `--incremental`，都会留下这个状态（自 0.17 起）。代价是每个文件一个 sha256 加上状态文件；解析器仍只跑一次，写出的图与以前相同。唯一的例外是 `--scip`：SCIP 的边不在状态记得的内容里，所以这种执行不写状态，并移除该目录原有的状态。`--incremental` 本身不能与 `--scip` 并用（会拒绝）；`--docs` 仍会索引全部文档。
   - **下列情况会改为全量索引，并打印原因**：这个目录从未索引进这张图；没有可用的状态（此目录上一次索引用了 `--scip`，或状态文件不见了，消息为 `no incremental state yet (…)`）；之后又有一次不留状态的索引（`--scip`；状态以 token 绑在 manifest 上）写过这张图；图里的文件比状态记得的少（图被清空或换掉）；egr 比写入状态的版本**新**，或 tree-sitter grammar 版本不同（所以升级 grammar 会全部重新解析；egr 比写入状态的版本**旧**时，会接着用该状态，打印上面的警告，`--json` 有 `stateWrittenByNewerEgr`，不会全部重新解析）。
-  - **全量索引会移除什么，以及哪些还需要 `--clean`。** 全量 `egr index <dir>` 会移除“此目录上次索引时有、现在没有”的文件（被删除、改名离开、新被 `--exclude` 覆盖）的节点，见下方“已不存在的文件与文档”；也会移除每个仍存在的文件里 tree-sitter 先前写入、而这次执行没有再写的东西（被删掉的函数或类、不再发生的调用、导入或 `// implements`），见下方“仍存在的文件内部”（自 0.17 起）。所以不论执行顺序，全量索引、修改或删除、全量索引、`--incremental` 的结果都与 `egr index <dir> --clean` 的图相同（对已删函数执行 `egr callers` 会以 `no function named` 结束、退出码 1），全量索引写出的状态也不会记得被移除的东西。仍有两种情况需要 `--clean`：
+  - **全量索引会移除什么，以及哪些还需要 `--clean`。** 全量 `egr index <dir>` 会移除“此目录上次索引时有、现在没有”的文件（被删除、改名离开、新被 `--exclude` 覆盖）的节点，见下方“已不存在的文件与文档”；也会移除每个仍存在的文件里 tree-sitter 先前写入、而这次执行没有再写的东西（被删掉的函数或类、不再发生的调用、导入或 `// implements`），见下方“仍存在的文件内部”（自 0.17 起）。所以不论执行顺序，全量索引、修改或删除、全量索引、`--incremental` 的结果都与 `egr index <dir> --clean` 的图相同（对已删函数执行 `egr callers` 会以 `no function named` 结束、退出码 1；改回相近名称的结果时除外，第一行会写明），全量索引写出的状态也不会记得被移除的东西。仍有两种情况需要 `--clean`：
     - 文件被删之后，又跑了旧版 egr 的全量索引：那次执行重写了 manifest 且不再列出该文件，没有任何记录点名它。请执行一次 `egr index <dir> --incremental --clean`（它会清空图、重建并建立状态）。
     - `--scip` 叠加写入的东西（`provider` 为 `scip` 的 `Function` 或 `Class` 节点、`CALLS` 边）：普通索引不判断它们，所以它们描述的代码已不在时仍会留着。请用 `egr index <dir> --clean --scip <file>` 重建（`--incremental` 会拒绝 `--scip`）。
 
@@ -170,7 +170,42 @@ egr index . --docs --exclude ".uds-backup-*" --exclude "docs/archive/**"
 变量上的 `obj.render()`、两个互相冲突的 import、`tsconfig` 路径别名、TypeScript 包——
 这次调用仍然是 `ambiguous`，不猜。Go 与其他语言不在范围内。
 
-有两种调用不论名称多唯一，都不会按名称连到本项目的函数（0.17 起），计入 `unresolved`：
+全项目只有一个函数叫这个名称时，只要语言规则排除了它，也不会连过去；这些调用计入 `unresolved`：
+
+- **另一种语言。** TypeScript 与 JavaScript 会按名称互相调用，Java 与 Kotlin 也是，C、C++、Swift、Rust、Go
+  也是（C ABI）。其他都不会：Python 的 `build()` 不是 TypeScript 的 `build`。调用 C、C++、Rust、Go 的函数时，
+  如果是对某个对象调用（`lib.add(1)`），或调用方文件导入了该名称（`from mylib import add` 之后 `add(1)`），则保留：
+  ctypes、原生扩展、wasm。Python 里，存放 `ctypes.CDLL`（或 `PyDLL`、`WinDLL`、`OleDLL`、`cdll.LoadLibrary`）结果的变量，只会连到 C、C++、Rust、Go 的函数。
+- **调用方文件叫不到的函数**（TypeScript、JavaScript）：声明在另一个函数里面，或在 ES 模块最外层但没有导出。
+  别的文件的裸调用（前面没有对象的调用）连不到它，除非该模块把它当值交出来（`export const api = { f }`）而且调用方导入了该模块。
+  对某个对象的调用（`x.f()`）只有在文件加载该模块时才连（`import`、barrel、`require`、`import()`、路径别名），
+  下面的 script 与 CommonJS 是例外。以任何形式导出的函数（`export { f as g }`、`export default f`、
+  `module.exports`、`exports.f =`、`globalThis.f = f`），以及 script 或 CommonJS 文件最外层的函数，照旧按名称连接。
+  对某个对象调用 script 或 CommonJS 文件当值传递的函数也一样（`window.widget = { paint }` 之后 `widget.paint()`）。
+  没有完整解析成功的文件也照旧。这样会漏掉一种真的调用：函数放在对象或字段里传给另一个模块、在那里被调用
+  （`deps.now()`），而该模块没有导入函数所在的文件。
+- **别的文件的方法，遇到裸调用时**（TypeScript、JavaScript、Python）：`join(a, b)` 是文件自己声明或导入的名称，
+  绝不是某个类的 `join` 方法。当成参数传出去的变量（`f(path)`）也一样。下列情形保留：文件以同一个名称把方法从对象取出来
+  （`const { join } = paths`、`const join = paths.join`、`join = getattr(paths, "join")`）、从项目的模块导入该名称，
+  或（Python）对定义该类的模块写了 `from module import *`。其他取法（`join, split = p.join, p.split`、
+  `operator.attrgetter`）读不出来，那次调用会漏掉。不涵盖：对 egr 一无所知的对象调用（数组的 `parts.join("\n")`），
+  这种仍会连接，`confidence` 是 0.4。
+
+同一个文件有两个以上同名而且有函数体的函数时（C#、Java、PHP、Ruby；0.20 起），对这个名称的调用会连到文件写明的那一个；
+写不出是哪一个就不连，计入 `ambiguous`：
+
+- 对自己的对象或类调用（`this.save()`、`$this->save()`、`self::save()`、`static::save()`、`self.save`，以及 C#、Java、
+  Ruby 单写的 `save()`）：调用者所在类的方法；没有就找父类，再没有就找它实现的接口（Java），都只看本文件。
+  C# 与 Java 单写 `save()` 时，也会找外层的类。
+- 对父类（C# `base.`、Java `super.`、PHP `parent::`）或写出本文件类的名称（`A.save()`、`A::save()`）：那个类的方法。
+- PHP 单写 `save()`，以及 Ruby 的类里没有这个方法时：本文件不属于任何类的函数。
+
+对变量调用的 `a.save()` 不连，不论 `a` 标了什么类型。文件以外的东西可能先有这个方法时也不连：父类在别的文件或带着命名空间、
+用了 trait 或混入模块，或调用写在 `new X() { ... }` 里面。别的文件的接口不列入考虑；C# 的父类名称若以 `I` 加大写字母开头，
+就当成接口。重载不分辨。别的文件调用这个名称时，全部同名函数都是候选，所以通常不连；PHP 与 Ruby 单写名称的调用，
+会连到不属于任何类的那一个。
+
+另有两种调用不论名称多唯一，都不会按名称连到本项目的函数（0.17 起），计入 `unresolved`：
 
 - **在字面量上调用的方法**（`"".join(parts)`、`b"..".decode()`、`[1, 2].index(x)`；Python、TypeScript、
   JavaScript）：那是语言内置的方法。
@@ -353,7 +388,7 @@ scip-dotnet index MySolution.sln --output index.scip
   「could not be parsed as a SCIP protobuf index」错误。
 - 若图数据库的 `CALLS`（或 `Function`/`Class`）表是在像这次
   `provider`/`confidence` 列这样的 schema 变动之前创建的，任何**以写入模式**
-  打开这个数据库的 `egr` 命令（例如 `index`、`feedback`、`related`、`god-nodes`；
+  打开这个数据库的 `egr` 命令（例如 `index`、`feedback`、`god-nodes`；
   只读查询与 MCP server 不会迁移）一打开它，就会**自动、非破坏性地**迁移：通过 `ALTER TABLE ... ADD`
   就地补上缺的列（已有行的其他属性都保留），动手改之前会先 checkpoint 再把
   数据库文件备份到 `.pre-migration-backup` 附属文件（不会覆盖已有的备份）；
@@ -474,6 +509,43 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
 - **限制。** 它使用 Node 的 `fs.watch`：macOS 与 Windows 用 `recursive: true`，Linux 一次只能监视一个目录（见上）。每次运行都会哈希每个文件，所以在非常大的目录树上，
   一次运行的成本是读完整棵树的成本，而不是改动本身的成本。**未在 Windows 上测试**；文件被其他程序占用时的行为未验证。
 
+### `diagram [--depth N] [--path <dir>] [--include-tests] [--json]`
+
+把索引过的项目“目录之间的调用”输出成 Mermaid `flowchart`（stdout）。只读图和 parse manifest，不写入、不联网、不用模型。
+
+```bash
+egr index .
+egr diagram > architecture.mmd
+#  %% egr diagram: calls between directories (depth 2); …
+#  %% solid: a calling file imports the called file. dotted: …
+#  flowchart LR
+#    n0["src/a"]
+#    n1["src/b"]
+#    n2["src/c"]
+#    n0 -->|"3, 2 with import"| n1
+#    n2 -.->|"1, no import"| n1
+```
+
+- **节点是目录。** `--depth N`（默认 2）决定几层目录合成一个节点：`src/a/deep/x.ts` 在深度 2 属于 `src/a`，深度 1 属于 `src`。最上层的文件属于 `.`。`--path <dir>`（相对于 `egr index` 的目录）只画该目录之下，层数也从它之下算起；只有一端在里面的调用不画，数量写在图下方。一个图里有多个索引目录时，节点前面会加上各自的名称。
+- **箭头是跨目录的调用**，标签是（调用方函数, 目标函数）的对数。
+- **线型说明依据。** 只要其中一个调用的调用方文件导入了目标文件（含再导出），就画**实线**；否则画**虚线**，标签写原因：
+
+  | 标签 | 含义 |
+  |------|------|
+  | `no import` | Python、TypeScript、JavaScript：找不到导入，这条线只靠名字。 |
+  | `import possible` | 有东西可能指到该文件，但源代码说不准：路径别名或包名的尾段像该文件路径、导入的模块会再导出该文件的东西，但 egr 看不出这个名称是不是从那里来的；或 Python 的 `import a.b` 解析不到，而尾段像该文件路径。 |
+  | `import n/a` | egr 不读该语言的导入（Java、Kotlin、C#、Go、PHP、Ruby、Rust、Swift、Dart；其中有些在同一个包内本来就不必导入），或调用跨语言。C、C++ 和 shell：`#include`／`source` 指到目标文件就是实线，其余是 `n/a`。 |
+  | `import unknown` | 图里没有记录（旧版 egr 建的）。stderr 会说要运行哪条命令。 |
+
+  实线但只有部分调用对有导入时会写明：`50, 40 with import`。
+- **实线不代表每个调用都正确。** 记录以“文件对”为单位。egr 按名字连错函数的调用仍算在数字里；如果调用方文件为别的东西导入了那个文件，它还会算进“with import”。最常见的是对某对象的调用（`args.join()` 连到项目里叫 `join` 的方法）。要依赖某条箭头前，先看 `--json` 的 `basis`。
+- **默认不画测试代码**（按路径判断，与 `explore` 相同），数量写在图下方；`--include-tests` 才画。
+- **最多画 40 个目录**，取调用最多的；其余在图下方列名，并说明怎么办（调小 `--depth`、用 `--path` 缩小）。Mermaid 本身超过 500 条箭头要调高 `maxEdges`，egr 会在 stderr 说明。
+- **图下方**以 `%%` 注释输出（渲染成图后看不到）：各类节点与箭头数、没有箭头的调用处、没解析成功的文件、略过的测试代码。索引之后改过的文件写在 stderr；没解析成功的文件如果在 `basis` 列出的调用对里，也会写在 stderr，全部的数量看图下方。
+- **只画调用。** 只导入、从不调用的依赖（类型、常量）没有箭头。不在任何函数里的调用没有调用方，只计数。
+- **`--json`** 给出 `depth`、`path`、`includeTests`、`nodes`（`directory`、`functionPairs`）、`edges`（`from`、`to`、`functionPairs`、`importEvidence`：`yes`｜`possible`｜`no`｜`not-applicable`｜`unknown`、`evidenceCounts`、`basisTotal`、`basis`：最多 3 组，含 `callerFunction`、`callerFile`、`callerDefinitionLine`、`calleeFunction`、`calleeFile`、`calleeDefinitionLine` 和各自的 `importEvidence`）、`omitted`、`incomplete`、`needsReindex`。图里没有调用的行号，两个行号都是函数**定义**的位置。
+- 升级后运行一次 `egr index <dir>`（加不加 `--incremental` 都可以）就会写入导入记录。`--depth` 必须是正整数；`--path` 之下没有任何索引文件是错误（exit 1）。没有任何跨目录调用时输出说明图，exit 0。
+
 ### `explore <topic> [--path <dir-or-file>] [--limit N] [--max-chars N] [--include-tests] [--json]`
 
 还没有符号名称时（X 怎么运作／Y 在哪里处理），先跑这个命令，再考虑 grep（XSPEC-531）。其他查询都需要你已经有的名称（函数、规格编号）；
@@ -508,9 +580,9 @@ egr explore "where is the session token validated" --path src/auth --max-chars 3
 填入的图没有索引根目录）、已被移动，或索引之后已被修改（请重新执行 `egr index`）。主题没有可搜索的字词、图中没有代码，
 或 `--limit`／`--max-chars` 不合法，退出码为 `1`。
 
-只读：只做 `MATCH` 查询与读源代码。它不使用 `related`（会安装 algo 扩展并写入），所以另一个进程正在读图时也能运行，且不需要网络。
+只读：只做 `MATCH` 查询与读源代码，排名在进程内计算（不用 ALGO 扩展），所以另一个进程正在读图时也能运行，且不需要网络。
 
-### `callers <symbol> [--depth N] [--file <path>]`
+### `callers <symbol> [--depth N] [--file <path>] [--text-check]`
 
 （可传递，最多到 `--depth`，默认 1）调用 `<symbol>` 的函数。“改这个会牵动什么？”
 
@@ -519,7 +591,8 @@ egr callers callChain --depth 2
 ```
 
 图里没有的符号是**错误**——退出码 `1`，消息 `no function named "X" is in the graph`（有相近名称时一并列出），
-不是 `(none)`。退出码 `0` 的 `(none)` 表示：这个函数在图里，只是没有人调用它。
+不是 `(none)`。退出码 `0` 的 `(none)` 表示：回答的那个函数在图里，只是没有人调用它。自 0.20 起，下面说的两种写法
+即使没有函数叫那个名字也会回答：`类.方法`，以及只有一个相近名称的长名称。
 （到 0.12.0 为止，两者都打印 `(none)` 并以 `0` 退出。）
 
 **多个函数共用同一个名字时，会回答，而且答案会说明这件事。** 符号按名称匹配，所以定义在两个文件里的 `render`，
@@ -542,7 +615,8 @@ callers(render):
 答案会明说，而不是假装选了其中一个。多个重载的行号在索引该文件时记录（`Function.definition_lines`；较旧的图在下一次有写入的命令打开它时会补上这个字段，重新索引该文件后才会报告重载）。
 凡是两个定义会得到同一个 id 的语言都一样：C#、Java、Kotlin、C++、Swift、Go（两个类型各有同名方法），以及 Python、Ruby 的重复定义。让每个重载各自成为一个节点，目前还没做。
 
-`--json` 对每一种答案都仍是和以前一样的纯数组：脚本在解析它，而数组没办法说明自己。答案合并了多个定义时，
+`--json` 仍是以前的纯数组，两种情况例外：以相近名称回答（见下）与 `--text-check` 会输出对象。
+脚本在解析数组，而数组没办法说明自己。答案合并了多个定义时，
 同一句 `⚠ merged: …` 会写到 **stderr**（stdout 不变，`JSON.parse` 照旧可用；丢掉 stderr 的脚本看不到这句警告）。
 要把定义当数据获取，请用 MCP 工具 `call_chain`（`definitions`、`mergedDefinitions`）。只有一个定义的名字，除了下面这一行，两个输出流都与以前完全相同。
 
@@ -560,6 +634,61 @@ callers(setState):
 图的索引没有记录这项信息时（较旧的 egr，或 MCP 的 `index_code` 工具）也没有。
 MCP 工具 `call_chain` 目前还不提供这个数量。
 
+**`类.方法` 只问那个类的方法**（自 0.20 起）。`egr callers DecoratorInfos.build`（`DecoratorInfos::build`、
+`DecoratorInfos#build` 也可以；前面可以写外层类，`Outer.Inner.method`）只回答 `DecoratorInfos` 的 `build`。
+同一个类在多个文件都有这个方法时，按“多个函数同名”的方式回答，`--file` 可以缩小范围。图里有一字不差的名称时，按原样使用。
+`callees` 与 MCP 工具 `call_chain` 读法相同。答不出来时，错误信息会说明原因，不会改答别的东西：
+
+- 类在、方法不在：列出该类最多五个方法（不含继承来的：图里没有继承关系），以及哪些类有这个方法；
+- 找不到这个类：列出有这个方法的类（或普通函数），如果有的话；
+- **Go**：方法写在类型外面，图里的方法没有记类型，同一文件里两个类型的 `Close` 是同一个节点。`Server.Close`
+  会被拒绝并说明分不清；请改问 `Close`。C++ 在类外定义的方法（`void A::save()`）与 Kotlin 扩展函数也一样。
+  类内部也有这个方法时，回答那一个，并用一行说明哪些定义没有算进来。
+
+方法前面只能是类，不认模块、包或文件名（`模块.函数` 不支持）。这只是缩小查询范围，调用连线本身没有变准。
+
+Rust、C++、Kotlin、Swift 等只靠名称连接调用的语言，同一文件有两个同名方法时，文件内的调用会全部连到其中一个。
+这种方法的答案会注明这件事。
+
+**字面很接近、且只有一个相近名称时，直接回那个名称的结果**（自 0.20 起）。这是字面比对，不是拼写检查：
+名称相近的另一个函数（`fetch_user_account_record` → `fetch_user_account_records`）也可能被拿来回答，请看第一行。
+下列条件全部成立才会：没有函数叫这个名字；写法不是 `类.方法`；“Did you mean”规则刚好找到一个名称；
+两个名称都至少 12 个字符，单词数也相同（只差分隔符号或大小写的除外）；至少 85% 没有变（编辑距离除以较长名称的长度）；开头下划线相同，名称里所有数字也相同；
+每个不同的单词，两边相同的开头至少占较长那个单词的 70%（`decorative` 对 `decorator` 可以，`transfer` 对
+`transform` 不行）。有给 `--file` 时，相近名称必须定义在该文件。第一行会写明回答的是谁：
+
+```text
+no function named "_decorative_infos_for_class" is in the graph — these are the results for "_decorator_infos_for_class".
+callers(_decorator_infos_for_class):
+  uses_it (deco.py)
+```
+
+退出码是 `0`。这时 `--json` 输出 `{"requestedSymbol": "...", "symbol": "...", "graph": [...]}`，不是纯数组，
+脚本才不会把另一个名称的调用者当成原本问的；同一句话也写到 stderr。会写入图的命令（`feedback`）只认一字不差的 id。
+
+**`--text-check` 用文字搜索核对图上没有连到的位置**（自 0.20 起）。它读取索引里的文件（磁盘上现在的内容），在原本的回答后面列出写着 `<symbol>(`、而图上没有连线的行。不加该选项时输出一个字节都不变。
+
+```text
+$ egr callers alpha --text-check
+callers(alpha):
+  beta (a.ts)
+  ⚠ 1 more call site(s) of the name "alpha" were not linked to a function, so their callers are not listed; search the source for the name to find them.
+text check: lines that say "alpha(" and have no link in the graph. Text matches, NOT verified callers (each can be another thing of the same name):
+  top.ts:3
+  searched 2 indexed file(s), 0 of them changed since the index. Not found: files added since, not indexed or excluded; calls under another name or without parentheses.
+```
+
+**这些是文字匹配，不是调用者。** 那一行可能调用的是别的函数、同一个类的方法，或者恰好同名的参数。采信前先读。列表为空，也不代表没有别处调用它。
+
+- 最多列出 20 行，并给出总数。索引之后改过的文件标记 `[changed since index]`；索引里但已删除的文件只计数。
+- 不列出：注释和字符串（`${...}` 与 f-string 里的代码照常搜索）、定义和声明、图上已经连到这个名称的函数里的调用。
+- 只计数：写在某个对象上的调用（`x.alpha(`、`A::alpha(`）；调用方文件从项目外导入这个名称时的调用（用 `import` 导入 Node.js 内置模块；Python 是索引里没有任何文件对得上的模块，含第三方包；来自 npm 包的名称照常列出）；加了 `--file` 时，图上连到另一个同名定义的函数里的调用。
+- 找不到：改了名字的调用（`import { alpha as b }`）、不写括号的调用（Ruby、shell）、通过变量等值间接调用；Go 的 `alpha[int](1)`、`alpha!()`、含括号的类型参数、`(` 写在下一行；以及索引之后新增、被排除或 egr 不索引的语言的文件。
+- 在这里无法解析的文件会计数，它的行原样列出，注释和字符串也在内。
+- 加 `--json` 时输出是对象而不是裸数组：`{"graph": [...], "textCheck": {"name", "matches": [{"file", "line", "changedSinceIndex"}], "total", "notListed", "searched"}}`。`graph` 就是不加该选项时数组的内容。`notListed` 计 `onSomething`、`importedFromOutside`、`linkedToAnotherDefinition`；`searched` 有 `files`、`changedSinceIndex`、`missing`、`unreadable`、`unparsed`、`rootsNotHere`。
+
+在 5,625 个已索引的 JavaScript 和 TypeScript 文件上，八个名称加该选项耗时 0.75～1.31 秒，不加约 0.40 秒（macOS，各运行一次；那批文件每个都在 20 KB 以下）。文件大就会更久：在一个只有 694 个文件、但其中有大得多的文件的项目上，一个很常见的名称耗时 1.2～1.6 秒。
+
 ### `callees <symbol> [--depth N] [--file <path>]`
 
 `<symbol>`（可传递，最多到 `--depth`，默认 1）所调用的函数。
@@ -570,7 +699,7 @@ egr callees createMcpServer
 
 > `--depth` 会被夹到 `1..10`。符号以**名称**匹配；若名称在多个文件中重复使用，所有匹配项都会被纳入。
 > `callees` 对共用名字的规则和 `callers` 相同：输出会说明合并了几个定义，`--file` 可收窄，没有该定义的文件是错误，
-> `--json` 同样是纯数组，警告写在 stderr，与 `callers` 相同。
+> `--json` 同样是纯数组，警告写在 stderr，与 `callers` 相同（以相近名称回答时同样是对象）。
 
 ### `impact <spec-id> [--max-hops N]`
 
@@ -588,7 +717,7 @@ egr impact SPEC-001 --max-hops 5 --json
 （例如决策 `ADR-001`、文档、函数），会以 `1` 结束、说明它是哪一类节点，并指向
 `egr related <id>`（列出与它相连的节点）。没有任何节点用这个 id 时，才报告它不在图里。
 
-### `feedback <type> <node-id> [--label L]`
+### `feedback <type> <node-id> [--label L] [--source NAME]`
 
 按一个反馈事件演化某节点的 SAGE 置信度。
 
@@ -597,11 +726,29 @@ egr impact SPEC-001 --max-hops 5 --json
 - `--label`：`Function`（默认）| `Spec` | `Decision` | `Doc`。
 - 节点以 **id** 匹配（`Decision` / `Spec` 的 id 例如 `ADR-1` / `SPEC-1`；
   `Function` 则是作用域限定的 id，如 `src/a.ts#a`）。
+- `--source`：回报者的名称。不写，或写空字符串、只有空白，都算同一个“没写名称”的来源。
 
 ```bash
 egr feedback test_fail "src/api/server.ts#createServer"
 egr feedback human_fix ADR-002 --label Decision
+egr feedback test_pass "src/api/server.ts#createServer" --source ci
 ```
+
+**同一个来源不能一直把节点往上加。** 一个来源在一个节点上加的减掉扣的（只算真的生效的量），
+最多 0.25。自己扣掉的都加得回来（例外见下方旧版那一段）；另一个名称有自己的额度；往下扣不设限。
+没写名称的回报不论从命令行、MCP 工具还是 `POST /graph/ingest` 进来，都是同一个来源。
+**来源名称不验证：** 换一个名称就有新的额度，所以这挡的是重复回报，不是冒名。
+
+有加分被挡下时，输出会说明挡了多少与原因，`--json` 另有 `blocked` 与
+`blockedReason: "source-limit"`：
+
+```text
+src/api/server.ts#createServer: 0.5 → 0.5 (0.1 not added: source "ci" has reached its limit of +0.25 on this node)
+```
+
+旧版建立的图，节点比 1.0 少的部分算在没写名称的来源头上，所以不写名称的回报可以加回 1.0；
+新版扣过分、之后又被旧版写过的节点也一样：只有不写名称的回报能全部加回，有名称的来源重新从 +0.25 的额度算起。
+这项功能本身不新增任何迁移，不会因此补字段或备份。从来没有置信度的节点由 0.5 起算，一个来源只能加到 0.75。
 
 打印 `before → after`。图里没有的 id/label 是错误（退出码 `1`，`no Function node with id "X" is in the graph`）。
 
@@ -886,9 +1033,9 @@ egr doctor --json
 报告 egr／Node 版本与平台、图数据库路径、每个语言的原生模块是否加载成功（失败则附原因）、
 这个平台有哪些原生依赖必须从源码编译、**这台机器上**是否有命令需要联网，以及 MCP 的注册命令。
 
-**`problems`。** 语言表之后，`egr doctor` 会列出需要处理的事，每个语言一条：一种是这台机器没装该语言的语法（`language-unavailable`：索引时会跳过它的文件，图谱里没有这些文件），另一种是语法现在装好了、但图谱是在没有它的情况下建立的，所以图谱仍缺那些文件（`graph-needs-reindex`：再运行一次 `egr index <dir>`）。每一条都说明是什么情况与该运行什么（`fix`：安装 Python 3、make 与 C++ 编译器，然后重新安装 engramgraph）；图谱的 parse manifest 知道有多少文件被漏掉时，也会一并说出来（`filesNotInGraph`）。同一份清单是 `doctor --json` 与 MCP `doctor` 工具里的 `problems`，没有事要处理时是空的。**有 problems 时 `doctor` 仍以 0 退出**：它报告的是安装状况，脚本与 MCP 工具都依赖这一点，所以要看 `problems`，不要看退出码。在没有编译器的 Linux ARM64 上，九个语法包（`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`）没有装，会出现在这里；Dart 在除了 `linux-x64` 以外的每个平台、没有 C/C++ 编译器时也一样：有 Python 3、`make` 与 C++ 编译器时，npm 会构建出 Dart 语法，它就可用。0.19 之前的 egr 建的图，只要含有 Python、TypeScript 或 JavaScript，也会列出来（`graph-older-call-rules`，目录写在 `roots`，没有语言字段）：在你重跑 `egr index <dir>` 之前，它的调用可能连到别的类里同名的方法。每个会打开这张图的命令也会在 stderr 说同一件事（`[egr] warning: this graph was indexed by an older egr`），并附上要运行的命令。 在 Windows 上，数据库路径含 ASCII 以外的字符也会列出（`graph-path-non-ascii`，没有语言字段；见[图数据库位置](#图数据库位置)）。
+**`problems`。** 语言表之后，`egr doctor` 会列出需要处理的事，每个语言一条：一种是这台机器没装该语言的语法（`language-unavailable`：索引时会跳过它的文件，图谱里没有这些文件），另一种是语法现在装好了、但图谱是在没有它的情况下建立的，所以图谱仍缺那些文件（`graph-needs-reindex`：再运行一次 `egr index <dir>`）。每一条都说明是什么情况与该运行什么（`fix`：安装 Python 3、make 与 C++ 编译器，然后重新安装 engramgraph）；图谱的 parse manifest 知道有多少文件被漏掉时，也会一并说出来（`filesNotInGraph`）。同一份清单是 `doctor --json` 与 MCP `doctor` 工具里的 `problems`，没有事要处理时是空的。**有 problems 时 `doctor` 仍以 0 退出**：它报告的是安装状况，脚本与 MCP 工具都依赖这一点，所以要看 `problems`，不要看退出码。在没有编译器的 Linux ARM64 上，九个语法包（`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`）没有装，会出现在这里；Dart 在除了 `linux-x64` 以外的每个平台、没有 C/C++ 编译器时也一样：有 Python 3、`make` 与 C++ 编译器时，npm 会构建出 Dart 语法，它就可用。用旧规则连接调用的图也会列出来（`graph-older-call-rules`，目录写在 `roots`，没有语言字段）：0.19 或更早的 egr 建的、含有 TypeScript、JavaScript、Python 或一种以上语言的图。在你重跑 `egr index <dir>` 之前，它的调用可能连到同名但不可能是它的函数（别的类的方法、别的文件自用的函数、别种语言的函数）。每个会打开这张图的命令也会在 stderr 说同一件事（`[egr] warning: this graph was indexed by an older egr`），并附上要运行的命令。 在 Windows 上，数据库路径含 ASCII 以外的字符也会列出（`graph-path-non-ascii`，没有语言字段；见[图数据库位置](#图数据库位置)）。
 
-联网那一行是看磁盘上实际有什么算出来的，不是一份固定清单。`god-nodes`、`communities`、`related`
+联网那一行是看磁盘上实际有什么算出来的，不是一份固定清单。`god-nodes`、`communities`
 需要 ryugraph 的 ALGO 扩展；它通常放在 `npm install` 随 `engramgraph` 一起装进来的 `ryugraph` 包里
 （`extensions/<platform>-<arch>/libalgo.ryu_extension`），按路径加载，不下载。`doctor --json` 带有
 `algo.source`（`bundled-package`｜`user-cache`｜`download`｜`undetermined`）、
@@ -949,4 +1096,4 @@ egr callers paymentGateway --depth 3 --json > callers.json
 成功为 `0`；错误为 `1`（消息以 `egr: <message>` 写到 stderr）。错误包括：图被另一个进程锁住，以及
 图里没有的输入——符号（`callers`、`callees`）、spec id（`impact`、`implementers`）、节点 id
 （`feedback`、`related`）或模块路径（`implemented-by`）。到 0.12.0 为止，其中好几个会打印一行消息然后以 `0`
-退出；依赖那个行为的脚本现在必须处理退出码 `1`。退出码 `0` 的 `(none)` 永远表示“它在图里，只是没有结果”。`cochange` 读的是 git 不是图：目录不在 git 工作树内、没有任何提交碰过该文件、或碰过它的提交全被跳过时，以退出码 `1` 与“无法判定 (cannot determine)”结束；它的 `(none)` 表示该文件有可用的历史，而且从来没有别的文件跟它一起改过。`diff-impact` 读的是图与 git：有改动的源代码文件分析不了（建立索引后又被改过、不在图里、已删除、解析失败）时退出码 `1` 并印出完整报告；git 不认得的 ref、目录不在 git 工作树内、图被锁住、或图是在 `Function.end_line` 出现之前写的，则退出码 `1` 且没有报告。`lint` 读的是文档不是图：每份文档都判得出时退出码 `0`，不论有没有发现（只报告、不拦）；有文档没有状态、或找不到任何规格／决策文档（无法判定）时退出码 `1` 并打印完整报告，不论有没有发现；`1` 且没有报告代表它跑不起来。`setup` 在要改的文件不是合法 JSON、或写出的文件读回不合法时退出码为 `1`（此时所有文件都会还原），对 `codex`（尚未提供）一律是 `1`；`hook post-edit` 遇到任何错误都是 `0`，且不输出任何东西。
+退出；依赖那个行为的脚本现在必须处理退出码 `1`。退出码 `0` 的 `(none)` 永远表示“它在图里，只是没有结果”。例外（0.20 起）：`类.方法`，以及唯一的相近名称符合 `callers` 一节所列条件的长名称，会回结果并以 `0` 结束；用相近名称回答时，第一行写明是谁。`cochange` 读的是 git 不是图：目录不在 git 工作树内、没有任何提交碰过该文件、或碰过它的提交全被跳过时，以退出码 `1` 与“无法判定 (cannot determine)”结束；它的 `(none)` 表示该文件有可用的历史，而且从来没有别的文件跟它一起改过。`diff-impact` 读的是图与 git：有改动的源代码文件分析不了（建立索引后又被改过、不在图里、已删除、解析失败）时退出码 `1` 并印出完整报告；git 不认得的 ref、目录不在 git 工作树内、图被锁住、或图是在 `Function.end_line` 出现之前写的，则退出码 `1` 且没有报告。`lint` 读的是文档不是图：每份文档都判得出时退出码 `0`，不论有没有发现（只报告、不拦）；有文档没有状态、或找不到任何规格／决策文档（无法判定）时退出码 `1` 并打印完整报告，不论有没有发现；`1` 且没有报告代表它跑不起来。`setup` 在要改的文件不是合法 JSON、或写出的文件读回不合法时退出码为 `1`（此时所有文件都会还原），对 `codex`（尚未提供）一律是 `1`；`hook post-edit` 遇到任何错误都是 `0`，且不输出任何东西。

@@ -288,6 +288,7 @@ if (WRITE_BASELINE) {
       const r = await call(client, c.tool, { ...c.args });
       expect(r.isError).toBe(false);
       if (name === "related") {
+        // The `related` entry of the baseline was captured again when its ranking changed (seeded, popular nodes lowered).
         // Nodes of equal rank came back in the order the engine happened to return them, and that order is not the same on
         // every call (measured: 5 runs of the old order against this baseline, 2 of them differed). They now come back by id,
         // so "the top of the order" is the same on every call. So: the same nodes with the same ranks, in rank order.

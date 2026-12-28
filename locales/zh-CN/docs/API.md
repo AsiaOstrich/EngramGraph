@@ -63,6 +63,7 @@ NODE Module(id, path)                                             PK id
 NODE Spec(id, title, status, confidence, origin, path)            PK id
 NODE Decision(id, title, date, confidence, origin, path)          PK id
 NODE Doc(id, title, status, confidence, origin)                   PK id
+NODE FeedbackLedger(key, sources, score, node_ref)                PK key
 
 REL CALLS(Function → Function, call_count, confidence, provider)
 REL IMPORTS(Module → Module)
@@ -93,7 +94,7 @@ tree-sitter 将 `.ts` / `.tsx` / `.js` 解析为 `Function` / `Class` / `Module`
 - `indexProject(conn, files: ProjectFile[]): Promise<ProjectIndexResult>` —
   索引整个 repo（跨文件 CALLS）。`ProjectIndexResult = { files, functions,
   classes, calls, ambiguous, unresolved }`（ambiguous = 被调用名称匹配到 > 1 个函数，
-  且调用方的 import 也挑不出其中一个；unresolved = 匹配不到，或已知不是本项目的函数（在字面量上调用的方法、从项目外 import 的 Python 名称）——两者都跳过）。
+  且调用方的 import 也挑不出其中一个；unresolved = 匹配不到，或已知不是本项目的函数（在字面量上调用的方法、从项目外 import 的 Python 名称、另一种语言的函数、别的模块自用的函数、裸调用遇到别的文件的类方法；见 CLI.md）——两者都跳过）。
 
 `ProjectFile = { path, source, language? }`；省略 `language` 时由路径扩展名推断。
 
@@ -153,7 +154,10 @@ YAML 解析器。嵌套在另一个键下面的键（例如 `evidence:` 列表�
 
 - `applyFeedback(conn, event: FeedbackEvent, label: ConfidenceLabel = "Function"):
   Promise<ConfidenceUpdate | null>` — 应用一个事件；节点不存在则返回 `null`。
-  `ConfidenceUpdate = { nodeId, label, before, after }`。
+  `ConfidenceUpdate = { nodeId, label, before, after, blocked?, blockedReason? }`。
+  同一个 `source` 在一个节点上净加最多 0.25（自己扣的可以全部加回，但之后旧版 egr 写过这个节点就不一定；往下扣不设限）；被挡下的量是
+  `blocked`，原因是 `blockedReason: "source-limit"`。没给、空字符串或只有空白的 `source` 是同一个来源。
+  名称不验证。累计值存在 `FeedbackLedger`，任何查询与排序都不读它。
 - `feedbackForEventType(type: IngestEventType): { signal, weight }` — 对应
   `test_fail` → 负向/1.0、`test_pass` → 正向/0.4、`human_fix` → 正向/0.6、
   `status_change` → 中性/0。
@@ -186,6 +190,7 @@ YAML 解析器。嵌套在另一个键下面的键（例如 `evidence:` 列表�
 - `createServer(options?: { connection?: GraphConnection }): Hono` — 始终挂载
   `GET /health`。提供 `connection` 时，挂载图谱路由：`/graph/impact-analysis`、
   `/graph/ingest`、`/graph/call-chain`。
+  `POST /graph/ingest` 的内容是 `{ type, functionId | nodeId, nodeLabel?, weight?, source? }`。
 
 ## mcp — Model Context Protocol
 
@@ -193,8 +198,8 @@ YAML 解析器。嵌套在另一个键下面的键（例如 `evidence:` 列表�
   [MCP.md](./MCP.md) 的工具：可写入连接上 15 个（`index_code`、`index_docs`、
   `call_chain`、`impact_analysis`、`ingest_feedback`、`implementers`、
   `implemented_specs`、`related`、`blindspots`、`signatures`、`doctor`、
-  `refs_check`、`cochange`、`lint`、`explore`），只读来源（如 stdio server）上 11 个（不含会写入的四个：
-  `index_code`、`index_docs`、`ingest_feedback`、`related`）。
+  `refs_check`、`cochange`、`lint`、`explore`），只读来源（如 stdio server）上 12 个（不含会写入的三个：
+  `index_code`、`index_docs`、`ingest_feedback`）。
 
 ## embedded — 同进程客户端
 

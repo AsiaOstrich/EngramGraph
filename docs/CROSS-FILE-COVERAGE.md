@@ -8,8 +8,12 @@ JavaScript only — the definition the caller's own imports name when the name h
 several, else the call is dropped as ambiguous/unresolved (precision over
 recall — no type inference). Since 0.17 a method called on a literal and a Python
 name imported from outside the project are not linked by name at all, and
-`self.x()` goes to the caller's own class first. The numbers below were measured
-before the import step and these rules existed.
+`self.x()` goes to the caller's own class first. A globally unique match is also
+not taken across languages that do not call each other by name, or, in
+TypeScript / JavaScript, for a function private to its module, or, in those and
+Python, for a method of another file when the call is bare (see
+[CLI.md](CLI.md), `index`). The numbers below were measured before the import step
+and these rules existed.
 
 The bare-name steps are identical across all 13 non-JS/TS languages `egr` supports
 (C#, Python, Go, Java, Kotlin, Rust, C++, C, Ruby, PHP, Dart, Swift, Bash) —

@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { GraphConnection } from "../src/graph-db/connection.js";
-import { initSchema } from "../src/graph-db/schema.js";
+import { initSchema, NODE_TABLE_DDL, REL_TABLE_DDL } from "../src/graph-db/schema.js";
 import { godNodes, communities, related } from "../src/structural-memory/query.js";
+import { cmdRelated } from "../src/cli/run.js";
+import { NotInGraphError } from "../src/code-graph/lookup.js";
 
 /**
  * DEC-027 (graphify) L3 structural memory, reimplemented against ryugraph's
@@ -158,8 +160,8 @@ describe("related — seeded structural ranking (DEC-028 L4a)", () => {
 
     expect(ranked.map((n) => n.id).sort()).toEqual(["a1", "a2"]);
     expect(ranked.some((n) => n.id === "b-hub")).toBe(false);
-    // a2 is the local hub within the neighbourhood (called by a1) — should outrank a1.
-    expect(ranked[0]?.id).toBe("a2");
+    // a1 is called by the seed, a2 only by a1: what the seed is connected to comes first.
+    expect(ranked.map((n) => n.id)).toEqual(["a1", "a2"]);
   });
 
   it("excludes the seed itself from results", async () => {
@@ -192,11 +194,187 @@ describe("related — seeded structural ranking (DEC-028 L4a)", () => {
     expect(ranked).toEqual([]);
   });
 
-  it("is callable twice with different seeds on the same connection (no stale projection)", async () => {
+  it("is callable twice with different seeds on the same connection", async () => {
     const fromSeed = await related(conn, "seed", 2, 10);
     const fromBHub = await related(conn, "b-hub", 2, 10);
 
     expect(fromSeed.map((n) => n.id).sort()).toEqual(["a1", "a2"]);
     expect(fromBHub.map((n) => n.id).sort()).toEqual(["b1", "b2", "b3", "b4", "b5"]);
+  });
+});
+
+/**
+ * The same rule across the knowledge side of the graph: a spec that twenty modules implement and a decision that only
+ * this spec is tied to are both one link from `m-shop`'s neighbourhood.
+ */
+describe("related — popular nodes, ties and lone nodes", () => {
+  let dir: string;
+  let conn: GraphConnection;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "engram-test-related-popular-"));
+    conn = GraphConnection.open(join(dir, "graph.db"));
+    await initSchema(conn);
+
+    await conn.execute(`CREATE (:Module {id: 'shop.ts', path: 'shop.ts'})`);
+    await conn.execute(`CREATE (:Spec {id: 'SPEC-LOGGING', title: 'Logging', confidence: 1.0})`);
+    await conn.execute(`CREATE (:Spec {id: 'SPEC-PAY', title: 'Payment', confidence: 1.0})`);
+    for (const s of ["SPEC-LOGGING", "SPEC-PAY"]) {
+      await conn.execute(`MATCH (m:Module {id:'shop.ts'}), (s:Spec {id:'${s}'}) CREATE (m)-[:IMPLEMENTS]->(s)`);
+    }
+    for (let i = 0; i < 20; i += 1) {
+      await conn.execute(`CREATE (:Module {id: 'other${i}.ts', path: 'other${i}.ts'})`);
+      await conn.execute(`MATCH (m:Module {id:'other${i}.ts'}), (s:Spec {id:'SPEC-LOGGING'}) CREATE (m)-[:IMPLEMENTS]->(s)`);
+    }
+
+    // Three leaves that the shape of the graph cannot tell apart, created in reverse id order. The last one is of another
+    // kind whose name sorts before "Module", so ordering by kind would put it first.
+    await conn.execute(`CREATE (:Spec {id: 'SPEC-TIE', title: 'Tie', confidence: 1.0})`);
+    for (const id of ["tie-b.ts", "tie-a.ts"]) {
+      await conn.execute(`CREATE (:Module {id: '${id}', path: '${id}'})`);
+      await conn.execute(`MATCH (m:Module {id:'${id}'}), (s:Spec {id:'SPEC-TIE'}) CREATE (m)-[:IMPLEMENTS]->(s)`);
+    }
+    await conn.execute(`CREATE (:Decision {id: 'tie-c', title: 'Tie', confidence: 1.0})`);
+    await conn.execute(`MATCH (d:Decision {id:'tie-c'}), (s:Spec {id:'SPEC-TIE'}) CREATE (d)-[:IMPACTS]->(s)`);
+
+    await conn.execute(`CREATE (:Module {id: 'lone.ts', path: 'lone.ts'})`);
+  });
+
+  afterAll(async () => {
+    await conn.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("ranks the spec only this module implements before the spec everything implements", async () => {
+    const ids = (await related(conn, "shop.ts", 2, 50)).map((n) => n.id);
+
+    expect(ids.indexOf("SPEC-PAY")).toBe(0);
+    expect(ids.indexOf("SPEC-LOGGING")).toBeGreaterThan(0);
+  });
+
+  it("counts a node's links across the whole graph, not only inside the neighbourhood", async () => {
+    // One link away, the twenty other implementers of SPEC-LOGGING are outside the neighbourhood. Counted only inside
+    // it the two specs would look alike and fall back to the id, which puts SPEC-LOGGING first.
+    const ids = (await related(conn, "shop.ts", 1, 50)).map((n) => n.id);
+
+    expect(ids).toEqual(["SPEC-PAY", "SPEC-LOGGING"]);
+  });
+
+  it("orders nodes of equal rank by id, whatever order they were written in", async () => {
+    const ranked = await related(conn, "SPEC-TIE", 2, 10);
+
+    expect(ranked.map((n) => n.id)).toEqual(["tie-a.ts", "tie-b.ts", "tie-c"]);
+    expect(new Set(ranked.map((n) => n.rank)).size).toBe(1);
+
+    // The engine does not promise a row order: the answer must be the same when every query returns its rows reversed.
+    const reversed = new Proxy(conn, {
+      get(target, prop) {
+        if (prop === "query") return async (cypher: string, params?: Record<string, never>) => (await target.query(cypher, params)).reverse();
+        const v = Reflect.get(target, prop, target) as unknown;
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    expect(await related(reversed, "SPEC-TIE", 2, 10)).toEqual(ranked);
+  });
+
+  it("answers [] for a node with nothing around it", async () => {
+    expect(await related(conn, "lone.ts", 2, 10)).toEqual([]);
+  });
+});
+
+/**
+ * `related` opens the graph read-only, so a graph made by an earlier egr is not brought up to date first: it may have
+ * only some of the tables.
+ */
+describe("related — a graph that predates some of the tables", () => {
+  it("answers on a read-only connection", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "engram-test-related-old-"));
+    const path = join(dir, "graph.db");
+    try {
+      const writer = GraphConnection.open(path);
+      const wanted = /TABLE (Function|Module|CALLS|DEFINES)\b/;
+      for (const ddl of [...NODE_TABLE_DDL, ...REL_TABLE_DDL].filter((d) => wanted.test(d))) await writer.execute(ddl);
+      await writer.execute(`CREATE (:Module {id: 'a.ts', path: 'a.ts'})`);
+      await writer.execute(`CREATE (:Function {id: 'a.ts#f', name: 'f', file: 'a.ts', start_line: 1, confidence: 1.0})`);
+      await writer.execute(`MATCH (m:Module {id:'a.ts'}), (f:Function {id:'a.ts#f'}) CREATE (m)-[:DEFINES]->(f)`);
+      await writer.close();
+
+      const reader = GraphConnection.open(path, { readOnly: true });
+      try {
+        expect((await related(reader, "a.ts#f", 2, 10)).map((n) => n.id)).toEqual(["a.ts"]);
+        // An id that is in no table is still reported as not in the graph, not as a missing table.
+        await expect(cmdRelated(reader, "no-such-id")).rejects.toBeInstanceOf(NotInGraphError);
+      } finally {
+        await reader.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * Found while making `related` read-only: the engine answers a query that starts from a list of ids without naming the
+ * node table with rows of other nodes, and not every time. Here the answer is checked in full, on fresh connections.
+ */
+describe("related — the same, complete answer every time on a graph with several node tables", () => {
+  it("lists exactly what is around the seed, twelve times in a row", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "engram-test-related-repeat-"));
+    const path = join(dir, "graph.db");
+    try {
+      const writer = GraphConnection.open(path);
+      await initSchema(writer);
+      await writer.execute(`CREATE (:Spec {id: 'SPEC-1', title: 'Real', confidence: 1.0})`);
+      await writer.execute(`CREATE (:Decision {id: 'DEC-1', title: 'A decision', confidence: 1.0})`);
+      await writer.execute(`CREATE (:Module {id: 'src/a.ts', path: 'src/a.ts'})`);
+      await writer.execute(`CREATE (:Function {id: 'src/a.ts#alpha', name: 'alpha', file: 'src/a.ts', start_line: 1, confidence: 1.0})`);
+      await writer.execute(`CREATE (:Function {id: 'src/a.ts#beta', name: 'beta', file: 'src/a.ts', start_line: 5, confidence: 1.0})`);
+      await writer.execute(`MATCH (f:Function {id:'src/a.ts#alpha'}), (g:Function {id:'src/a.ts#beta'}) CREATE (f)-[:CALLS {call_count:1}]->(g)`);
+      await writer.execute(`MATCH (m:Module {id:'src/a.ts'}), (s:Spec {id:'SPEC-1'}) CREATE (m)-[:IMPLEMENTS]->(s)`);
+      await writer.execute(`MATCH (d:Decision {id:'DEC-1'}), (s:Spec {id:'SPEC-1'}) CREATE (d)-[:IMPACTS]->(s)`);
+      await writer.close();
+
+      for (let i = 0; i < 12; i += 1) {
+        const reader = GraphConnection.open(path, { readOnly: true });
+        try {
+          expect((await related(reader, "SPEC-1", 2, 10)).map((n) => n.id), `call ${i}`).toEqual(["DEC-1", "src/a.ts"]);
+        } finally {
+          await reader.close();
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** Past a few hundred ids in one step, the links are read a whole table at a time and picked in process. */
+describe("related — more nodes in one step than one query is given", () => {
+  let dir: string;
+  let conn: GraphConnection;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "engram-test-related-many-"));
+    conn = GraphConnection.open(join(dir, "graph.db"));
+    await initSchema(conn);
+    const ids = ["hub", "tail", "apart-a", "apart-b", ...Array.from({ length: 600 }, (_, i) => `j${i}`)];
+    await conn.execute(`UNWIND $ids AS id CREATE (:Function {id: id, name: id, file: 'a.ts', start_line: 1, confidence: 1.0})`, { ids });
+    const jobs = ids.slice(4);
+    await conn.execute(`UNWIND $ids AS id MATCH (j:Function {id: id}), (h:Function {id: 'hub'}) CREATE (j)-[:CALLS {call_count: 1}]->(h)`, { ids: jobs });
+    for (const [from, to] of [["j7", "tail"], ["apart-a", "apart-b"]]) {
+      await conn.execute(`MATCH (a:Function {id:'${from}'}), (b:Function {id:'${to}'}) CREATE (a)-[:CALLS {call_count: 1}]->(b)`);
+    }
+  });
+
+  afterAll(async () => {
+    await conn.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("lists every node within the depth and none outside it", async () => {
+    const found = (await related(conn, "j0", 3, 1000)).map((n) => n.id).sort();
+
+    const others = Array.from({ length: 599 }, (_, i) => `j${i + 1}`);
+    expect(found).toEqual(["hub", "tail", ...others].sort());
   });
 });

@@ -70,6 +70,19 @@ export function extractImportBindings(language: SupportedLanguage, root: Parser.
   });
 }
 
+/**
+ * The dotted names of a Python file's `import a.b` statements. The binding of such a statement is `a` alone (that is the
+ * name the file uses), so which submodule was imported is kept here, for `importEvidenceOf` (`import-resolve.ts`).
+ */
+export function dottedImportsOf(language: SupportedLanguage, root: Parser.SyntaxNode): string[] {
+  if (importFamilyOf(language) !== "python") return [];
+  const out = new Set<string>();
+  for (const node of root.descendantsOfType("import_statement")) {
+    for (const child of node.namedChildren) if (child.type === "dotted_name" && child.text.includes(".")) out.add(squash(child.text));
+  }
+  return [...out];
+}
+
 /** The bindings of one import statement (not a re-export, which binds nothing in the file). */
 export function importBindingsOf(family: ImportFamily, node: Parser.SyntaxNode): ImportBinding[] {
   const out: ImportBinding[] = [];

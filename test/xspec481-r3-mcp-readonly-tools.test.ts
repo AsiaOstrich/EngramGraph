@@ -25,8 +25,8 @@ import { runEgr } from "./helpers/run-egr.js";
  * that "not a refusal" is not satisfied by an error of another kind.
  */
 
-const READ_ONLY_TOOLS = ["blindspots", "call_chain", "cochange", "doctor", "explore", "impact_analysis", "implemented_specs", "implementers", "lint", "refs_check", "signatures"];
-const WRITING_TOOLS = ["index_code", "index_docs", "ingest_feedback", "related"];
+const READ_ONLY_TOOLS = ["blindspots", "call_chain", "cochange", "doctor", "explore", "impact_analysis", "implemented_specs", "implementers", "lint", "refs_check", "related", "signatures"];
+const WRITING_TOOLS = ["index_code", "index_docs", "ingest_feedback"];
 
 let built: BuiltEgr;
 let work: string;
@@ -89,7 +89,7 @@ async function connect(args: string[]): Promise<Client> {
 type ToolResult = { isError?: boolean; content: Array<{ text: string }> };
 
 describe("XSPEC-481 R3: tools/list of the read-only stdio server", () => {
-  it("lists the eleven tools that work and none of the four that cannot, over egr-mcp and over egr mcp [xspec481-r3-list]", async () => {
+  it("lists the twelve tools that work and none of the three that cannot, over egr-mcp and over egr mcp [xspec481-r3-list]", async () => {
     for (const args of [[built.mcp], [built.cli, "mcp"]]) {
       const client = await connect(args);
       try {
@@ -114,6 +114,7 @@ describe("XSPEC-481 R3: tools/list of the read-only stdio server", () => {
       implementers: { specId: "XSPEC-7" },
       lint: { dir: lintDir },
       refs_check: { paths: [note] },
+      related: { seedId: "a.ts#beta" },
       signatures: {},
     };
     const client = await connect([built.mcp]);
@@ -126,6 +127,7 @@ describe("XSPEC-481 R3: tools/list of the read-only stdio server", () => {
         expect(res.isError, `${name}: ${JSON.stringify(res)}`).not.toBe(true);
         // Read back: the answer is about this graph, not an empty shell.
         if (name === "call_chain") expect(res.content[0]!.text).toContain("beta");
+        if (name === "related") expect(JSON.parse(res.content[0]!.text).nodes.map((n: { id: string }) => n.id)).toContain("a.ts#alpha");
         if (name === "implementers") expect(res.content[0]!.text).toContain("a.ts");
         if (name === "explore") expect(JSON.parse(res.content[0]!.text).symbols.map((s: { name: string }) => s.name)).toEqual(expect.arrayContaining(["alpha", "beta"]));
         if (name === "lint") expect(JSON.parse(res.content[0]!.text)).toMatchObject({ status: "findings", counts: { "superseded-without-declaration": 1 } });
@@ -140,7 +142,7 @@ describe("XSPEC-481 R3: tools/list of the read-only stdio server", () => {
     const client = await connect([built.mcp]);
     try {
       const instructions = client.getInstructions() ?? "";
-      for (const cmd of ["egr index <dir>", "egr index <dir> --docs", "egr feedback <type> <node-id>", "egr related <seed-id>"]) {
+      for (const cmd of ["egr index <dir>", "egr index <dir> --docs", "egr feedback <type> <node-id>"]) {
         expect(instructions, cmd).toContain(cmd);
       }
       const res = (await client.callTool({

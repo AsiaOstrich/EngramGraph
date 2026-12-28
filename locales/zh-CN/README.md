@@ -18,7 +18,7 @@ status: complete
 > 以及参照 [SAGE](https://arxiv.org/abs/2605.12061) 自演化图谱记忆设计的
 > 置信度反馈层（在人工构建的测试图上，有反馈时排序更准；目前没有自动反馈来源）。
 
-**许可：** MIT · **运行环境：** Node.js ≥ 22 · **图数据库：** [Kuzu](https://kuzudb.github.io/)（嵌入式、Cypher）· **无需 LLM**（确定性）· **可完全离线使用**——`god-nodes`／`communities`／`related` 所需的图算法扩展，在 Windows x64、Linux x64、Linux ARM64 与 macOS 上会随包一起安装
+**许可：** MIT · **运行环境：** Node.js ≥ 22 · **图数据库：** [Kuzu](https://kuzudb.github.io/)（嵌入式、Cypher）· **无需 LLM**（确定性）· **可完全离线使用**——`god-nodes`／`communities` 所需的图算法扩展，在 Windows x64、Linux x64、Linux ARM64 与 macOS 上会随包一起安装
 
 EngramGraph 是通用引擎。默认行为（“单一 repo + 通用 markdown”）对任何项目
 开箱即用；项目专属行为则通过可插拔的 adapter 提供。SAGE 置信度反馈目前要手动输入：
@@ -66,9 +66,9 @@ claude mcp list   # egr … ✓ Connected
 
 若希望整个团队都能拿到，改用 `--scope project`：它会写出一份可以进版本控制的 `.mcp.json`，每个人首次使用时被提示批准一次。**配置内容要保持可移植**——把某台机器的 Node 绝对路径写死，正是一份进了版本控制的 `.mcp.json` 在别人电脑上静静失效的常见原因。`ENGRAM_DB` 默认是 `./.engram/graph.db`，通常可以整个省略。
 
-Codex／Cursor／Windsurf、11 个工具的完整清单与示例流程：**[docs/MCP.md](./docs/MCP.md)**。
+Codex／Cursor／Windsurf、12 个工具的完整清单与示例流程：**[docs/MCP.md](./docs/MCP.md)**。
 
-> **建索引是终端的工作，不是助手的工作。** stdio server 是只读的，所以不提供会写入的工具——`index_code`、`index_docs`、`ingest_feedback`、`related`（见下方“MCP”）。请用 `egr index ./src`（加 `--docs` 索引规格与决策）建索引；它在 server 运行期间也能跑，server 下一次查询就看得到结果。
+> **建索引是终端的工作，不是助手的工作。** stdio server 是只读的，所以不提供会写入的工具——`index_code`、`index_docs`、`ingest_feedback`（见下方“MCP”）。请用 `egr index ./src`（加 `--docs` 索引规格与决策）建索引；它在 server 运行期间也能跑，server 下一次查询就看得到结果。
 
 ### 原生依赖与平台支持
 
@@ -88,7 +88,7 @@ EngramGraph 有**两个**互相独立的原生依赖，而它们的失败方式�
 | macOS x64（Intel）| ✅ 已预构建 | ⚠️ Dart 需编译 | 同上 |
 | Windows x64 | ✅ 已预构建 | ⚠️ Dart 需编译 | 同上——但请看 [Windows](#windows启用-dart-语法)，那里有两个让这件事比听起来难的陷阱 |
 | Windows ARM64 | ❌ **无预构建** | ⚠️ Dart 需编译 | 连图数据库都需要工具链；未经测试 |
-| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已预构建（0.17 起）| ⚠️ Dart 与另外 9 个需编译 | **没有编译器也装得上，但少十一种语言**（TypeScript、TSX、JavaScript、Python、Go、Java、C#、C++、Ruby、Bash、Dart，来自十个语法包，因为 TypeScript 与 TSX 共用一个；`egr doctor` 按语言计数，并把 C++ 打印成 `C / C++`）：`egr index` 与 `egr doctor` 会点名缺哪些（见[下方](#linux-arm64-缺少的语言)）。在 `npm install` **之前**先装好 Python 3、`make` 与 C++ 编译器，全部语言都能用。Rust、**C**（不是 C++：缺的是 C++）、PHP、Swift、Kotlin 有没有编译器都能用。已在 Debian 13 的 `linux/arm64` 容器实测：安装、`index`、`callers`、`doctor`，以及屏蔽下载站后的 `god-nodes`、`communities`、`related` |
+| Linux ARM64，glibc ≥ 2.38（Ubuntu 24.04+、Debian 13+）| ✅ 已预构建（0.17 起）| ⚠️ Dart 与另外 9 个需编译 | **没有编译器也装得上，但少十一种语言**（TypeScript、TSX、JavaScript、Python、Go、Java、C#、C++、Ruby、Bash、Dart，来自十个语法包，因为 TypeScript 与 TSX 共用一个；`egr doctor` 按语言计数，并把 C++ 打印成 `C / C++`）：`egr index` 与 `egr doctor` 会点名缺哪些（见[下方](#linux-arm64-缺少的语言)）。在 `npm install` **之前**先装好 Python 3、`make` 与 C++ 编译器，全部语言都能用。Rust、**C**（不是 C++：缺的是 C++）、PHP、Swift、Kotlin 有没有编译器都能用。已在 Debian 13 的 `linux/arm64` 容器实测：安装、`index`、`callers`、`doctor`，以及屏蔽下载站后的 `god-nodes`、`communities` |
 | Linux x64 或 ARM64，glibc < 2.38（Ubuntu 22.04 LTS 为 2.35、Debian 12“bookworm”为 2.36）| ❌ **上游有问题** | x64：✅ 16 个全部已预构建；ARM64：同上一行 | `ryugraph` 的二进制文件需要 glibc **2.38 或更新**（实测：其 Linux x64 与 arm64 二进制文件中最高的 `GLIBC_` 符号版本都是 `GLIBC_2.38`；Debian 12 的 `linux/arm64` 容器加载不了 arm64 那个），比这些仍常见的 LTS 发行版更新。用 `ldd --version` 检查你的版本 |
 
 **Linux x64 是唯一每种语言都不需要编译器就能安装的平台。** 其他每个平台上，`npm install` 至少会尝试编译 Dart 语法，因为 [`@vokturz/tree-sitter-dart`](https://www.npmjs.com/package/@vokturz/tree-sitter-dart) 只发布 `linux-x64` 的预构建二进制文件；在 Linux ARM64 上还会多尝试九个（见下方）。这些语法都是**可选依赖（optional dependency）**：编译失败时 npm 会继续、安装会成功，而 `egr` 会在你索引时告诉你哪个语言不可用。npm 默认不显示安装脚本的输出，所以普通的 `npm install` 过程中看不到提示（`preinstall` 脚本有打印，加 `npm install --foreground-scripts`、在 CI 日志里或设置 `npm_config_foreground_scripts=true` 时才看得到）。看得到的地方：`egr doctor` 会把每个缺少的语言列在 `problems:` 下，`egr index` 则会为项目里有文件的每个缺少语言打印一行 `skipped:`。
@@ -193,7 +193,7 @@ Linux 上的原生二进制文件加载失败，会通过 Node 的 `dlopen` 呈�
 | `gyp ERR! find VS unknown version "undefined" found at ...\18\BuildTools` | **node-gyp 11.x** 不认识 Visual Studio 2026。请改把 C++ 工作负载装进 **Build Tools 2022**，或把 node-gyp 升到 12.x |
 | Windows/macOS 上一整屏 `node-gyp` 输出、最后是 `npm error code 1` | Dart 语法编译失败。没有 C/C++ 工具链时这是预期结果，而且可以承受——其他语言全部照常运行 |
 | 索引时出现 `<语言> support is not enabled in this installation`（例如 `Dart`，或没有编译器的 Linux ARM64 上的 `TypeScript`）| 同一件事的另一端。`egr` 是正常的，只是这台机器没有安装那个语言的语法，那些文件不在图里。`egr doctor` 会把它列在 `problems:` 并附修法 |
-| `... the installed ryugraph has no ALGO extension at extensions/<platform>-<arch>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`、`communities`、`related` 需要 ryugraph 的 ALGO 扩展。它放在 `ryugraph` 包里，每个平台一个文件，在 `extensions/<platform>-<arch>/`，所以一般安装不需联网。出现这条消息代表装到的 `ryugraph` 比 `25.9.1-asiaostrich.4` 旧、没有那个文件——最常见的原因是公司内部 npm 镜像提供的是旧版本。请让镜像提供 `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` 或更新的版本，再重新安装 `engramgraph`。只有你的平台没有预构建扩展时，egr 才会从 `extension.ryugraph.io` 下载，失败时会打印离线构建步骤。若写的是 `Could not reach extension.ryugraph.io`，代表该主机 5 秒内没有响应，egr 因此没有尝试下载（那会多等约 75 秒）；同一条消息里有离线构建步骤，而 `~/.ryu` 里已有的扩展会直接使用、不会先问该主机 |
+| `... the installed ryugraph has no ALGO extension at extensions/<platform>-<arch>/libalgo.ryu_extension ... fell back to downloading` | `god-nodes`、`communities` 需要 ryugraph 的 ALGO 扩展。它放在 `ryugraph` 包里，每个平台一个文件，在 `extensions/<platform>-<arch>/`，所以一般安装不需联网。出现这条消息代表装到的 `ryugraph` 比 `25.9.1-asiaostrich.4` 旧、没有那个文件——最常见的原因是公司内部 npm 镜像提供的是旧版本。请让镜像提供 `@asiaostrich/ryugraph@25.9.1-asiaostrich.4` 或更新的版本，再重新安装 `engramgraph`。只有你的平台没有预构建扩展时，egr 才会从 `extension.ryugraph.io` 下载，失败时会打印离线构建步骤。若写的是 `Could not reach extension.ryugraph.io`，代表该主机 5 秒内没有响应，egr 因此没有尝试下载（那会多等约 75 秒）；同一条消息里有离线构建步骤，而 `~/.ryu` 里已有的扩展会直接使用、不会先问该主机 |
 
 如果你遇到的问题不在上表范围内，请先查看
 [predictable-labs/ryugraph 的 issues](https://github.com/predictable-labs/ryugraph/issues)，
@@ -300,14 +300,14 @@ const app = createServer({ connection: conn });   // Hono app；路由在 /graph
 
 EngramGraph 内置一个 MCP server（stdio），让任何支持 MCP 的助手都能把它当成代码 + 知识图谱使用。
 无 LLM、确定性、**免 Docker**。共有 15 个工具，分两组，而且**stdio server（`egr-mcp`、`egr mcp`）是只读的，
-只列出会读取的 11 个**——图谱查询（`call_chain`、`impact_analysis`、`implementers`、`implemented_specs`，以及 `explore`：
+只列出会读取的 12 个**——图谱查询（`call_chain`、`impact_analysis`、`implementers`、`implemented_specs`，以及 `explore`：
 输入「它怎么转发请求」这类白话问题，一次返回匹配的符号、调用路径、源代码，以及改了它们会影响谁（调用者与测试）；还没有符号名称时，先于 grep 调用它）、
 诊断（`blindspots`、`signatures`、`doctor`）、一个 Markdown 引用查核员（`refs_check`，DEC-115，见下），
 一个找出“一起改过的文件”的 git 历史查询（`cochange`，XSPEC-514——它读 git，不读图），
 以及一个文档一致性检查（`lint`，DEC-140——它读 Markdown，不读图）。
-另外 4 个会写入图——`index_code`、`index_docs`、`ingest_feedback`、`related`（排名会建投影图）——所以 stdio 的
+另有 `related`：按节点 id 排出与它最有关的节点，只读不写。其余 3 个会写入图——`index_code`、`index_docs`、`ingest_feedback`——所以 stdio 的
 `tools/list` 不含它们，server 的 `instructions` 会写明各自对应的终端命令：`egr index <dir>`、
-`egr index <dir> --docs`、`egr feedback <type> <node-id>`、`egr related <seed-id>`。它们只存在于以可写入连接创建的 server
+`egr index <dir> --docs`、`egr feedback <type> <node-id>`。它们只存在于以可写入连接创建的 server
 （嵌入式使用 `createMcpServer(conn)`）。每个工具都声明了 MCP 标注（`readOnlyHint`／`destructiveHint`／
 `idempotentHint`／`openWorldHint`），让客户端知道它即将执行的是什么。每个 server 的 `instructions` 也会写明“哪种问题先用哪个工具”（“X 怎么运作”用 `explore`、
 “谁调用它”用 `call_chain`，依此类推）；`explore` 默认不列出测试代码（需要时在 MCP 传 `includeTests`、在 CLI 用 `--include-tests`），并把过于泛用的名称与构建配置文件排在后面。
@@ -365,6 +365,9 @@ egr refs check MEMORY.md
    `GitHistorySignalSource` 与 `TestExitCodeSignalSource` 是占位实现，不会产生任何事件；
    请自行提供信号来源，或手动输入反馈：终端的 `egr feedback`，或可写入（嵌入式）MCP 连接的
    `ingest_feedback`——普通只读的 `egr mcp` 不提供这个工具。
+   同一个来源不能一直把节点往上加：它加的减掉扣的，在每个节点上最多 0.25。
+   用 `--source`（MCP 与 REST 是 `source`）写回报者名称；没写名称的回报全部算同一个来源。
+   名称不验证，所以挡的是重复回报，不是冒名。
 
 ## 图谱 schema
 
@@ -401,7 +404,7 @@ repository 里已经存在的 spec／decision 文档。
       排序的改善已在手工构建、附人工反馈的测试图上验证；两次在真实决策记录历史
       （2026 年 11 月）上的回放，找到的过时事件太少，无法公平检验，因此暂缓
 - [x] **Phase 5** — REST 路由（`/graph/call-chain`、`/graph/impact-analysis`、
-      `/graph/ingest`）、MCP server（当时 5 个工具；现在 15 个，其中 11 个在 stdio server 上，见 [MCP](#mcp--在编程助手中使用-engramgraph)）、独立 `egr` CLI
+      `/graph/ingest`）、MCP server（当时 5 个工具；现在 15 个，其中 12 个在 stdio server 上，见 [MCP](#mcp--在编程助手中使用-engramgraph)）、独立 `egr` CLI
 
 ## 参与贡献
 

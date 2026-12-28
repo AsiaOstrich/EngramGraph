@@ -214,7 +214,7 @@ jobs:
       # extra step and no silent trust extended to future dependencies.
       - run: npm install --legacy-peer-deps
 
-      # ryugraph's `god-nodes`/`communities`/`related` commands need its ALGO
+      # ryugraph's `god-nodes`/`communities` commands need its ALGO
       # extension (PageRank/Louvain), which isn't bundled — ryugraph normally
       # downloads it on first use from extension.ryugraph.io. That host is
       # unreliable (confirmed 2026-07-11: unreachable from this exact runner,

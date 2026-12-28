@@ -2,7 +2,7 @@
 /**
  * Where the ryugraph ALGO extension comes from.
  *
- * `god-nodes`, `communities` and `related` need ryugraph's ALGO extension, and
+ * `god-nodes` and `communities` need ryugraph's ALGO extension, and
  * `INSTALL ALGO` downloads it from extension.ryugraph.io on first use. A
  * corporate intranet cannot reach that host (consumer report on 0.11.0,
  * Windows 11). Since the engine moved to `@asiaostrich/ryugraph`
@@ -187,7 +187,7 @@ export async function algoDownloadBlocker(home?: string): Promise<string | null>
 // --- Where the extension would come from on THIS machine (XSPEC-457 R3) ------
 
 /** The commands that load the ALGO extension. One list, shared by the error text, `doctor` and the tests. */
-export const ALGO_BACKED_COMMAND_LIST: readonly string[] = ["god-nodes", "communities", "related"];
+export const ALGO_BACKED_COMMAND_LIST: readonly string[] = ["god-nodes", "communities"];
 
 /**
  * ryugraph's own platform directory names under `~/.ryu/extension/<version>/`.
@@ -208,7 +208,7 @@ export type AlgoSourceKind =
   | "bundled-package"
   /** Not in the package, but ryugraph's own cache already holds the extension; `INSTALL ALGO` finds it locally. */
   | "user-cache"
-  /** Neither is present; the first `god-nodes`/`communities`/`related` will download it. */
+  /** Neither is present; the first `god-nodes`/`communities` will download it. */
   | "download"
   /** Cannot tell (a platform whose cache directory name is not known). Said as such, not guessed. */
   | "undetermined";
@@ -226,7 +226,7 @@ export interface AlgoSource {
 /** The first ryugraph version that carries the extension files (dev-platform #501). */
 export const ALGO_MIN_RYUGRAPH_VERSION = "25.9.1-asiaostrich.4";
 
-/** One clause saying why no bundled file was found, for `doctor` and for the error the three commands print. */
+/** One clause saying why no bundled file was found, for `doctor` and for the error these commands print. */
 export function missingBundledText(bundled: BundledAlgo, platform: string, arch: string): string {
   return bundled.pkg
     ? `the installed ${bundled.pkg} has no ALGO extension at extensions/${platform}-${arch}/${ALGO_EXTENSION_FILE} (it is carried by @asiaostrich/ryugraph ${ALGO_MIN_RYUGRAPH_VERSION} or newer)`
@@ -292,6 +292,6 @@ export function describeAlgoSource(deps: AlgoSourceDeps = {}): AlgoSource {
     path: null,
     detail:
       `${missingBundledText(bundled, platform, arch)} and ryugraph's cache has no extension, ` +
-      `so the first god-nodes/communities/related downloads it from extension.ryugraph.io`,
+      `so the first god-nodes/communities downloads it from extension.ryugraph.io`,
   };
 }

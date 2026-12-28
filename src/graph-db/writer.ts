@@ -74,6 +74,7 @@
  */
 
 import type { GraphConnection } from "./connection.js";
+import { exclusively } from "./exclusive.js";
 import type { EngineValue, GraphEdge, GraphFragment, GraphNode, KnowledgeOrigin } from "./types.js";
 import { KNOWLEDGE_ORIGIN_RANK } from "./types.js";
 
@@ -255,7 +256,7 @@ function groupAndChunk<T extends { props: Props }>(rows: readonly T[]): Array<{ 
 /** Plan the statements that write every node of one label. Reads provenance first (that is the only query here). */
 async function planNodes(conn: GraphConnection, label: string, nodes: readonly GraphNode[]): Promise<Step[]> {
   const wantsProvider = nodes.some((n) => "provider" in n.properties);
-  const wantsConfidence = nodes.some((n) => "provider" in n.properties && "confidence" in n.properties);
+  const wantsConfidence = nodes.some((n) => ("provider" in n.properties || "origin" in n.properties) && "confidence" in n.properties);
   const wantsOrigin = nodes.some((n) => "origin" in n.properties);
 
   // 1. Read what is stored now — only for ids whose write depends on it.
@@ -288,7 +289,11 @@ async function planNodes(conn: GraphConnection, label: string, nodes: readonly G
     // SAGE owns `confidence` on an existing node; an extractor's constant is a starting value, not an update
     // (XSPEC-373 B1 — see the long comment this replaced in the row-by-row version, kept in git history).
     let preserveConfidence = false;
-    if ("origin" in node.properties && existing) write = originAllowsOverwrite(existing.origin, node.properties.origin);
+    if ("origin" in node.properties && existing) {
+      write = originAllowsOverwrite(existing.origin, node.properties.origin);
+      // The same for a document that was indexed before; one that was only referred to gets its starting value here.
+      preserveConfidence = existing.origin === node.properties.origin && existing.confidence != null;
+    }
     if (hasProvenance) {
       write = shouldOverwrite(
         existing,
@@ -387,16 +392,23 @@ async function planEdges(conn: GraphConnection, edges: readonly GraphEdge[]): Pr
     steps.push({
       what: `${label} edges ${fromLabel}->${toLabel} (${group.rows.length} rows)`,
       cypher:
-        `UNWIND $rows AS r MATCH (a:${fromLabel} {id: r.f}), (b:${toLabel} {id: r.t}) ` +
-        `MERGE (a)-[e:${label}]->(b)${setClauseFor("e", group.keys)}`,
+        mergeEdgesHead(fromLabel, toLabel) + ` MERGE (a)-[e:${label}]->(b)${setClauseFor("e", group.keys)}`,
       params: { rows: group.rows.map((row) => ({ f: row.from, t: row.to, ...boundProps(row.props, group.keys) })) },
     });
   }
   return steps;
 }
 
-/** Fragments being written, per connection: two `writeFragment` calls must not share one transaction. */
-const inFlight = new WeakMap<GraphConnection, Promise<unknown>>();
+/**
+ * Find both ends of the edges in `$rows`. The shape matters, not only the meaning: with the key in a plain variable (`f`,
+ * not `r.f`) and one node matched at a time the engine joins the rows with the node table by hash, one scan a statement.
+ * Written as `MATCH (a {id: r.f}), (b {id: r.t})` it pairs every row with every node (a cross product) and filters after:
+ * 500 edges took 2.1 s in a table of 50,000 nodes, and 14 ms this way (ryugraph 25.9.1). An edge whose end is not in the
+ * graph is skipped either way.
+ */
+export function mergeEdgesHead(fromLabel: string, toLabel: string): string {
+  return `UNWIND $rows AS r WITH r, r.f AS f, r.t AS t MATCH (a:${fromLabel} {id: f}) WITH r, a, t MATCH (b:${toLabel} {id: t})`;
+}
 
 /**
  * Write a fragment to the graph. Nodes are written before edges so that edge
@@ -409,10 +421,7 @@ const inFlight = new WeakMap<GraphConnection, Promise<unknown>>();
  * never end up inside the first one's transaction.
  */
 export async function writeFragment(conn: GraphConnection, fragment: GraphFragment): Promise<void> {
-  const before = inFlight.get(conn) ?? Promise.resolve();
-  const run = before.catch(() => undefined).then(() => writeInTransaction(conn, fragment));
-  inFlight.set(conn, run.catch(() => undefined));
-  return run;
+  return exclusively(conn, () => writeInTransaction(conn, fragment));
 }
 
 async function writeInTransaction(conn: GraphConnection, fragment: GraphFragment): Promise<void> {

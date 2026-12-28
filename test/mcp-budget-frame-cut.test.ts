@@ -308,6 +308,15 @@ describe("A3: the health warnings survive the minimum limit", () => {
     expect((r.json.budget as Budget).frameCut).toBe(true);
   });
 
+  it("[health-and-near-name-at-minimum] at maxTokens 100 an answer for a near name keeps both names whole and still says possiblyIncomplete", async () => {
+    const r = await call(client, "call_chain", { symbol: "nearTheMissingGoFilez", direction: "callers", maxTokens: 100 });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text.length, r.text).toBeLessThanOrEqual(400);
+    expect(r.json, r.text).toMatchObject({ requestedSymbol: "nearTheMissingGoFilez", symbol: "nearTheMissingGoFiles", substituted: true });
+    expect((r.json.indexHealth as { possiblyIncomplete?: boolean } | undefined)?.possiblyIncomplete, r.text).toBe(true);
+    expect((r.json.budget as Budget).frameCut).toBe(true);
+  });
+
   it("[lean-frame-kept-above-the-minimum] a limit the lean frame fits gives the lean frame (the question and the flags), not the smallest one", async () => {
     // the answers have to be cut, so the whole frame is not what they give: eight missing languages make it long
     const r = await call(client, "call_chain", { symbol: "nearTheMissingGoFiles", direction: "callers", maxTokens: 150 });

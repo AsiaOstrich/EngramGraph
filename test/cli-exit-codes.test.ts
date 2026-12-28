@@ -214,27 +214,25 @@ describe("XSPEC-457 R2: every command that said it could not do the thing now ex
     expect(real.stdout).toContain("SPEC-1");
   });
 
-  it("related does not swallow a failure of its first write (a fault at the projection drop propagates)", async () => {
-    // The only place `related` could fail and carry on: a catch-all around DROP_PROJECTED_GRAPH.
-    // Only "does not exist" is fine there. Driven in-process, with a connection whose DROP raises the
-    // I/O error a lock refusal produces, because the reported exit-0 happened on Windows and cannot be
-    // provoked on this OS from outside (the engine refuses at open here); the Windows workflow runs the
-    // real-lock version of this in scripts/mcp-concurrency-verify.mjs.
-    const dir = mkdtempSync(join(tmpdir(), "egr-drop-"));
+  it("related does not swallow a failure of a graph read (a fault at the query that reads the links propagates)", async () => {
+    // `related` answers [] for "no such seed" and for "nothing around it", so a failed read must never end up as
+    // either. Driven in-process, with a connection whose link query raises the I/O error a lock refusal
+    // produces; the Windows workflow runs the real-lock version of this in scripts/mcp-concurrency-verify.mjs.
+    const dir = mkdtempSync(join(tmpdir(), "egr-read-fault-"));
     const real = GraphConnection.open(join(dir, "g.db"));
     try {
       await initSchema(real);
       await real.query(`CREATE (f:Function {id: 'x#f', name: 'f', confidence: 0.5})`);
-      let dropSeen = false;
+      let faulted = false;
       const faulty = new Proxy(real, {
         get(target, prop, recv) {
-          if (prop === "execute") {
+          if (prop === "query") {
             return async (cypher: string, params?: Record<string, never>) => {
-              if (/DROP_PROJECTED_GRAPH/.test(cypher)) {
-                dropSeen = true;
+              if (/RETURN a\.id AS a/.test(cypher)) {
+                faulted = true;
                 throw new Error("IO exception: Could not set lock on file : /g.db");
               }
-              return target.execute(cypher, params);
+              return target.query(cypher, params);
             };
           }
           const v = Reflect.get(target, prop, recv);
@@ -242,7 +240,7 @@ describe("XSPEC-457 R2: every command that said it could not do the thing now ex
         },
       }) as GraphConnection;
       await expect(related(faulty, "x#f")).rejects.toThrow(/Could not set lock/);
-      expect(dropSeen).toBe(true);
+      expect(faulted).toBe(true);
     } finally {
       await real.close();
       rmSync(dir, { recursive: true, force: true });
@@ -344,6 +342,8 @@ describe("XSPEC-457 R2: the lock — every command that opens the graph fails wi
     ["refs check", ["refs", "check", "PROJ/docs/note.md"]],
     // XSPEC-531: a topic that matches, so the command must reach the graph; a locked graph is an error, not "no match".
     ["explore", ["explore", "where is beta called"]],
+    // EGR-SPEC-001: a locked graph is an error, not an empty picture.
+    ["diagram", ["diagram"]],
   ];
 
   it.each(LOCKED)("%s exits non-zero and names the lock, not an empty result", async (_name, argv) => {
@@ -369,7 +369,7 @@ describe("XSPEC-457 R2: the command table covers every command the CLI has", () 
     // Commands whose failure behaviour is exercised in this file (by name in a test above or in LOCKED).
     const covered = new Set([
       "index", "callers", "callees", "implementers", "implemented-by", "impact", "feedback", "top",
-      "god-nodes", "communities", "related", "refs", "explore",
+      "god-nodes", "communities", "related", "refs", "explore", "diagram",
     ]);
     // Not graph commands that can fail on a graph: they read files / report the install / run until killed.
     const exempt = new Set([

@@ -13,6 +13,17 @@ import type { GraphConnection } from "./connection.js";
  * Function-level queries route through the existing DEFINES (Module→Function).
  */
 
+/**
+ * What each reporter has added to or taken from the confidence of one node (`sage/writer.ts`). Bookkeeping, not part of
+ * the graph: it is left out of {@link NODE_TABLES}, so no query, ranking or lookup sees it. A new table, not columns on
+ * the existing ones, so a graph made by an earlier egr needs no migration.
+ *
+ * `score` and `node_ref` say which state of which node the record belongs to: the confidence it wrote, and the engine's
+ * row position of the node. A node that was deleted and created again gets a new position, even at the same score.
+ */
+export const FEEDBACK_LEDGER_DDL =
+  `CREATE NODE TABLE FeedbackLedger(key STRING, sources STRING, score DOUBLE, node_ref INT64, PRIMARY KEY(key))`;
+
 /** NODE TABLE DDL statements, in dependency order. */
 export const NODE_TABLE_DDL: readonly string[] = [
   // `provider` (XSPEC-333 R1): which extraction pipeline produced this node
@@ -39,6 +50,7 @@ export const NODE_TABLE_DDL: readonly string[] = [
   `CREATE NODE TABLE Spec(id STRING, title STRING, status STRING, confidence DOUBLE, origin STRING, path STRING, PRIMARY KEY(id))`,
   `CREATE NODE TABLE Decision(id STRING, title STRING, date STRING, confidence DOUBLE, origin STRING, path STRING, PRIMARY KEY(id))`,
   `CREATE NODE TABLE Doc(id STRING, title STRING, status STRING, confidence DOUBLE, origin STRING, PRIMARY KEY(id))`,
+  FEEDBACK_LEDGER_DDL,
 ];
 
 /** REL TABLE DDL statements. Must run after their endpoint NODE tables. */
@@ -214,5 +226,11 @@ export async function initSchema(conn: GraphConnection): Promise<void> {
 export async function clearGraph(conn: GraphConnection): Promise<void> {
   for (const label of NODE_TABLES) {
     await conn.execute(`MATCH (n:${label}) DETACH DELETE n`);
+  }
+  try {
+    await conn.execute("MATCH (l:FeedbackLedger) DELETE l");
+  } catch (err) {
+    // A connection that never ran `initSchema` on an older graph has no record to delete.
+    if (!/does not exist/i.test(err instanceof Error ? err.message : String(err))) throw err;
   }
 }

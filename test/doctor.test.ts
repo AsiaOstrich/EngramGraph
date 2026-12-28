@@ -80,7 +80,7 @@ describe("cmdDoctor", () => {
       platform: "win32", arch: "x64", home: "/home/none",
       bundled: { pkg: "ryugraph", path: null }, exists: () => false,
     });
-    expect(download.networkCommands).toEqual(["god-nodes", "communities", "related"]);
+    expect(download.networkCommands).toEqual(["god-nodes", "communities"]);
     expect(download.networkStatus).toBe("needed");
     expect(download.algo.source).toBe("download");
   });
@@ -141,7 +141,7 @@ describe("egr doctor, invoked the way a user invokes it", () => {
   it("tells the reader whether anything needs network, in a `needs network:` line", () => {
     // What the line says depends on the machine (XSPEC-457 R3) — test/doctor-network.test.ts
     // pins that to the files actually on disk. Here: the line exists and is not the old fixed list unconditionally.
-    expect(runDoctor()).toMatch(/needs network: (none —|god-nodes, communities, related —|cannot be determined —)/);
+    expect(runDoctor()).toMatch(/needs network: (none —|god-nodes, communities —|cannot be determined —)/);
   });
 
   it("carries the MCP registration command", () => {

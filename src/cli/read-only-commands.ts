@@ -17,7 +17,9 @@
  * graph before they can rank anything. It shipped green because `related`
  * returns early when the seed id is absent, and every case written for it used
  * an absent id, so the write path was never reached. It failed the first time
- * a node that exists was passed to it.
+ * a node that exists was passed to it. (`related` has since been rewritten to
+ * rank in process with no extension and no projected graph; it is listed below,
+ * and its case passes a node that exists.)
  *
  * This lives in its own module for a dull but load-bearing reason: `cli/index`
  * calls `main()` at import time, so a test importing the list from there would
@@ -42,8 +44,10 @@ export const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // comparing node/edge counts before and after a run. `cmd` here is the
   // FIRST positional ("refs"), not the subcommand ("check").
   "refs",
-  // XSPEC-531: `explore` reads with plain MATCH queries and reads source files. It does NOT call `related` (which is a
-  // writer); its ranking is computed in process. Executed against a read-only connection in
+  // `related` reads the neighbourhood of one node with plain MATCH queries and ranks it in process.
+  // Executed against a read-only connection in `test/read-only-command-list.test.ts`.
+  "related",
+  // `explore` reads with plain MATCH queries and reads source files; its ranking is computed in process. Executed against a read-only connection in
   // `test/read-only-command-list.test.ts`.
   "explore",
   // DEC-152 L1: `diff-impact` runs `git diff` / `git ls-files` and plain MATCH queries (the functions of the changed files,
@@ -57,4 +61,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // `anchor <path>` reads the graph with plain MATCH queries and writes SOURCE files, never the graph (`--strip`
   // does not open the graph at all). Executed against a read-only connection in `test/read-only-command-list.test.ts`.
   "anchor",
+  // EGR-SPEC-001: `diagram` reads the Module nodes and the CALLS edges with plain MATCH queries, and the parse manifest.
+  // It never writes. Executed against a read-only connection in `test/read-only-command-list.test.ts`.
+  "diagram",
 ]);

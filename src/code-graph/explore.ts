@@ -42,12 +42,11 @@
  *
  * `next` only recommends symbols that are neither test code nor pushed down.
  *
- * ## Why this does not call `related`
+ * ## Why the ranking is computed here
  *
- * `related` installs the algo extension and builds a projected graph — it WRITES (XSPEC-374; it is why the stdio
- * server does not offer it and why `READ_ONLY_COMMANDS` does not list it). `explore` is for the assistant on the
- * stdio server, which only reads. A tool that needed the extension would not be listed there at all, and the one place
- * it is meant to be used would not have it. So the neighbourhood is read with plain MATCH queries and ranked here.
+ * `explore` is for the assistant on the stdio server, which only reads. The ALGO extension has to be installed and needs
+ * a projected graph, both writes, so the neighbourhood is read with plain MATCH queries and ranked in process with the
+ * same {@link seededPageRank} that `related` uses.
  *
  * ## The size limit is on the whole answer
  *
@@ -62,10 +61,12 @@ import { isAbsolute, join, relative } from "node:path";
 
 import type { GraphConnection } from "../graph-db/connection.js";
 import { attemptNote, incompleteNote, readIndexHealth, staleNote, type IndexHealth } from "./index-health.js";
+import { GENERIC_NAMES, isToolingPath, NOISE_FACTOR, noiseKind, type NoiseKind } from "./noise.js";
 import { MCP_INDEX_ROOT, readManifest, type ParseManifest } from "./parse-manifest.js";
 import { toPosixPath } from "./path-utils.js";
 import { isTestPath } from "./test-path.js";
 import { callers, type CallNode } from "./query.js";
+import { seededPageRank } from "../structural-memory/seeded-pagerank.js";
 
 export const DEFAULT_EXPLORE_LIMIT = 12;
 export const MAX_EXPLORE_LIMIT = 50;
@@ -186,53 +187,23 @@ export function nameStems(name: string): string[] {
 
 /** Where the test-path rule lives now (`test-path.ts`, shared with the extractor); re-exported so the import path of every caller is unchanged. */
 export { isTestPath };
-
-/**
- * A pushed-down result's rank is multiplied by this. 0.1 puts a hub such as `has` (which can hold 2-3x the share of a
- * real match in a small neighbourhood) below the real matches without hiding it when nothing better is left.
- */
-export const NOISE_FACTOR = 0.1;
-
-/**
- * Names so common that a function carrying one says nothing about the topic. Deliberately a list and not "short
- * names": gin's answer to "how are requests routed through the middleware chain" is `Use`, `Next` and `addRoute`, so
- * three or four letters is not a sign of noise. Verbs that name a real job (`handle`, `render`, `update`, `create`,
- * `parse`) are not here for the same reason.
- */
-export const GENERIC_NAMES: ReadonlySet<string> = new Set([
-  "has", "get", "set", "put", "add", "del", "delete", "remove", "save", "load", "read", "write", "open", "close",
-  "start", "stop", "run", "do", "is", "new", "init", "main", "config", "error", "log", "on", "off", "emit", "each",
-]);
-
-/** Build/tool configuration files: `vite.config.ts`, `woff2-vite-plugins.js`, `eslint.config.mjs`, anything `*.config.*`, anything under `scripts/`. */
-const TOOLING_FILE_PATTERNS: readonly RegExp[] = [
-  /(?:^|[/._-])(?:vite|vitest|webpack|rollup|eslint|babel|jest|karma|tsup|esbuild|postcss|tailwind|prettier|gulpfile|gruntfile)(?:[._-][^/]*)?\.[cm]?[jt]sx?$/i,
-  /\.config\.[^/]+$/i,
-  /(?:^|\/)scripts\//,
-];
-
-export function isToolingPath(file: string): boolean {
-  const p = toPosixPath(file);
-  return TOOLING_FILE_PATTERNS.some((re) => re.test(p));
-}
+/** The push-down rule lives in `noise.ts` (shared with `god-nodes`); re-exported for the same reason. */
+export { GENERIC_NAMES, isToolingPath, NOISE_FACTOR, type NoiseKind };
 
 /** A topic that is itself about build or tool configuration; then tooling files are the answer, not noise. */
 const TOOLING_TOPIC_STEMS: ReadonlySet<string> = new Set(["vite", "vitest", "webpack", "rollup", "eslint", "babel", "jest", "build", "config", "script", "bundl", "lint", "tooling"]);
 
-export type NoiseKind = "generic-name" | "build-tooling";
-
 /**
- * Why a function is pushed down, or `undefined` when it is not. A generic name is forgiven when the file path carries
- * one of the topic's words (`save` in `scene/save.ts` for "save the scene"); a tooling file is forgiven when the topic
- * is about tooling.
+ * Why a function is pushed down, or `undefined` when it is not: the shared rule ({@link noiseKind}), with what the
+ * topic forgives. A generic name is forgiven when the file path carries one of the topic's words (`save` in
+ * `scene/save.ts` for "save the scene"); a tooling file is forgiven when the topic is about tooling.
  */
 export function noiseOf(name: string, file: string | null, stems: readonly string[]): NoiseKind | undefined {
-  if (file !== null && isToolingPath(file) && !stems.some((q) => TOOLING_TOPIC_STEMS.has(q))) return "build-tooling";
-  if (GENERIC_NAMES.has(name.toLowerCase())) {
-    const pathStems = file === null ? [] : nameStems(file);
-    if (!stems.some((q) => pathStems.some((n) => stemsMatch(q, n)))) return "generic-name";
-  }
-  return undefined;
+  const pathStems = file === null ? [] : nameStems(file);
+  return noiseKind(name, file, {
+    tooling: stems.some((q) => TOOLING_TOPIC_STEMS.has(q)),
+    genericName: stems.some((q) => pathStems.some((n) => stemsMatch(q, n))),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -497,41 +468,6 @@ async function expandCalls(conn: GraphConnection, seeds: readonly Seed[], includ
   }
   const calls = [...edges.values()].filter(([a, b]) => fns.has(a) && fns.has(b));
   return { fns, calls, capped, testIds };
-}
-
-/**
- * Random walk with restart on an undirected weighted graph: the share of time a walker that jumps back to the seeds
- * with probability 1-d spends at each node. Mass sitting on a node with no edges goes back to the seeds, so the
- * result sums to 1.
- */
-function seededPageRank(nodes: readonly string[], edges: ReadonlyArray<[string, string, number]>, restart: ReadonlyMap<string, number>, d = 0.85, iterations = 50): Map<string, number> {
-  const adj = new Map<string, Array<[string, number]>>(nodes.map((n) => [n, []]));
-  for (const [a, b, w] of edges) {
-    if (a === b || !adj.has(a) || !adj.has(b)) continue;
-    adj.get(a)!.push([b, w]);
-    adj.get(b)!.push([a, w]);
-  }
-  const weight = new Map<string, number>();
-  for (const [n, list] of adj) weight.set(n, list.reduce((s, [, w]) => s + w, 0));
-  const total = [...restart.values()].reduce((s, v) => s + v, 0) || 1;
-  const r = new Map<string, number>(nodes.map((n) => [n, (restart.get(n) ?? 0) / total]));
-  let p = new Map(r);
-  for (let i = 0; i < iterations; i += 1) {
-    const q = new Map<string, number>(nodes.map((n) => [n, (1 - d) * (r.get(n) ?? 0)]));
-    let dangling = 0;
-    for (const n of nodes) {
-      const pn = p.get(n) ?? 0;
-      const w = weight.get(n) ?? 0;
-      if (w === 0) {
-        dangling += pn;
-        continue;
-      }
-      for (const [m, wm] of adj.get(n)!) q.set(m, (q.get(m) ?? 0) + (d * pn * wm) / w);
-    }
-    if (dangling > 0) for (const n of nodes) q.set(n, (q.get(n) ?? 0) + d * dangling * (r.get(n) ?? 0));
-    p = q;
-  }
-  return p;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

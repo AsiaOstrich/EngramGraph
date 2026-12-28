@@ -55,7 +55,7 @@ jobs:
       - run: npm run lint
 
       # 🔴 ryugraph 的 ALGO 擴充是從 extension.ryugraph.io 下載的,而那個主機不可靠。
-      #    `god-nodes` / `communities` / `related` 三個指令要它,
+      #    `god-nodes` / `communities` 兩個指令要它,
       #    而在 CI 上那個下載會靜靜地掛住——不是報錯,是等到測試逾時為止。
       #    2026-09-04 首次上線後 12 支測試因此紅,而日誌裡一個網路錯誤都沒有。
       #

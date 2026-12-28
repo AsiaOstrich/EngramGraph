@@ -10,11 +10,10 @@
  * implementers, implemented_specs, related, blindspots, signatures, doctor,
  * refs_check, cochange, lint, explore.
  *
- * ## A read-only server offers eleven tools, not fifteen (XSPEC-481 R3, XSPEC-531)
+ * ## A read-only server offers twelve tools, not fifteen
  *
- * `index_code`, `index_docs`, `ingest_feedback` and `related` write to the graph
- * (the last one by installing the algo extension and building a projected
- * graph), and the stdio server never writes. 0.13.0-beta.4 listed them anyway and
+ * `index_code`, `index_docs` and `ingest_feedback` write to the graph, and the
+ * stdio server never writes. 0.13.0-beta.4 listed them anyway and
  * answered each call with a refusal; an assistant reads `tools/list` and calls
  * what it finds, so the first thing it tried was a tool that could not work.
  * Now a read-only source (`GraphSource.readOnly`, which is what stdio uses) does
@@ -23,7 +22,7 @@
  * embedding — still has all fifteen (`cochange` reads git and `lint` reads
  * documents, not the graph, so both kinds of server have them). `explore`
  * (XSPEC-531) reads the graph with plain MATCH queries and ranks in process, so
- * it is offered on both; it does not use `related`, which is the writer.
+ * it is offered on both, and so is `related`, which does the same.
  *
  * ## The graph is held per query, not per session (XSPEC-457 R1)
  *
@@ -42,10 +41,10 @@
  * all four are HINTS, not guarantees a client may skip verifying, but a
  * server that omits them entirely gives a client nothing to go on). Each one
  * was set by reading the tool's own implementation, not by trusting its
- * name or description — `related` is the concrete reason this mattered:
- * despite reading like a query, it is NOT read-only (see its own comment
- * below and `read-only-commands.ts`'s module doc for the CLI-side version of
- * the same trap, XSPEC-374).
+ * name or description — `related` is the concrete reason this mattered: it
+ * read like a query and for several releases was not one (see
+ * `read-only-commands.ts`'s module doc for the CLI-side version of the same
+ * trap).
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -66,7 +65,7 @@ import {
   MAX_EXPLORE_LIMIT,
   MAX_EXPLORE_MAX_CHARS,
   NotInGraphError,
-  requireFunction,
+  resolveFunction,
   requireSpec,
   refuseOtherKind,
 } from "../code-graph/index.js";
@@ -75,12 +74,14 @@ import { existsSync } from "node:fs";
 import { MCP_INDEX_ROOT, readManifest, upsertRun, writeManifest } from "../code-graph/parse-manifest.js";
 import { indexKnowledgeDocs, impactAnalysis } from "../knowledge-graph/index.js";
 import { applyFeedback, feedbackForEventType, CONFIDENCE_LABELS } from "../sage/index.js";
+import { sourceName } from "../sage/writer.js";
+import type { FeedbackEvent } from "../adapters/signal-source.js";
 import { related } from "../structural-memory/index.js";
 import { checkRefs } from "../cli/refs-check.js";
 import { coChange, undeterminedMessage } from "../cochange/index.js";
 import { checkServerVersion } from "./installed-version.js";
 import type { IndexHealth } from "../code-graph/index-health.js";
-import { budgetAnswer, clip, locatorOf, MAX_TOKENS_NOTE, renderJson, type BudgetAnswerOptions, type BudgetEntry } from "./response-budget.js";
+import { budgetAnswer, clip, limitChars, locatorOf, MAX_TOKENS_NOTE, renderJson, type BudgetAnswerOptions, type BudgetEntry } from "./response-budget.js";
 
 const EGR_VERSION = (pkg as { version: string }).version;
 
@@ -118,15 +119,14 @@ const failFrom = (e: unknown) => {
 
 /**
  * What a read-only server tells a client at `initialize` (XSPEC-481 R3), because
- * the four tools it does not offer are exactly the ones an assistant is likely to
+ * the three tools it does not offer are exactly the ones an assistant is likely to
  * look for, and "not in the list" does not say where the work goes instead.
  */
 const READ_ONLY_INSTRUCTIONS =
   "This server only reads the graph: it holds the graph for the length of one query, so an `egr` command in a terminal " +
   "never collides with it. The operations that write are therefore not offered here — run them in a terminal, which works " +
   "while this server is running, and this server sees the result on its next query (no restart): " +
-  "index code `egr index <dir>`, index documents `egr index <dir> --docs`, record feedback `egr feedback <type> <node-id>`, " +
-  "related nodes `egr related <seed-id>` (it installs and builds in the graph, so it is a writer too).";
+  "index code `egr index <dir>`, index documents `egr index <dir> --docs`, record feedback `egr feedback <type> <node-id>`.";
 
 /**
  * What the four tools that attach `indexHealth` say about it in their descriptions. `staleFiles` is the one field whose
@@ -325,6 +325,9 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       description:
         "Who calls / is called by a function symbol — 'what breaks if I change X?'. direction: callers | callees | both. " +
         "Needs the function's name: if all you have is a question (\"how does X work\"), call `explore` first. " +
+        "`Class.method` (also `Class::method`, `Class#method`) asks about that class's method only. " +
+        "When no function has the name and exactly one name is close as text, the answer is for that name: `substituted` is true, `requestedSymbol` is what you asked, `symbol` is what was answered, and `note` says so. " +
+        "This is a text comparison, not a spelling check: it can be another function (record for records), so check `symbol`. A small `maxTokens` drops that `note` and shortens one about missing calls. " +
         "A name several functions share is answered, not refused: the result lists every definition (`definitions`, with file and line) " +
         "and `mergedDefinitions` says how many the answer combines — more than 1 means the callers of different functions are in one list (overloads of one class appear as several entries with the same id and different lines). " +
         "Pass `file` (a path, or its trailing part if unique) to ask about the definition(s) in that file only; a file with no such definition is an error, not an empty list. " +
@@ -343,14 +346,14 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     },
     async ({ symbol, direction, depth, file, maxTokens }) => {
       try {
-        // `requireFunction` answers "is this symbol in the graph at all" before the
+        // `resolveFunction` answers "is this symbol in the graph at all" before the
         // query does: an unknown name used to come back as `callers: []`, which is
         // the same answer as "nothing calls it" (XSPEC-457 R4). It also returns the
         // symbol's own definition file(s), the anchor for the blindspot match.
         return await source.use(async (conn) => {
-          const defFiles = await requireFunction(conn, symbol);
+          const { name, ids, files: defFiles, requested, substituted, note, shortNote } = await resolveFunction(conn, symbol, file);
           // A `file` that holds no definition of the symbol throws (isError) rather than answering `callers: []`.
-          const { result, callerNodes, calleeNodes } = await callChainAt(conn, symbol, direction ?? "both", depth ?? 1, file, maxTokens !== undefined);
+          const { result, callerNodes, calleeNodes } = await callChainAt(conn, name, direction ?? "both", depth ?? 1, file, maxTokens !== undefined, ids, substituted ? name : symbol);
           // Coarse index-health (R2). The anchor set for the blindspot match is
           // the queried symbol's OWN definition file(s) PLUS the result files —
           // critically including the def file(s), because the flagship case is an
@@ -363,7 +366,14 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
           // `symbolFound` is always true here (absence is an error above); it is in
           // the payload so a consumer reading `callers: []` can see which kind of
           // empty it is.
-          const found = { ...result, symbolFound: true as const };
+          // `asked` is empty for a name the graph has, so that answer is as it always was; it comes first, so a near name is
+          // said before its results.
+          const asked = {
+            ...(note !== undefined ? { note } : {}),
+            ...(requested !== undefined ? { requestedSymbol: requested } : {}),
+            ...(substituted ? { substituted } : {}),
+          };
+          const found = { ...asked, ...result, symbolFound: true as const };
           // Without a limit the lists are what the query gave (file, name, line, id: a total order). With one, the nearer entries
           // come first (`distance`: fewest calls away; ties keep that order), so what stays whole is who calls it directly, not
           // whoever sorts first by file name; across callers and callees the nearer comes first too. An entry is the same as
@@ -377,8 +387,10 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
             locator: locatorOf(n),
             rank: n.distance ?? 0,
           });
+          // A question answered for another name than the one asked keeps both names whole in a cut answer too.
           const lean = {
-            symbol: clip(result.symbol, 40),
+            ...asked,
+            symbol: requested === undefined ? clip(result.symbol, 40) : result.symbol,
             direction: result.direction,
             depth: result.depth,
             mergedDefinitions: result.mergedDefinitions,
@@ -399,10 +411,30 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
               callees,
             };
           };
-          // The frame for a limit that not even the lean frame fits (it is tried only then): the question in a few characters, the
-          // lists, and the health warning. Without it the answer was `{ budget }` alone, and the warning that the answer is near
-          // files that are not in the graph was lost with it.
-          const smallest = { symbol: clip(result.symbol, 16), callers: [], callees: [], ...vitalHealth(health) };
+          // The frame for a limit that not even the lean frame fits (it is tried only then): the question, the lists, and the
+          // health warning. Without it the answer was `{ budget }` alone, and the warning that the answer is near files that are
+          // not in the graph was lost with it.
+          const minimal = (shown: (name: string) => string, warning: Record<string, unknown>): Record<string, unknown> => ({
+            ...(shortNote !== undefined ? { note: shortNote } : {}),
+            ...(requested !== undefined ? { requestedSymbol: shown(requested) } : {}),
+            ...(substituted ? { substituted } : {}),
+            symbol: shown(result.symbol),
+            callers: [],
+            callees: [],
+            ...warning,
+          });
+          const cut = (name: string): string => clip(name, 16);
+          let smallest = minimal(cut, vitalHealth(health));
+          if (requested !== undefined) {
+            // Both names whole where the limit allows it, first with the missing languages named, then without them. Only
+            // names too long for the limit are cut (they end in "...").
+            const whole = (name: string): string => name;
+            const incomplete = health?.possiblyIncomplete ? { indexHealth: { possiblyIncomplete: true } } : {};
+            const noEntry = { truncated: true, kept: 0, locatorsOnly: 0, dropped: callerNodes.length + calleeNodes.length, frameCut: true };
+            const fits = (frame: Record<string, unknown>): boolean =>
+              maxTokens !== undefined && renderJson({ ...frame, budget: noEntry }).length <= limitChars(maxTokens);
+            smallest = [minimal(whole, vitalHealth(health)), minimal(whole, incomplete)].find(fits) ?? minimal(cut, incomplete);
+          }
           const callChainPlan: BudgetAnswerOptions = {
             base: health ? { ...found, indexHealth: health } : found,
             shorter: [withDefinitions(20), withDefinitions(5)],
@@ -465,28 +497,28 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     {
       title: "Ingest feedback (SAGE)",
       description:
-        "Evolve a node's confidence from a feedback event (test_fail / test_pass / human_fix). nodeLabel: Function | Spec | Decision | Doc.",
+        "Evolve a node's confidence from a feedback event (test_fail / test_pass / human_fix). nodeLabel: Function | Spec | Decision | Doc. " +
+        "One source raises one node by at most 0.25 net (it can give back all it took off); the answer then carries `blocked` and `blockedReason`. " +
+        "Lowering is not limited. `source` names who reports; all reports without it, here, on the command line and over REST, are one source. " +
+        "The name is not verified: this stops repetition, not impersonation.",
       inputSchema: {
         nodeId: z.string(),
         type: z.string(),
         nodeLabel: z.enum(CONFIDENCE_LABELS).optional(),
         weight: z.number().optional(),
+        source: z.string().optional(),
       },
       // Writes a confidence delta (sage/writer.ts's applyFeedback: `after =
       // clamp(before + delta(event))`) — cumulative, so NOT idempotent:
       // calling it twice with identical args changes the score twice.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ nodeId, type, nodeLabel, weight }) => {
+    async ({ nodeId, type, nodeLabel, weight, source: reporter }) => {
       try {
         const mapped = feedbackForEventType(type);
-        const update = await source.use((conn) =>
-          applyFeedback(
-            conn,
-            { nodeId, signal: mapped.signal, weight: weight ?? mapped.weight, source: "mcp" },
-            nodeLabel ?? "Function",
-          ),
-        );
+        const event: FeedbackEvent = { nodeId, signal: mapped.signal, weight: weight ?? mapped.weight };
+        event.source = sourceName(reporter); // reporter: MCP
+        const update = await source.use((conn) => applyFeedback(conn, event, nodeLabel ?? "Function"));
         return update ? ok(update) : fail(`node not found: ${nodeLabel ?? "Function"} ${nodeId}`);
       } catch (e) {
         return failFrom(e);
@@ -571,12 +603,13 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     },
   );
 
-  const relatedTool = server.registerTool(
+  server.registerTool(
     "related",
     {
       title: "Related nodes",
       description:
-        "Nodes structurally important around a seed id (seeded PageRank over all edge types) — crosses Function/Spec/Module/Decision. 'what's connected to X?'. " +
+        "Nodes that matter to a seed id, over all edge types — crosses Function/Spec/Module/Decision. 'what's connected to X?'. " +
+        "Ranked by seeded PageRank from the seed, divided by how many nodes each one is linked to, so what the seed is connected to comes before what is used from everywhere. " +
         "Needs a node id: to find the area of code a question is about, use `explore`. " +
         "The answer is `{ seedId, nodes, budget }`, the nodes in order of rank (nodes of equal rank by id). " +
         MAX_TOKENS_NOTE,
@@ -586,14 +619,8 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         limit: z.number().int().optional(),
         maxTokens: maxTokensInput,
       },
-      // readOnlyHint is FALSE, deliberately, despite this tool reading like a
-      // query: ranking installs the algo extension and builds a projected
-      // graph (both writes — see `read-only-commands.ts`'s module doc,
-      // XSPEC-374). Getting this wrong is exactly the trap DEC-115 called out
-      // annotations to guard against. It is also why a read-only server does
-      // not offer it (end of this function): it looks like a query, so it
-      // would be called on ids that exist and could only fail there.
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      // Plain MATCH queries and ranking in process (structural-memory/query.ts's related): no extension, no projected graph.
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ seedId, depth, limit, maxTokens }) => {
       try {
@@ -617,8 +644,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
   //
   // The one tool that takes a question instead of a name. It reads the graph with plain MATCH queries and the source
   // files named by the parse-health manifest, and writes nothing: `readOnlyHint: true` was set by reading `explore()`
-  // (code-graph/explore.ts), which deliberately does not call `related` (a writer: it installs the algo extension and
-  // builds a projected graph) and ranks in process instead. That is also why a read-only server can offer it.
+  // (code-graph/explore.ts), which ranks in process. That is also why a read-only server can offer it.
 
   server.registerTool(
     "explore",
@@ -872,12 +898,12 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     },
   );
 
-  // XSPEC-481 R3: on a read-only source the four tools above can only refuse, so they are not offered. A tool that is
+  // On a read-only source these three tools can only refuse, so they are not offered. A tool that is
   // listed and always answers "not available here" costs an assistant a call to find out; 0.13.0-beta.4 listed all
   // twelve and refused four. `remove()` takes a tool out of `tools/list` AND out of `tools/call` (an unlisted name
   // is "not found"); registering them first keeps their definitions in one place for the writable server.
   if (source.readOnly) {
-    for (const tool of [indexCode, indexDocs, ingestFeedback, relatedTool]) tool.remove();
+    for (const tool of [indexCode, indexDocs, ingestFeedback]) tool.remove();
   }
 
   return server;

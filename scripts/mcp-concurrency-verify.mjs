@@ -170,17 +170,22 @@ try {
   // success. `related` printed an I/O exception and exited 0 there.
   holder = await startHolder(true);
   const statuses = {};
-  for (const argv of [["index", proj, "--docs"], ["feedback", "test_fail", "a.ts#beta"], ["god-nodes"], ["communities"], ["related", "a.ts#beta"]]) {
+  for (const argv of [["index", proj, "--docs"], ["feedback", "test_fail", "a.ts#beta"], ["god-nodes"], ["communities"]]) {
     const r = egr(...argv);
     statuses[argv[0]] = r.status;
   }
   check(
-    "5c. with a read-only process holding the graph, egr index / feedback / god-nodes / communities / related all exit non-zero",
+    "5c. with a read-only process holding the graph, egr index / feedback / god-nodes / communities all exit non-zero",
     Object.values(statuses).every((c) => c !== 0 && c !== null),
     `exit codes: ${JSON.stringify(statuses)}`,
   );
   const readerWhileReader = egr("callers", "beta");
-  check("5d. a read-only egr command still works alongside a read-only holder", readerWhileReader.status === 0, readerWhileReader.out);
+  const relWhileReader = egr("related", "a.ts#beta");
+  check(
+    "5d. read-only egr commands (callers, related) still work alongside a read-only holder",
+    readerWhileReader.status === 0 && relWhileReader.status === 0 && relWhileReader.out.includes("related(a.ts#beta)"),
+    `${readerWhileReader.out}\n${relWhileReader.out}`,
+  );
   await stopHolder(holder);
   holder = undefined;
 

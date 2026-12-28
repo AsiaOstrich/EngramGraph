@@ -10,6 +10,7 @@ import { READ_ONLY_COMMANDS } from "../src/cli/read-only-commands.js";
 import { diffImpact } from "../src/cli/diff-impact.js";
 import { affectedTests, DEFAULT_AFFECTED_DEPTH } from "../src/cli/affected-tests.js";
 import { cmdAnchor } from "../src/cli/anchor.js";
+import { cmdDiagram } from "../src/cli/diagram.js";
 import type { ParseManifest } from "../src/code-graph/parse-manifest.js";
 import { explore } from "../src/code-graph/index.js";
 import {
@@ -22,6 +23,7 @@ import {
   cmdBlindspots,
   cmdSignatures,
   cmdRefsCheck,
+  cmdRelated,
 } from "../src/cli/run.js";
 
 /**
@@ -38,6 +40,8 @@ import {
  * every case I wrote used an absent id, so the write path was never reached.
  * It failed the first time a real node was passed to it — on the very spec
  * documenting this work, which is the only reason it was found before release.
+ * (`related` now ranks in process with plain MATCH queries and IS on the list;
+ * its case below passes a node that exists and asserts what it is linked to.)
  *
  * Hence two properties here, and the second is the one that matters:
  *
@@ -79,6 +83,10 @@ describe("read-only command list (XSPEC-374)", () => {
       `MATCH (f:Function {id: 'src/a.ts#alpha'}), (g:Function {id: 'src/a.ts#beta'})
        CREATE (f)-[:CALLS {confidence: 0.9}]->(g)`,
     );
+    // `diagram` draws calls between directories only, so one call has to cross one.
+    await seed.query(`CREATE (m:Module {id: 'lib/c.ts', path: 'lib/c.ts'})`);
+    await seed.query(`CREATE (f:Function {id: 'lib/c.ts#gamma', name: 'gamma', file: 'lib/c.ts', start_line: 1, end_line: 2, confidence: 0.6})`);
+    await seed.query(`MATCH (f:Function {id: 'lib/c.ts#gamma'}), (g:Function {id: 'src/a.ts#beta'}) CREATE (f)-[:CALLS {confidence: 0.5}]->(g)`);
     await seed.query(
       `MATCH (m:Module {id: 'src/a.ts'}), (s:Spec {id: 'SPEC-1'}) CREATE (m)-[:IMPLEMENTS]->(s)`,
     );
@@ -150,8 +158,10 @@ describe("read-only command list (XSPEC-374)", () => {
       const r = await cmdRefsCheck(c, [mdPath]);
       return r.items.some((it) => it.status === "present");
     },
+    // The seed exists and has neighbours: an absent id returns early and would prove nothing.
+    related: async (c) => (await cmdRelated(c, "SPEC-1")).some((n) => n.id === "src/a.ts"),
     // XSPEC-531: explore must reach its expansion and ranking on a graph that has nodes AND edges, on a read-only
-    // connection. It does not call `related`; if it ever did, this case raises the read-only refusal.
+    // connection. A write anywhere on that path raises the read-only refusal here.
     explore: async (c) => {
       const r = await explore(c, { topic: "where is alpha calling beta" });
       return r.status === "ok" && r.symbols.some((s) => s.name === "alpha") && r.symbols.some((s) => s.name === "beta") && r.callPaths.some((p) => p.includes("alpha → beta"));
@@ -162,6 +172,8 @@ describe("read-only command list (XSPEC-374)", () => {
       const r = await cmdAnchor(c, { path: gitRepo, manifestPath, manifest: diffManifest, dryRun: true });
       return r.status === "ok" && r.filesInGraph === 1 && r.blocks === 2 && r.bytesAdded > 0;
     },
+    // EGR-SPEC-001: the arrow read from the cross-directory CALLS edge, on a read-only connection.
+    diagram: async (c) => (await cmdDiagram(c, { manifestPath })).edges.some((e) => e.from === "lib" && e.to === "src"),
     // DEC-152 L1: the changed function is found, and its caller is read from the CALLS edge — on a read-only connection.
     "diff-impact": async (c) => {
       const r = await diffImpact(c, diffManifest, "HEAD", { repoDir: gitRepo, codeExts: [".ts"] });
@@ -196,24 +208,14 @@ describe("read-only command list (XSPEC-374)", () => {
     }
   });
 
-  it("excludes the three commands that write in order to read", async () => {
+  it("excludes the two commands that write in order to read", () => {
     // Regression pin with the reason attached: these rank nodes via the algo
     // extension, which must be INSTALLed, and a projected graph, which must be
     // CREATEd. Both are writes on a supposedly read-only path. If a future
     // change makes them projection-free they may join the list above — but
     // only by passing the case there, not by editing this expectation.
-    for (const cmd of ["god-nodes", "communities", "related"]) {
+    for (const cmd of ["god-nodes", "communities"]) {
       expect(READ_ONLY_COMMANDS.has(cmd)).toBe(false);
-    }
-
-    const { related } = await import("../src/structural-memory/query.js");
-    const conn = GraphConnection.open(dbPath, { readOnly: true });
-    try {
-      // Seed present on purpose. With an absent id this resolves to `[]` and
-      // proves nothing — the exact shape that let the defect ship.
-      await expect(related(conn, "SPEC-1")).rejects.toThrow(/read-only/i);
-    } finally {
-      await conn.close();
     }
   });
 });

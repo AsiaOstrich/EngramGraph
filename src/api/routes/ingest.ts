@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 
 import type { GraphConnection } from "../../graph-db/connection.js";
-import { applyFeedback, type ConfidenceLabel } from "../../sage/writer.js";
+import { applyFeedback, sourceName, type ConfidenceLabel } from "../../sage/writer.js";
+import type { FeedbackEvent } from "../../adapters/signal-source.js";
 import { feedbackForEventType } from "../../sage/evolution-loop.js";
 
 const CONFIDENCE_LABELS: ReadonlySet<string> = new Set(["Function", "Spec", "Decision", "Doc"]);
@@ -9,8 +10,9 @@ const CONFIDENCE_LABELS: ReadonlySet<string> = new Set(["Function", "Spec", "Dec
 /**
  * SAGE ingest route.
  *
- * `POST /graph/ingest { type, functionId | nodeId, nodeLabel?, weight? }`
- * applies a feedback event to a node's confidence and returns before/after.
+ * `POST /graph/ingest { type, functionId | nodeId, nodeLabel?, weight?, source? }`
+ * applies a feedback event to a node's confidence and returns before/after, and
+ * `blocked` / `blockedReason` when the source's limit held back part of a rise.
  */
 export function ingestRoute(conn: GraphConnection): Hono {
   const app = new Hono();
@@ -22,6 +24,7 @@ export function ingestRoute(conn: GraphConnection): Hono {
       functionId?: unknown;
       nodeLabel?: unknown;
       weight?: unknown;
+      source?: unknown;
     };
     try {
       body = (await c.req.json()) as typeof body;
@@ -39,6 +42,11 @@ export function ingestRoute(conn: GraphConnection): Hono {
     if (!type || !nodeId) {
       return c.json({ error: "type and functionId/nodeId are required" }, 400);
     }
+    // Refused rather than counted as unnamed: the caller did mean to name one.
+    const source = body.source ?? undefined; // null is how some clients leave a field out
+    if (source !== undefined && typeof source !== "string") {
+      return c.json({ error: "source must be a string" }, 400);
+    }
 
     // functionId is shorthand for a Function-labelled node.
     const label: ConfidenceLabel =
@@ -52,11 +60,9 @@ export function ingestRoute(conn: GraphConnection): Hono {
     const weight = typeof body.weight === "number" ? body.weight : mapped.weight;
 
     try {
-      const update = await applyFeedback(
-        conn,
-        { nodeId, signal: mapped.signal, weight, source: "ingest" },
-        label,
-      );
+      const event: FeedbackEvent = { nodeId, signal: mapped.signal, weight };
+      event.source = sourceName(source); // reporter: REST
+      const update = await applyFeedback(conn, event, label);
       if (!update) {
         return c.json({ error: `node not found: ${label} ${nodeId}` }, 404);
       }

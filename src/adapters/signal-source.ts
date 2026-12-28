@@ -18,7 +18,10 @@ export interface FeedbackEvent {
   nodeId: string;
   signal: FeedbackSignal;
   weight: number;
-  /** Optional free-form origin tag (e.g. "git", "vitest", "vibeops"). */
+  /**
+   * Optional name of who reports (e.g. "git", "vitest"). Each name may raise a node by at most 0.25 net; every event
+   * without one (absent, empty or only spaces) counts as the same source. It is not verified.
+   */
   source?: string;
 }
 

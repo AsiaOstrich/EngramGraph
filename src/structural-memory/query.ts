@@ -18,6 +18,9 @@
  * label with a plain per-table MATCH, the same pattern every other query
  * module in this repo already uses.
  *
+ * {@link related} is the exception: it reads with plain `MATCH` queries and ranks in process, so it needs no extension
+ * and runs on a read-only connection.
+ *
  * PageRank and Louvain do not have the same reach: PageRank traverses the
  * whole heterogeneous projected graph fine, but ryugraph's Louvain rejects
  * multi-label projections at runtime ("Louvain only supports operations on
@@ -37,12 +40,13 @@ import {
   currentBundledAlgo,
   missingBundledText,
 } from "./algo-extension.js";
-import { NODE_TABLES, REL_TABLES } from "../graph-db/schema.js";
+import { NODE_TABLES, REL_TABLES, REL_TABLE_DDL } from "../graph-db/schema.js";
+import { seededPageRank } from "./seeded-pagerank.js";
+import { NOISE_FACTOR, noiseKind, type NoiseKind } from "../code-graph/noise.js";
+import { isTestPath } from "../code-graph/test-path.js";
 
 const PROJECTED_GRAPH = "egr_structural";
 const FUNCTION_PROJECTED_GRAPH = "egr_structural_functions";
-const RELATED_PROJECTED_GRAPH = "egr_structural_related";
-const ALL_RELS_PATTERN = REL_TABLES.join("|");
 
 /** The property each node table exposes as its human-readable label. */
 const DISPLAY_PROPERTY: Record<string, string> = {
@@ -58,7 +62,10 @@ export interface GodNode {
   id: string;
   label: string;
   name: string;
+  /** PageRank share, already multiplied by {@link NOISE_FACTOR} when `noise` is set. */
   rank: number;
+  /** Set when the node was pushed down, with the reason (the rule `explore` uses). Absent for ordinary nodes. */
+  noise?: NoiseKind | "test-code";
 }
 
 export interface CommunityMember {
@@ -90,11 +97,6 @@ function clampDepth(depth: number): number {
   return Math.min(Math.max(Math.trunc(depth), 1), 10);
 }
 
-/** Escape a node id for interpolation into a Cypher string literal / IN-list. */
-function cypherString(value: string): string {
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-
 // `INSTALL ALGO` registers the extension at the process/binary level (not
 // connection-scoped) — repeating it on every connection is redundant and,
 // empirically, repeating it across many short-lived connections in one
@@ -104,7 +106,7 @@ function cypherString(value: string): string {
 let algoInstalled = false;
 
 /**
- * The three commands that need this extension, named so the error below can
+ * The commands that need this extension, named so the error below can
  * tell the reader which part of `egr` just became unavailable rather than
  * leaving them to work it out from a stack trace.
  */
@@ -114,7 +116,7 @@ const ALGO_OFFLINE_HELP = [
   `This is the only part of egr that reaches the network. INSTALL ALGO downloads`,
   `ryugraph's graph-algorithm extension from extension.ryugraph.io on first use;`,
   `every other command (index, callers, callees, top, impact, implementers,`,
-  `implemented-by, blindspots, signatures) works fully offline.`,
+  `implemented-by, related, blindspots, signatures) works fully offline.`,
   ``,
   `If this machine cannot reach that host, build the extension from the source`,
   `that ships inside ryugraph and drop it where ryugraph looks for it:`,
@@ -276,9 +278,29 @@ async function resolveNames(
 }
 
 /**
+ * The functions the shared noise rule pushes down, by id, with the reason. Test code is added here: `explore` leaves it
+ * out of its answer, this list keeps it and says so.
+ */
+async function noisyFunctions(conn: GraphConnection): Promise<Map<string, NoiseKind | "test-code">> {
+  // Every function is read and judged here: a list of ids in the query is slow in this engine (see linksAround).
+  const rows = await conn.query(`MATCH (f:Function) RETURN f.id AS id, f.name AS name, f.file AS file`);
+  const noisy = new Map<string, NoiseKind | "test-code">();
+  for (const r of rows) {
+    const file = typeof r.file === "string" ? r.file : null;
+    const kind = file !== null && isTestPath(file) ? "test-code" : noiseKind(String(r.name), file);
+    if (kind) noisy.set(String(r.id), kind);
+  }
+  return noisy;
+}
+
+/**
  * Highest-importance nodes across the whole graph (code + knowledge), ranked
  * by PageRank. This is graphify's "god_nodes" concept, but weighted by
  * importance (PageRank) rather than raw degree.
+ *
+ * A function with a generic name, in a build/tool file or in test code has its rank cut as in `explore` (`noise.ts`). That happens
+ * to the whole ranking, before the list is cut to `limit`: cut first and those names would only swap places among
+ * themselves.
  */
 export async function godNodes(
   conn: GraphConnection,
@@ -291,18 +313,23 @@ export async function godNodes(
   const rows = await conn.query(
     `CALL page_rank('${PROJECTED_GRAPH}', dampingFactor := $dampingFactor)
      RETURN node.id AS id, label(node) AS label, rank
-     ORDER BY rank DESC LIMIT ${lim}`,
+     ORDER BY rank DESC`,
     { dampingFactor },
   );
+  const noisy = await noisyFunctions(conn);
 
-  const refs = rows.map((r) => ({ id: String(r.id), label: String(r.label) }));
-  const names = await resolveNames(conn, refs);
+  const top = rows
+    .map((r) => {
+      const id = String(r.id);
+      const label = String(r.label);
+      const noise = label === "Function" ? noisy.get(id) : undefined;
+      return { id, label, rank: Number(r.rank) * (noise ? NOISE_FACTOR : 1), noise };
+    })
+    .sort((a, b) => b.rank - a.rank) // stable: equal ranks keep the engine's order
+    .slice(0, lim);
+  const names = await resolveNames(conn, top);
 
-  return rows.map((r) => {
-    const id = String(r.id);
-    const label = String(r.label);
-    return { id, label, name: names.get(id) ?? id, rank: Number(r.rank) };
-  });
+  return top.map(({ id, label, rank, noise }) => ({ id, label, name: names.get(id) ?? id, rank, ...(noise ? { noise } : {}) }));
 }
 
 /**
@@ -339,26 +366,121 @@ export async function communities(
 }
 
 /**
- * Nodes structurally important *around a specific seed* — an approximation
- * of personalized/seeded PageRank (the mechanism HippoRAG/DEC-028 uses for
- * query-time associative retrieval), built entirely from primitives this
- * repo already has rather than a hand-written iterative algorithm:
+ * How likely the walk in {@link related} is to follow a link rather than jump back to the seed. The same value `explore`
+ * uses.
+ */
+const RELATED_DAMPING = 0.85;
+
+/** What each relationship table joins, read from the schema's own DDL so the two cannot drift. */
+const REL_ENDS = REL_TABLE_DDL.map((ddl) => {
+  const [, rel, from, to] = /CREATE REL TABLE (\w+)\(FROM (\w+) TO (\w+)/.exec(ddl)!;
+  return { rel: rel!, from: from!, to: to! };
+});
+
+/** The longest id list {@link linksAround} hands the engine. */
+const MAX_IDS_IN_QUERY = 500;
+
+const neighbourKey = (id: string, label: string): string => `${label}\u0000${id}`;
+const idOfKey = (key: string): string => key.slice(key.indexOf("\u0000") + 1);
+const labelOfKey = (key: string): string => key.slice(0, key.indexOf("\u0000"));
+
+/**
+ * The nodes within `depth` links of the seed (any relationship type, either direction) and, for each of them, every
+ * distinct node of the WHOLE graph it is linked to. Keys are label plus id: two tables may hold the same id.
  *
- *   1. undirected BFS from the seed, across every relationship type, up to
- *      `depth` hops (same `MATCH ... *0..N` shape as {@link callers}, but
- *      unrestricted to one rel type — verified empirically that ryugraph's
- *      Cypher accepts a `|`-union of rel types in a variable-length pattern);
- *   2. a projected graph filtered down to just that neighbourhood's ids
- *      (`PROJECT_GRAPH` with a per-table `id IN [...]` predicate);
- *   3. global {@link godNodes}-style PageRank run *only* on that small
- *      subgraph, so importance is computed relative to the neighbourhood,
- *      not the whole graph.
+ * One query per relationship table, end and step, with the node table of both ends named. A list of more than
+ * {@link MAX_IDS_IN_QUERY} ids is not sent: the engine's `IN` is slow on a long list (measured: 68 s for 100,000 ids on
+ * 200,000 links), so the table is read whole, once, and picked from here.
  *
- * This is a coarser approximation than true personalized PageRank (a hard
- * depth cutoff instead of a graduated restart-probability decay), and it
- * still requires a concrete seed id — turning a free-text query into good
- * seed ids (HippoRAG's OpenIE + fact-reranking layer) is a separate,
- * unimplemented capability this function does not attempt.
+ * Keep the node table names: the engine
+ * answered a query that starts from a list of ids without naming the node table
+ * (`MATCH (a)-[...]-(b) WHERE a.id IN $ids`) with rows of other nodes, not the same rows each time (measured on
+ * ryugraph 25.9.1; `MATCH (n) WHERE n.id IN $ids` over several node tables did the same). {@link related} opens the
+ * graph read-only, so a graph made by an earlier egr is not brought up to date first and may lack a table; naming a
+ * table that is not there is an error.
+ */
+async function linksAround(
+  conn: GraphConnection,
+  seedId: string,
+  depth: number,
+): Promise<{ seeds: string[]; nodes: Set<string>; linked: Map<string, Set<string>> }> {
+  const tables = await conn.query(`CALL show_tables() RETURN name, type`);
+  const present = new Set(tables.filter((r) => String(r.type) === "REL").map((r) => String(r.name)));
+  const linked = new Map<string, Set<string>>();
+  const add = (a: string, b: string): void => {
+    let of = linked.get(a);
+    if (!of) linked.set(a, (of = new Set()));
+    of.add(b); // two nodes joined several ways are one link
+  };
+  const wholeTables = new Map<string, Array<Record<string, unknown>>>();
+  // Which table holds the seed is not asked: a link query for a table that does not hold it returns nothing.
+  let frontier = NODE_TABLES.map((label) => neighbourKey(seedId, label));
+  const nodes = new Set(frontier);
+  let seeds: string[] = [];
+  // The last round (level === depth) adds no node: it completes the links of the outer ones.
+  for (let level = 0; level <= depth && frontier.length > 0; level += 1) {
+    const idsOf = new Map<string, string[]>();
+    for (const key of frontier) {
+      const ids = idsOf.get(labelOfKey(key));
+      if (ids) ids.push(idOfKey(key));
+      else idsOf.set(labelOfKey(key), [idOfKey(key)]);
+    }
+    for (const { rel, from, to } of REL_ENDS) {
+      if (!present.has(rel)) continue;
+      for (const [end, label] of [["a", from], ["b", to]] as const) {
+        const ids = idsOf.get(label);
+        if (!ids) continue;
+        const links = `MATCH (a:${from})-[:${rel}]->(b:${to})`;
+        let rows: Array<Record<string, unknown>>;
+        if (ids.length <= MAX_IDS_IN_QUERY) {
+          rows = await conn.query(`${links} WHERE ${end}.id IN $ids RETURN a.id AS a, b.id AS b`, { ids });
+        } else {
+          let whole = wholeTables.get(rel);
+          if (!whole) wholeTables.set(rel, (whole = await conn.query(`${links} RETURN a.id AS a, b.id AS b`)));
+          const wanted = new Set(ids);
+          rows = whole.filter((r) => wanted.has(String(r[end])));
+        }
+        for (const r of rows) {
+          const a = neighbourKey(String(r.a), from);
+          const b = neighbourKey(String(r.b), to);
+          if (a === b) continue; // a function that calls itself
+          add(a, b);
+          add(b, a);
+        }
+      }
+    }
+    if (level === 0) seeds = frontier.filter((key) => linked.has(key));
+    if (level === depth) break;
+    const next: string[] = [];
+    for (const key of frontier) {
+      for (const other of linked.get(key) ?? []) {
+        if (nodes.has(other)) continue;
+        nodes.add(other);
+        next.push(other);
+      }
+    }
+    frontier = next;
+  }
+  for (const key of nodes) if (!linked.has(key)) nodes.delete(key); // the seed keys of the tables that do not hold it
+  return { seeds, nodes, linked };
+}
+
+/**
+ * Nodes that matter *to a specific seed*, across every relationship type:
+ *
+ *   1. take the nodes within `depth` links of the seed;
+ *   2. walk them at random, jumping back to the seed with probability 1-d (personalised PageRank, the same
+ *      {@link seededPageRank} `explore` uses), so what is close to the seed gets more of the walk;
+ *   3. divide each node's share by the number of nodes it is linked to in the whole graph.
+ *
+ * Step 3 is there because a walk's share grows with the number of links a node has, so a helper called from everywhere
+ * would beat what the seed is actually connected to. Divided by the links, the share says how strongly the node is tied
+ * to the seed for each link it has: a node that one of its own neighbours stands between and the seed always ranks below
+ * that neighbour.
+ *
+ * `rank` compares the nodes of one answer only; it is not a share that sums to 1.
+ *
+ * It needs a concrete seed id — turning a free-text question into seed ids is what `explore` does, not this.
  */
 export async function related(
   conn: GraphConnection,
@@ -369,50 +491,30 @@ export async function related(
   const d = clampDepth(depth);
   const lim = clampLimit(limit);
 
-  const neighborhood = await conn.query(
-    `MATCH (seed {id: $seedId})-[:${ALL_RELS_PATTERN}*0..${d}]-(n)
-     RETURN DISTINCT n.id AS id, label(n) AS label`,
-    { seedId },
-  );
-  if (neighborhood.length === 0) return []; // seed not found, or isolated with no neighbours
+  const { seeds, nodes, linked } = await linksAround(conn, seedId, d);
+  if (seeds.length === 0) return []; // not in the graph, or nothing around it
 
-  await ensureAlgoExtension(conn);
-  try {
-    await conn.execute(`CALL DROP_PROJECTED_GRAPH('${RELATED_PROJECTED_GRAPH}')`);
-  } catch (err) {
-    // ONLY "there is no such projection" is fine. This used to be a bare
-    // `catch {}`, which also swallowed a lock refusal or an I/O error from the
-    // very first write this command makes — the one place `related` could
-    // fail and carry on as if nothing had happened (XSPEC-457 R2). Measured
-    // message: "Projected graph <name> does not exists."
-    if (!/does not exist/i.test(err instanceof Error ? err.message : String(err))) throw err;
+  // Sorted before ranking: the engine's row order is not fixed, and floating-point sums depend on the order.
+  const keys = [...nodes].sort();
+  const edges: Array<[string, string, number]> = [];
+  for (const a of keys) {
+    for (const b of [...linked.get(a)!].sort()) if (a < b && nodes.has(b)) edges.push([a, b, 1]);
   }
+  const share = seededPageRank(keys, edges, new Map(seeds.map((s) => [s, 1])), RELATED_DAMPING);
 
-  const ids = neighborhood.map((r) => cypherString(String(r.id))).join(", ");
-  const nodeFilters = NODE_TABLES.map((t) => `'${t}': 'n.id IN [${ids}]'`).join(", ");
-  await conn.execute(
-    `CALL PROJECT_GRAPH('${RELATED_PROJECTED_GRAPH}', {${nodeFilters}}, [${REL_TABLES.map((t) => `'${t}'`).join(", ")}])`,
-  );
-
-  const rows = await conn.query(
-    `CALL page_rank('${RELATED_PROJECTED_GRAPH}')
-     RETURN node.id AS id, label(node) AS label, rank
-     ORDER BY rank DESC`,
-  );
-
-  const refs = rows.map((r) => ({ id: String(r.id), label: String(r.label) }));
-  const names = await resolveNames(conn, refs);
-
-  return rows
-    .map((r) => {
-      const id = String(r.id);
-      const label = String(r.label);
-      return { id, label, name: names.get(id) ?? id, rank: Number(r.rank) };
-    })
-    .filter((n) => n.id !== seedId) // the seed itself is not a "related" result
-    // Nodes of equal rank (the leaves of one function, say) came back in whatever order the engine produced them, which
-    // is not the same on every call. By rank, then id: "the first N" is the same N every time, which the MCP size limit
-    // (DEC-146) relies on when it keeps the top of this list whole and shows the next ones as locators.
+  const ranked = keys
+    .filter((key) => idOfKey(key) !== seedId) // the seed itself is not a "related" result
+    // Rounded so that nodes that are equal by the shape of the graph compare equal and fall through to the id.
+    .map((key) => ({
+      id: idOfKey(key),
+      label: labelOfKey(key),
+      rank: Number(((share.get(key) ?? 0) / linked.get(key)!.size).toPrecision(12)),
+    }))
+    // "The first N" is the same N every time, which the MCP size limit relies on when it keeps the top of this list
+    // whole and shows the next ones as locators.
     .sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .slice(0, lim);
+
+  const names = await resolveNames(conn, ranked);
+  return ranked.map((n) => ({ id: n.id, label: n.label, name: names.get(n.id) ?? n.id, rank: n.rank }));
 }

@@ -384,6 +384,17 @@ export interface QualifiedClass {
   node: Parser.SyntaxNode;
 }
 
+const extents = new WeakMap<Parser.SyntaxNode, { start: number; end: number }>();
+/**
+ * Where a node starts and ends, asked of the parser once: every read of `startIndex` or `endIndex` is a call into native
+ * code, and the two searches below compare each definition with each other one and with each call of the file.
+ */
+export function extentOf(node: Parser.SyntaxNode): { start: number; end: number } {
+  let extent = extents.get(node);
+  if (!extent) extents.set(node, (extent = { start: node.startIndex, end: node.endIndex }));
+  return extent;
+}
+
 /**
  * Reconstruct the old walker's `scopeStack`-qualified function ids from a
  * flat batch of definition captures, using byte-range containment: A is an
@@ -399,7 +410,8 @@ export interface QualifiedClass {
  * Cost: this is O(n²) in the number of definitions per file (each
  * definition scans every other one for containment), vs. the old walker's
  * O(n) single pass — an accepted tradeoff for one file's worth of
- * definitions (hundreds, not the tens of thousands where O(n²) would bite).
+ * definitions (hundreds, not the tens of thousands where O(n²) would bite),
+ * as long as a comparison is two numbers: see {@link extentOf}.
  */
 export function qualifyFunctions(
   filePath: string,
@@ -407,14 +419,12 @@ export function qualifyFunctions(
 ): { functions: QualifiedFunction[]; classes: QualifiedClass[]; scopePath(node: Parser.SyntaxNode): string } {
   function ancestorsOf(target: Parser.SyntaxNode): DefinitionCapture[] {
     const ancestors: DefinitionCapture[] = [];
+    const own = extentOf(target);
     for (const candidate of definitions) {
       if (candidate.node === target) continue;
-      const contains =
-        candidate.node.startIndex <= target.startIndex &&
-        candidate.node.endIndex >= target.endIndex;
-      const strictlyLarger =
-        candidate.node.startIndex < target.startIndex ||
-        candidate.node.endIndex > target.endIndex;
+      const around = extentOf(candidate.node);
+      const contains = around.start <= own.start && around.end >= own.end;
+      const strictlyLarger = around.start < own.start || around.end > own.end;
       if (contains && strictlyLarger) ancestors.push(candidate);
     }
     // outermost → innermost (mirrors scopeStack push order during the walk)
@@ -469,9 +479,11 @@ export function findEnclosingFunction(
 ): QualifiedFunction | null {
   let best: QualifiedFunction | null = null;
   let bestSize = Infinity;
+  const at = extentOf(site);
   for (const fn of functions) {
-    if (fn.node.startIndex <= site.startIndex && site.endIndex <= fn.node.endIndex) {
-      const size = fn.node.endIndex - fn.node.startIndex;
+    const own = extentOf(fn.node);
+    if (own.start <= at.start && at.end <= own.end) {
+      const size = own.end - own.start;
       if (size < bestSize) {
         best = fn;
         bestSize = size;

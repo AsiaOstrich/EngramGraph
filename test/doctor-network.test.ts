@@ -135,12 +135,12 @@ describe("XSPEC-457 R3: egr doctor on a machine whose ryugraph has no extension 
     bare = { ...built, cli: join(bareDir, "dist", "cli", "index.js") };
   });
 
-  it("says god-nodes, communities and related need network when ryugraph has no extension file and its cache is empty", () => {
+  it("says god-nodes and communities need network when ryugraph has no extension file and its cache is empty", () => {
     if (!RYU_PLATFORM_DIR[KEY]) return; // cache directory name unknown here: covered by the "cannot be determined" arm
     const d = doctor(bare!.cli, emptyHome);
     expect(d.algo.source).toBe("download");
     expect(d.networkStatus).toBe("needed");
-    expect(d.networkCommands).toEqual(["god-nodes", "communities", "related"]);
+    expect(d.networkCommands).toEqual(["god-nodes", "communities"]);
   });
 
   it("says no command needs network when ryugraph's cache already holds the extension", () => {

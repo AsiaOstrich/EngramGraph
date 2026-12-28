@@ -23,7 +23,7 @@ export function olderCallRulesNotice(manifest: ParseManifest | null): { roots: s
   const command = (root: string): string => ["egr index", shellQuote(root), ...(manifest?.runs[root]?.exclude ?? []).map((g) => `--exclude ${shellQuote(g)}`)].join(" ");
   return {
     roots,
-    detail: `this graph was indexed by an older egr, which could link a Python, TypeScript or JavaScript call to a method of the same name in another class; ${roots.length} indexed director${roots.length === 1 ? "y has" : "ies have"} to be indexed again`,
+    detail: `this graph was indexed by an older egr, which could link a call to a function of the same name that the call cannot mean (a method of another class, a function private to another file, a function in another language); ${roots.length} indexed director${roots.length === 1 ? "y has" : "ies have"} to be indexed again`,
     fix: roots.map(command).join("; "),
   };
 }

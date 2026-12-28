@@ -511,6 +511,110 @@ export function resolveImportedClass(ix: ImportIndex, from: FileFacts, name: str
   return definitionOf(module ? lookupExport(ix, module, last, 0, new Set(), true) : undefined);
 }
 
+// -- which modules a file has in hand --------------------------------------------------------------------------------
+
+/**
+ * True when the file imports the module `target`, itself or through modules that pass it on (`export * from`,
+ * `export { x } from`), or by a path alias that can stand for it. A yes keeps a link, so doubt answers yes.
+ */
+export function importsModule(ix: ImportIndex, from: FileFacts, target: FileFacts): boolean {
+  const seen = new Set<FileFacts>();
+  const reaches = (module: FileFacts, spec: string, depth: number): boolean => {
+    if (isByName(spec)) return filesByTail(ix, spec).includes(target);
+    const next = resolveModule(ix, module, spec);
+    if (!next) return false;
+    if (next === target) return true;
+    if (seen.has(next) || depth >= MAX_REEXPORT_DEPTH) return false;
+    seen.add(next);
+    const passed = new Set(next.exports ?? []);
+    return (next.bindings ?? []).some((b) => (b[0] === "*" || passed.has(b[0])) && reaches(next, b[1], depth + 1));
+  };
+  return (from.bindings ?? []).some((b) => reaches(from, b[1], 0)) || (from.loads ?? []).some((spec) => reaches(from, spec, 0));
+}
+
+// -- what backs a link between two files -----------------------------------------------------------------------------
+
+/**
+ * What the source says about a call from one file into another (EGR-SPEC-001 R2).
+ *
+ *  - `yes`: the file imports the other one, by a path or a module name that resolves to it, itself or through modules
+ *    that pass the name on;
+ *  - `possible`: something could stand for it and the source alone does not say: a path alias or a package name whose end
+ *    is the file's path, a name that cannot be traced through a module that also passes the file on, a Python
+ *    `import a.b` that does not resolve to one file;
+ *  - `no`: the language needs an import for this and none was found;
+ *  - `not-applicable`: the language needs none (Java, Go, C#, ...), or its imports are not read by egr.
+ */
+export type ImportEvidence = "yes" | "possible" | "no" | "not-applicable";
+
+/** Whether `target` is `module` or something `module` passes on whole: `export * from`, `export { x } from`, a package `__init__.py`. */
+function passesOn(ix: ImportIndex, module: FileFacts, target: FileFacts, seen: Set<FileFacts> = new Set(), depth = 0): boolean {
+  if (module === target) return true;
+  if (seen.has(module) || depth >= MAX_REEXPORT_DEPTH) return false;
+  seen.add(module);
+  const python = importFamilyOf(module.language) === "python";
+  const package_ = python && posix.basename(module.path) === "__init__.py";
+  const passed = new Set(module.exports ?? []);
+  return (module.bindings ?? []).some((b) => {
+    if (!(b[0] === "*" || package_ || (!python && passed.has(b[0])))) return false;
+    const next = resolveModule(ix, module, b[1]);
+    if (next && passesOn(ix, next, target, seen, depth + 1)) return true;
+    const sub = python && b[2] !== "" && b[2] !== "*" ? resolveModule(ix, module, joinSpec(b[1], b[2])) : undefined;
+    return !!sub && passesOn(ix, sub, target, seen, depth + 1);
+  });
+}
+
+/** Whether a Python module name that did not resolve can still be `target`: `a.b` and a file `.../a/b.py`. */
+function couldName(target: FileFacts, spec: string): boolean {
+  if (spec.startsWith(".") || !spec.includes(".")) return false;
+  const stem = target.path.replace(/\.py$/, "").replace(/\/__init__$/, "");
+  const tail = spec.replace(/\./g, "/");
+  return stem === tail || stem.endsWith(`/${tail}`);
+}
+
+/** See {@link ImportEvidence}. Unlike {@link importsModule}, a doubt is not answered `yes`. */
+export function importEvidenceOf(ix: ImportIndex, from: FileFacts, target: FileFacts): ImportEvidence {
+  const family = importFamilyOf(from.language);
+  if (family === undefined || importFamilyOf(target.language) !== family) return "not-applicable";
+  let possible = false;
+  /** One import statement: the module as written, and the name taken from it (`""` / `"*"`: the whole module). */
+  const asked = (spec: string, name: string): boolean => {
+    if (family === "ecmascript" && isByName(spec)) {
+      possible ||= filesByTail(ix, spec).some((hit) => passesOn(ix, hit, target));
+      return false;
+    }
+    // `from pkg import sub` names a module of the package
+    if (family === "python" && name !== "" && name !== "*" && resolveModule(ix, from, joinSpec(spec, name)) === target) return true;
+    const module = resolveModule(ix, from, spec);
+    if (!module) {
+      possible ||= family === "python" && (couldName(target, spec) || (ix.pythonModules.get(spec) ?? []).includes(target));
+      return false;
+    }
+    if (module === target) return true;
+    if (name === "" || name === "*") return passesOn(ix, module, target);
+    const hit = lookupExport(ix, module, name, 0, new Set(), true);
+    if (!hit) {
+      possible ||= passesOn(ix, module, target);
+      return false;
+    }
+    return hit.kind === "module" ? passesOn(ix, hit.file, target) : hit.file === target;
+  };
+  for (const b of from.bindings ?? []) if (asked(b[1], b[2].startsWith("=") ? "" : b[2])) return "yes";
+  for (const spec of from.loads ?? []) if (asked(spec, "")) return "yes";
+  // `import a.b` is bound as `a` alone; the whole dotted name is kept apart
+  for (const spec of from.dottedImports ?? []) if (asked(spec, "")) return "yes";
+  return possible ? "possible" : "no";
+}
+
+/**
+ * True when the file binds `name` by an import of a module that is, or by its name can be, one of the project's files; or,
+ * in Python, takes everything `target` has (`from turtle import *`), which can be methods of an object it made.
+ */
+export function importsFromProject(ix: ImportIndex, from: FileFacts, target: FileFacts, name: string): boolean {
+  if (from.language === "python" && (from.bindings ?? []).some(([local, spec]) => local === "*" && resolveModule(ix, from, spec) === target)) return true;
+  return (from.bindings ?? []).some(([local, spec]) => local === name && (resolveModule(ix, from, spec) !== undefined || (importFamilyOf(from.language) === "ecmascript" && isByName(spec) && filesByTail(ix, spec).length > 0)));
+}
+
 // -- the call -------------------------------------------------------------------------------------------------------
 
 /**

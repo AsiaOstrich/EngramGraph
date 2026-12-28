@@ -26,7 +26,7 @@ import {
   implementers,
   implementedSpecs,
   NotInGraphError,
-  requireFunction,
+  resolveFunction,
   requireNode,
   requireSpec,
   refuseOtherKind,
@@ -41,6 +41,8 @@ import { readScipIndex } from "../code-graph/providers/scip/scip-reader.js";
 import { ingestScipIndex, type ScipIngestStats, type ScipSourceFile } from "../code-graph/providers/scip/scip-ingest.js";
 import { indexKnowledgeDocs, impactAnalysis, lintKnowledgeDocs, type KnowledgeIndexResult, type KnowledgeDoc, type LintReport } from "../knowledge-graph/index.js";
 import { applyFeedback, feedbackForEventType, topByConfidence, type ConfidenceLabel } from "../sage/index.js";
+import { sourceName } from "../sage/writer.js";
+import type { FeedbackEvent } from "../adapters/signal-source.js";
 import { godNodes, communities, related, type GodNode, type CommunityMember, type RelatedNode } from "../structural-memory/index.js";
 import {
   allFiles,
@@ -77,6 +79,7 @@ import { assignIds, type IdAssignment } from "../code-graph/root-ids.js";
 import { goneModuleIds, pruneModules, pruneStaleInFiles, type PruneStats, type StaleStats } from "../code-graph/prune.js";
 import { walkFiles, summarizeUnindexed, type ExcludedByPattern, type UnindexedSummary } from "./walk.js";
 import { compileExcludes, type ExcludeMatcher } from "./exclude.js";
+import { recordImportEvidence } from "../code-graph/import-evidence.js";
 import { msysPathConversionHint } from "./index-hints.js";
 import { canonicalFilePath, toPosixPath } from "../code-graph/path-utils.js";
 import { checkRefs, type RefCheckResult } from "./refs-check.js";
@@ -793,6 +796,8 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // The facts + token this run leaves as the root's incremental state. An `--incremental` run sets it (and says what it did
   // in `incremental`); so does a plain full index (dev-platform #503), which has no summary of its own to print.
   let remembered: { facts: DetailedProjectExtraction["facts"]; token: string } | undefined;
+  // The facts of every file of this run, parsed or reused: what the import evidence is read from.
+  let allFacts: DetailedProjectExtraction["facts"] = [];
   // The fragment of a run that parsed EVERY file (a full index, or an `--incremental` that fell back to one): it is the
   // whole truth about what tree-sitter finds in the root, so what the graph holds for these files beyond it is stale (#509).
   let wholeFragment: GraphFragment | undefined;
@@ -812,6 +817,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     ({ parseHealth, droppedCalls, ...code } = r.extraction);
     incremental = { summary: r.summary, facts: r.extraction.facts, token: r.token };
     remembered = { facts: r.extraction.facts, token: r.token };
+    allFacts = r.extraction.facts;
     if (r.summary.mode === "full") wholeFragment = r.extraction.fragment;
   } else {
     // A full index leaves the incremental state too (dev-platform #503). It used to go through `indexProject`, which keeps
@@ -835,6 +841,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     } = extractProjectDetailed(idFiles, { hash: true, root });
     await writeFragment(conn, fragment);
     wholeFragment = fragment;
+    allFacts = facts;
     parseHealth = health;
     droppedCalls = dropped;
     code = stats;
@@ -926,7 +933,9 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // near them) and stay out of the summary `--json` prints, where they would only be bulk.
   const skippedForManifest = code.skippedLanguages;
   result.code = { ...code, skippedLanguages: code.skippedLanguages.map(({ dirs: _dirs, ...rest }) => rest) };
-  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt, droppedCalls, skippedForManifest);
+  // After the pruning and the SCIP overlay, so that it covers the edges the graph ends with (EGR-SPEC-001 R2).
+  const importEvidence = opts.manifestPath ? await recordImportEvidence(conn, allFacts, root) : undefined;
+  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt, droppedCalls, skippedForManifest, importEvidence);
   if (opts.manifestPath) {
     try {
       writeManifest(opts.manifestPath, nextManifest);
@@ -961,8 +970,15 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
  * and the answer says so — `scope.mergedDefinitions` and `scope.definitions`.
  */
 export interface CallQueryAnswer extends DefinitionScope {
+  /** The function name the answer is for. */
   symbol: string;
   rows: CallNode[];
+  /** What was asked, when it is not `symbol` (`Class.method`, or a near name). */
+  requestedSymbol?: string;
+  /** True when no function has the requested name and the answer is for the one near name. */
+  substituted?: boolean;
+  /** A sentence that must be shown with the answer. */
+  note?: string;
 }
 
 async function callQuery(
@@ -970,23 +986,30 @@ async function callQuery(
   symbol: string,
   depth: number,
   file: string | undefined,
-  ask: (stored: string | undefined) => Promise<CallNode[]>,
+  ask: (name: string, stored: string | undefined, ids: string[] | undefined) => Promise<CallNode[]>,
 ): Promise<CallQueryAnswer> {
-  await requireFunction(conn, symbol);
+  const { name, ids, requested, substituted, note } = await resolveFunction(conn, symbol, file);
   // A --file that names none of the definitions throws here (exit 1): it is a
   // question about a definition that is not there, not an empty list of callers.
-  const scope = await definitionScope(conn, symbol, file);
-  return { symbol, ...scope, rows: await ask(scope.file) };
+  const scope = await definitionScope(conn, name, file, ids, substituted ? name : symbol);
+  return {
+    symbol: name,
+    ...(requested !== undefined ? { requestedSymbol: requested } : {}),
+    ...(substituted ? { substituted } : {}),
+    ...(note !== undefined ? { note } : {}),
+    ...scope,
+    rows: await ask(name, scope.file, ids),
+  };
 }
 
 /** `egr callers <symbol> [--depth N] [--file <path>]`, with the definitions the answer combines. */
 export function cmdCallersAnswer(conn: GraphConnection, symbol: string, depth = 1, file?: string): Promise<CallQueryAnswer> {
-  return callQuery(conn, symbol, depth, file, (stored) => callers(conn, symbol, depth, stored));
+  return callQuery(conn, symbol, depth, file, (name, stored, ids) => callers(conn, name, depth, stored, ids));
 }
 
 /** `egr callees <symbol> [--depth N] [--file <path>]`, with the definitions the answer combines. */
 export function cmdCalleesAnswer(conn: GraphConnection, symbol: string, depth = 1, file?: string): Promise<CallQueryAnswer> {
-  return callQuery(conn, symbol, depth, file, (stored) => callees(conn, symbol, depth, stored));
+  return callQuery(conn, symbol, depth, file, (name, stored, ids) => callees(conn, name, depth, stored, ids));
 }
 
 /** The caller rows of {@link cmdCallersAnswer}. */
@@ -1037,20 +1060,19 @@ export async function cmdImpact(conn: GraphConnection, nodeId: string, maxHops =
   return impactAnalysis(conn, nodeId, maxHops);
 }
 
-/** `egr feedback <type> <node-id> [--label L]`. A node that is not there throws (it used to print and exit 0). */
+/** `egr feedback <type> <node-id> [--label L] [--source NAME]`. A node that is not there throws (it used to print and exit 0). */
 export async function cmdFeedback(
   conn: GraphConnection,
   type: string,
   nodeId: string,
   label: ConfidenceLabel = "Function",
   weight?: number,
+  source?: string,
 ) {
   const mapped = feedbackForEventType(type);
-  const update = await applyFeedback(
-    conn,
-    { nodeId, signal: mapped.signal, weight: weight ?? mapped.weight, source: "cli" },
-    label,
-  );
+  const event: FeedbackEvent = { nodeId, signal: mapped.signal, weight: weight ?? mapped.weight };
+  event.source = sourceName(source); // reporter: --source
+  const update = await applyFeedback(conn, event, label);
   if (!update) throw new NotInGraphError("node", nodeId, [], label);
   return update;
 }
@@ -1137,7 +1159,7 @@ export function shapeCommunities(
   };
 }
 
-/** `egr related <node-id> [--depth N] [--limit N]` — seed-anchored ranking (DEC-028 L4a). */
+/** `egr related <node-id> [--depth N] [--limit N]` — seed-anchored ranking. Reads only. */
 export async function cmdRelated(conn: GraphConnection, seedId: string, depth = 2, limit = 10): Promise<RelatedNode[]> {
   const rows = await related(conn, seedId, depth, limit);
   // `related` answers [] for both "no such seed" and "a seed with nothing around
@@ -1477,7 +1499,7 @@ export interface DoctorResult {
    * (the commands are still listed in `networkCommands` as the ones affected).
    */
   networkStatus: "none" | "needed" | "undetermined";
-  /** Where the ALGO extension (god-nodes, communities, related) comes from on this machine. */
+  /** Where the ALGO extension (god-nodes, communities) comes from on this machine. */
   algo: AlgoSource;
 }
 
@@ -1539,7 +1561,7 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
   const older = olderCallRulesNotice(manifest);
   if (older) problems.push({ kind: "graph-older-call-rules", ...older });
 
-  // Read the same resolver the three commands use, instead of restating a list
+  // Read the same resolver those commands use, instead of restating a list
   // (XSPEC-457 R3): the list said "needs network" on machines where it never did.
   const algo = describeAlgoSource(algoDeps);
   const local = algo.source === "bundled-package" || algo.source === "user-cache";

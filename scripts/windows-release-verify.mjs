@@ -199,7 +199,7 @@ async function main() {
     const lockNoise = /lock|busy|EBUSY|could not set lock/i.test(i2.out);
     record("4b write while MCP holds the graph", i2.status === 0 && !lockNoise, `exit ${i2.status}${lockNoise ? ", lock text in output" : ""}`, i2.out);
 
-    // Step 5 — a write-requiring query from the terminal returns real neighbours.
+    // Step 5 — the ranking query from the terminal returns real neighbours.
     const rel = egr(["related", seed, "--depth", "2", "--limit", "10"]);
     const neighbours = rel.stdout.split("\n").filter((l) => /^\s+\S/.test(l) && !/\(none\)/.test(l));
     record("5 related from the terminal", rel.status === 0 && neighbours.length > 0, `${neighbours.length} neighbour line(s)`, rel.out);
@@ -213,23 +213,28 @@ async function main() {
     record("5b god-nodes offline", gn.status === 0 && /rank/.test(gn.stdout) && newFiles.length === 0,
       `exit ${gn.status}; new files under ~/.ryu: ${newFiles.length}`, `${gn.out}${newFiles.length ? `\n[new]\n${newFiles.join("\n")}` : ""}`);
 
-    // Step 6 — the MCP `related` tool must not work through the read-only server. It can fail in two ways, and
-    // both are a pass: releases up to 0.13.0-beta.4 list the tool and REFUSE the call (isError + the refusal
-    // phrase); from beta.5 (XSPEC-481 R3) the tool is not offered at all and calling it is an error. What is
-    // never a pass: the tool is listed and answers, or it is not listed and the call still succeeds.
-    // This script judges released packages too (`latest` is 0.12.x), so it has to understand both.
+    // Step 6 — the MCP `related` tool on the read-only server. This script judges released packages too, so it
+    // accepts the three shapes releases have had, told apart by what the server itself says:
+    //   - listed with `readOnlyHint: true` (current): it only reads, so the call must succeed;
+    //   - listed without it (up to 0.13.0-beta.4): it writes, so the call must be REFUSED (isError + the phrase);
+    //   - not listed (0.13.0-beta.5 to 0.19.0): calling it must be an error.
     const listed = await mcp.request("tools/list", {});
-    const offers = (listed.result?.tools ?? []).some((t) => t.name === "related");
+    const tool = (listed.result?.tools ?? []).find((t) => t.name === "related");
+    const offers = tool !== undefined;
+    const reads = tool?.annotations?.readOnlyHint === true;
     const call = await mcp.request("tools/call", { name: "related", arguments: { seedId: seed } });
     const text = JSON.stringify(call.result ?? call.error ?? {});
+    const answered = call.error === undefined && call.result?.isError !== true && text.includes("seedId");
     const refused = isReadOnlyRefusal(call.result);
     const failedUnoffered = !offers && (call.error !== undefined || call.result?.isError === true);
     record(
-      "6 MCP related is not usable here (refused, or not offered)",
-      offers ? refused : failedUnoffered,
-      offers
-        ? `listed in tools/list; read-only refusal expected (isError + the refusal phrase): ${refused ? "got it" : "did not get it"}`
-        : `not listed in tools/list; calling it ${failedUnoffered ? "failed" : "SUCCEEDED"}`,
+      "6 MCP related answers, or (writer releases) is refused or not offered",
+      reads ? answered : offers ? refused : failedUnoffered,
+      reads
+        ? `listed in tools/list as read-only; calling it ${answered ? "answered" : "did NOT answer"}`
+        : offers
+          ? `listed in tools/list; read-only refusal expected (isError + the refusal phrase): ${refused ? "got it" : "did not get it"}`
+          : `not listed in tools/list; calling it ${failedUnoffered ? "failed" : "SUCCEEDED"}`,
       text,
     );
   } catch (e) {

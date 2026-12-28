@@ -26,9 +26,15 @@ const REAL_PREBUILT = join(ROOT, "node_modules", "ryugraph", "prebuilt");
 let tree: string;
 let prebuilt: string;
 
-function gate(root: string, script: string = SCRIPT) {
-  const r = spawnSync(process.execPath, [script, "--root", root], { encoding: "utf8" });
-  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+/**
+ * How long one child process may take. `spawnSync` blocks this worker, so the test timeout cannot fire while it waits: a
+ * child that never ends would hold the whole run until the CI job is cut off, with no word on which test it was.
+ */
+const CHILD_LIMIT = { timeout: 60_000, killSignal: "SIGKILL" } as const;
+
+function gate(root: string, script: string = SCRIPT, limit: { timeout: number; killSignal: "SIGKILL" } = CHILD_LIMIT) {
+  const r = spawnSync(process.execPath, [script, "--root", root], { encoding: "utf8", ...limit });
+  return { status: r.status, out: `${r.stdout}${r.stderr}${r.error ? `\n${r.error.message}` : ""}` };
 }
 
 /** Every package the gate reads under `node_modules/<pkg>/prebuilds/` (the grammars and the tree-sitter core). */
@@ -96,8 +102,8 @@ afterAll(() => {
 
 describe("prebuilt architecture gate (issue #63)", () => {
   it("[prebuilt-arch-npm-script-clean-tree] npm run check:prebuilt-arch passes on the real installed engine, and CI and the release job run it after its own self-test", () => {
-    const r = runNpm(["run", "--silent", "check:prebuilt-arch"], { cwd: ROOT });
-    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    const r = runNpm(["run", "--silent", "check:prebuilt-arch"], { cwd: ROOT, ...CHILD_LIMIT });
+    expect(r.status, `${r.stdout}${r.stderr}${r.error ?? ""}`).toBe(0);
     // The ruler read real headers: each platform file reports the format and CPU its name declares.
     expect(r.stdout).toMatch(/ryujs-linux-arm64\.node\s+elf\/arm64/);
     expect(r.stdout).toMatch(/ryujs-linux-x64\.node\s+elf\/x64/);
@@ -119,8 +125,8 @@ describe("prebuilt architecture gate (issue #63)", () => {
   });
 
   it("[prebuilt-arch-self-test] the gate's own self-test passes", () => {
-    const r = runNpm(["run", "--silent", "check:prebuilt-arch:self-test"], { cwd: ROOT });
-    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    const r = runNpm(["run", "--silent", "check:prebuilt-arch:self-test"], { cwd: ROOT, ...CHILD_LIMIT });
+    expect(r.status, `${r.stdout}${r.stderr}${r.error ?? ""}`).toBe(0);
   });
 
   it("[prebuilt-arch-red-x64-under-arm64-name] the real x86-64 binary under the linux-arm64 name (the #63 defect) turns the gate red, and restoring it turns it green", () => {
@@ -285,6 +291,19 @@ describe("prebuilt architecture gate (issue #63)", () => {
     const r = gate(tree);
     expect(r.status, r.out).toBe(2);
     expect(r.out).toContain("tree-sitter-go");
+  });
+
+  it("[prebuilt-arch-child-that-never-ends] a gate process that never ends is cut off and reported, not waited for", () => {
+    const dir = mkdtempSync(join(tmpdir(), "egr-prebuilt-arch-stuck-"));
+    try {
+      const stuck = join(dir, "stuck.mjs");
+      writeFileSync(stuck, "setInterval(() => {}, 1000);\n");
+      const r = gate(dir, stuck, { ...CHILD_LIMIT, timeout: 1_000 });
+      expect(r.status).toBeNull();
+      expect(r.out).toContain("ETIMEDOUT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("[prebuilt-arch-unmeasurable-is-not-a-pass] no engine installed, or no .node files in it, exits 2 — not 0", () => {

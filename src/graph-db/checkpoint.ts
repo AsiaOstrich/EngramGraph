@@ -15,8 +15,8 @@
  *
  * ## A lock refusal is not a warning
  *
- * Several commands finish without touching the file (`related` on a seed with no
- * neighbours, `god-nodes` on an empty graph). Their CHECKPOINT is the first statement
+ * Several commands finish without touching the file (`god-nodes` on an empty graph,
+ * for one). Their CHECKPOINT is the first statement
  * that needs the write lock, so a lock refusal surfaces here and nowhere else
  * (XSPEC-457 R2, reported on Windows: exit status 0 while the engine printed the
  * refusal). That error is rethrown. Any other failure (disk full, I/O error) happens

@@ -104,10 +104,6 @@ describe("MCP diagnostics tools (XSPEC-373 B6)", () => {
     // finds in `tools/list`), and the server `instructions` name the CLI
     // command that does each job.
     //
-    // `related` is in this list although it reads like a query: ranking
-    // installs the algo extension and builds a projected graph. The graph below
-    // has a real node, so a server that DID offer `related` would reach its
-    // write path here instead of returning [] for an unknown id.
     const conn = GraphConnection.open(join(dir, "ro.db"));
     await initSchema(conn);
     await conn.query(`CREATE (s:Spec {id: 'SPEC-1', title: 'Real', confidence: 0.9})`);
@@ -123,7 +119,6 @@ describe("MCP diagnostics tools (XSPEC-373 B6)", () => {
       ["index_code", { files: [] }, "egr index <dir>"],
       ["index_docs", { docs: [] }, "egr index <dir> --docs"],
       ["ingest_feedback", { nodeId: "x", type: "test_pass" }, "egr feedback <type> <node-id>"],
-      ["related", { seedId: "SPEC-1" }, "egr related <seed-id>"],
     ] as const;
     const instructions = client.getInstructions() ?? "";
     for (const [tool, args, cli] of writing) {
@@ -134,7 +129,8 @@ describe("MCP diagnostics tools (XSPEC-373 B6)", () => {
       expect(res.content[0]!.text).toMatch(/not found/i);
       expect(instructions, `the instructions do not name the command for ${tool}`).toContain(cli);
     }
-    expect(offered).toHaveLength(11); // the nine that read the graph or its manifest (incl. `explore`, XSPEC-531), `cochange` (XSPEC-514 R2), which reads git, and `lint` (DEC-140), which reads documents
+    expect(offered).toContain("related"); // reads with plain MATCH queries
+    expect(offered).toHaveLength(12); // the ten that read the graph or its manifest (incl. `explore`), `cochange`, which reads git, and `lint`, which reads documents
   });
 
   it("doctor answers without a manifest, and without opening the graph", async () => {

@@ -95,7 +95,7 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
   earlier egr, or only ever a `[[ref]]` stub, or written by MCP `index_docs`,
   which is given no path) is overwritten without a warning. The first `egr`
   command of this version that opens a graph made by an earlier one **for
-  writing** (for example `index`, `feedback`, `related`, `god-nodes`; read-only
+  writing** (for example `index`, `feedback`, `god-nodes`; read-only
   queries and the MCP server never migrate) adds the two columns in place and
   keeps a one-time backup beside it (`<graph>.pre-migration-backup`), as with
   every column added before. Next to the backup sits a small
@@ -191,7 +191,8 @@ only the `supersedes` field makes a `SUPERSEDES` edge).
     longer made; see "Inside a file that stays" below; since 0.17). So,
     whatever order you run them in, full index, edit or delete, full index,
     `--incremental` ends with the graph `egr index <dir> --clean` gives
-    (`egr callers` on a deleted function exits 1, `no function named`), and the
+    (`egr callers` on a deleted function exits 1, `no function named`,
+    unless a near name is answered instead, which the first line says), and the
     state the full index writes does not remember what was removed. Two cases
     still need `--clean`:
     - A file deleted while a full index of an older egr ran after the deletion:
@@ -361,7 +362,66 @@ one definition — `obj.render()` on a variable, two conflicting imports, a
 `tsconfig` path alias, a TypeScript package — the call stays `ambiguous` and is
 not guessed. Go and the other languages are not covered.
 
-Two kinds of call are never linked to a project function by name (since 0.17),
+A name that is unique project-wide is not linked either where the languages rule
+that function out; these call sites are counted under `unresolved`:
+
+- **Another language.** TypeScript and JavaScript call each other by name, so do
+  Java and Kotlin, and C, C++, Swift, Rust and Go (C ABI). Nothing else does: a
+  Python `build()` is not a TypeScript `build`. A call into a C,
+  C++, Rust or Go function is kept when it is made on a receiver (`lib.add(1)`) or
+  when the calling file imports that name (`from mylib import add`, then `add(1)`):
+  ctypes, a native add-on, wasm. In Python, a variable that holds what `ctypes.CDLL`
+  (or `PyDLL`, `WinDLL`, `OleDLL`, `cdll.LoadLibrary`) gave is linked to a C, C++, Rust or Go function only.
+- **A function the calling file has no name for** (TypeScript, JavaScript): one
+  declared inside a function, or a top-level function an ES module does not
+  export. A bare call from another file does not reach it, unless the module
+  hands it out as a value (`export const api = { f }`) and the caller imports
+  that module. A call on a receiver (`x.f()`) reaches it from a file that
+  loads the module (`import`, a barrel, `require`, `import()`, a path alias), with
+  one exception below for scripts and CommonJS files.
+  Exported under any form (`export { f as g }`, `export default f`,
+  `module.exports`, `exports.f =`, `globalThis.f = f`), or a top-level
+  function of a script or a CommonJS file: linked by name as before. So is a call
+  on a receiver to a function that a script or a CommonJS file passes around as a
+  value (`window.widget = { paint }`, then `widget.paint()`). A file that
+  did not parse cleanly is left as before too. One kind of true call is lost
+  this way: a function passed into another module in an object or a field and called there
+  (`deps.now()`), where that module does not import the function's file.
+
+- **A method of another file, for a bare call** (TypeScript, JavaScript, Python):
+  `join(a, b)` is a name the file declares or imports, never the `join` method of a
+  class. The same holds for a variable passed as an argument (`f(path)`). Kept where
+  the file takes the method off its object under the same name (`const { join } =
+  paths`, `const join = paths.join`, `join = getattr(paths, "join")`), imports the
+  name from a module of the project, or (Python) has `from module import *` of the
+  module that defines the class. Other ways to take it off (`join, split = p.join,
+  p.split`, `operator.attrgetter`) are not read, and that call is lost. Not covered: a call on an object egr knows nothing
+  about (`parts.join("\n")` on an array), which is linked with `confidence` 0.4.
+
+Where two or more functions of one file have the same name and a body (C#, Java, PHP,
+Ruby; since 0.20), a call of that name goes to the one the file says, else it has no link
+and is counted under `ambiguous`:
+
+- on the caller's own object or class (`this.save()`, `$this->save()`, `self::save()`,
+  `static::save()`, `self.save`, and `save()` alone in C#, Java and Ruby): the method of
+  the caller's class, else of the class it extends, else (Java) of an interface it
+  implements, all in this file; `save()` alone in C# and Java also looks in the classes
+  around it;
+- on the parent (C# `base.`, Java `super.`, PHP `parent::`) or on a class of the file by
+  its name (`A.save()`, `A::save()`): the method of that class;
+- `save()` alone in PHP, and in Ruby where the class has none: a function of the file that
+  is in no class.
+
+A call on a variable (`a.save()`) gets no link, whatever type is written for `a`. Neither
+does a call that something outside the file could answer first: the class extends one of
+another file or one written with its namespace, uses a trait or a mixed-in module, or the
+call is inside `new X() { ... }`. An interface of another file is not taken into account,
+and in C# a parent is taken for an interface when its name starts with `I` and a capital.
+Overloads are not told apart. For a call from another file all the functions of the name are candidates, so it
+usually gets no link; a PHP or Ruby call with nothing before the name goes to the one that
+is in no class.
+
+Two more kinds of call are never linked to a project function by name (since 0.17),
 however unique the name is; they are counted under `unresolved`:
 
 - **A method called on a literal** (`"".join(parts)`, `b"..".decode()`,
@@ -795,6 +855,43 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   what the change costs. **Not tested on Windows**; what happens there when
   another program holds a file open is not verified.
 
+### `diagram [--depth N] [--path <dir>] [--include-tests] [--json]`
+
+The calls between the directories of an indexed project, as a Mermaid `flowchart` on stdout. It reads the graph and the parse manifest, writes nothing, uses no network and no model.
+
+```bash
+egr index .
+egr diagram > architecture.mmd
+#  %% egr diagram: calls between directories (depth 2); …
+#  %% solid: a calling file imports the called file. dotted: …
+#  flowchart LR
+#    n0["src/a"]
+#    n1["src/b"]
+#    n2["src/c"]
+#    n0 -->|"3, 2 with import"| n1
+#    n2 -.->|"1, no import"| n1
+```
+
+- **A node is a directory.** `--depth N` (default 2) is how many directory levels make one node: `src/a/deep/x.ts` is in `src/a` at depth 2 and in `src` at depth 1. A file at the top is in `.`. `--path <dir>` (relative to the directory given to `egr index`) limits the picture to what is under it, and the levels are then counted below it; calls with one end outside are counted under the picture, not drawn. A graph that holds several indexed directories puts each one's name in front of its nodes.
+- **An arrow is a call from one directory to another**, labelled with the number of (calling function, called function) pairs.
+- **The line says what backs it.** It is **solid** when, for at least one of its calls, the calling file imports the called file, directly or through a re-export. Otherwise it is **dotted**, and the label says why:
+
+  | Label | Meaning |
+  |-------|---------|
+  | `no import` | Python, TypeScript or JavaScript: no import of the file was found. The link rests on the name. |
+  | `import possible` | Something could stand for the file and the source does not say: a path alias or a package name that ends like the file's path, the imported module re-exports from that file but egr cannot tell whether this name comes from it, or a Python `import a.b` that did not resolve and ends like the file's path. |
+  | `import n/a` | egr does not read the imports of the language (Java, Kotlin, C#, Go, PHP, Ruby, Rust, Swift, Dart; some of them also need none inside a package), or the call crosses languages. For C, C++ and shell, an `#include` or `source` that names the called file makes a solid line; anything else is `n/a`. |
+  | `import unknown` | The graph has no record (indexed by an older egr). stderr says which command writes it. |
+
+  A solid arrow where only some of the pairs have an import says so: `50, 40 with import`.
+- **Solid does not mean every call is right.** The record is per pair of files. A call that egr linked by name to the wrong function still counts in the number, and is counted "with import" when the calling file imports that file for something else. Calls on a receiver are the usual case (`args.join()` linked to a project method `join`). Read `--json` `basis` before relying on one arrow.
+- **Test code is left out** (told by path, as `explore` does) and counted under the picture; `--include-tests` draws it.
+- **At most 40 directories** are drawn, those with the most calls. The others are named under the picture, with what to do (lower `--depth`, narrow with `--path`). Mermaid itself stops at 500 arrows unless `maxEdges` is raised; egr says so on stderr.
+- **Under the picture**, as `%%` comments (they do not show when the picture is rendered): the number of nodes and arrows by kind, the call sites with no arrow, the files that did not parse, the test code left out. A file changed since the index is said on stderr, and so is a file that did not parse when it is among the pairs given as `basis`; the count under the picture has all that did not parse.
+- **Only calls are drawn.** A dependency that is imported and never called (a type, a constant) has no arrow. A call made outside every function has no caller and is only counted.
+- **`--json`** gives `depth`, `path`, `includeTests`, `nodes` (`directory`, `functionPairs`), `edges` (`from`, `to`, `functionPairs`, `importEvidence`: `yes` | `possible` | `no` | `not-applicable` | `unknown`, `evidenceCounts`, `basisTotal`, `basis`: up to 3 pairs with `callerFunction`, `callerFile`, `callerDefinitionLine`, `calleeFunction`, `calleeFile`, `calleeDefinitionLine` and their own `importEvidence`), `omitted`, `incomplete` and `needsReindex`. The graph records no line for a call, so both lines are where the functions are **defined**.
+- After upgrading, `egr index <dir>` (with or without `--incremental`) writes the import record. `--depth` must be a positive integer, and a `--path` that holds no indexed file is an error (exit 1). A graph with no call across directories prints a picture that says so and exits 0.
+
 ### `explore <topic> [--path <dir-or-file>] [--limit N] [--max-chars N] [--include-tests] [--json]`
 
 When you don't have a symbol name yet (how does X work / where is Y handled), run this first, before grep (XSPEC-531). Every other
@@ -847,11 +944,11 @@ has no index root), it has moved, or it has changed since it was indexed (run
 `egr index` again). A topic with no searchable word, an empty graph, or a bad
 `--limit` / `--max-chars` exits `1`.
 
-Read-only: plain `MATCH` queries and source reads. It does not use `related`
-(which installs the algo extension and writes), so it works while another
-process reads the graph and needs no network.
+Read-only: plain `MATCH` queries and source reads, with the ranking computed in
+process (no ALGO extension), so it works while another process reads the graph
+and needs no network.
 
-### `callers <symbol> [--depth N] [--file <path>]`
+### `callers <symbol> [--depth N] [--file <path>] [--text-check]`
 
 Functions that (transitively, up to `--depth`, default 1) call `<symbol>`.
 "What breaks if I change this?"
@@ -862,7 +959,9 @@ egr callers callChain --depth 2
 
 A symbol the graph does not contain is an **error** — exit `1`, `no function
 named "X" is in the graph`, with near names when there are any — not `(none)`.
-`(none)` with exit `0` means the function is in the graph and nothing calls it.
+`(none)` with exit `0` means the function answered for is in the graph and nothing
+calls it. Since 0.20 two forms described below are answered although no function has
+that name: `Class.method`, and a long name with exactly one near name.
 (Through 0.12.0 both printed `(none)` and exited `0`.)
 
 **A name that several functions share is answered, and the answer says so.** A
@@ -896,8 +995,9 @@ after the file is indexed again). The same holds for every language whose two de
 one id: C#, Java, Kotlin, C++, Swift, Go (methods of two types with one name), and a Python or
 Ruby redefinition. Giving each overload its own node is not done yet.
 
-`--json` is the bare array it always was, for every answer: scripts parse it, and
-an array cannot say anything about itself. When the answer combines several
+`--json` is the bare array it always was, with two exceptions: an answer for a near
+name (below) and `--text-check` print an object. Scripts parse the array, and an
+array cannot say anything about itself. When the answer combines several
 definitions, the same `⚠ merged: …` sentence is written to **stderr** (stdout is
 untouched, so `JSON.parse` of it works as before; a script that discards stderr
 does not see the warning). To get the definitions as data, use the MCP tool
@@ -916,9 +1016,106 @@ callers(setState):
 ```
 
 With `--json` this line goes to **stderr** too, and the array is unchanged. It is
-absent when every call of the name is linked, and for a graph whose index has no
-record of it (an older egr, or the MCP `index_code` tool). The MCP tool `call_chain`
+absent when no call of the name was skipped as ambiguous or made outside a function,
+and for a graph whose index has no record of it (an egr before 0.19, or the MCP
+`index_code` tool). Calls that the language rules out (see `index`) are not counted. The MCP tool `call_chain`
 does not give the number yet.
+
+**`Class.method` asks about that class's method only** (since 0.20).
+`egr callers DecoratorInfos.build` (also `DecoratorInfos::build` and
+`DecoratorInfos#build`; an outer class can be written in front, `Outer.Inner.method`)
+answers for the `build` of `DecoratorInfos` and no other. A class that has the method
+in several files is answered like a shared name, and `--file` narrows it. A name the
+graph has exactly as written is taken as written. `callees` and the MCP tool
+`call_chain` read it the same way. When it cannot be answered, the error says why, and
+nothing else is answered in its place:
+
+- the class is there without the method: up to five of its methods are listed
+  (inherited ones are not: the graph does not hold inheritance), and the classes that
+  have the method;
+- the class is not found: the error lists the classes (or plain functions) that have
+  the method, if any;
+- **Go**: a method is written outside its type, so the graph holds it without one, and
+  the `Close` of two types in one file is one node. `Server.Close` is refused and says
+  it cannot tell; ask for `Close`. The same holds for a C++ method defined out of line
+  (`void A::save()`) and a Kotlin extension function. Where the class also has the
+  method inside its body, that one is answered and a line says which definitions are
+  left out.
+
+The part before the method is a class, not a module, package or file (`module.func`
+is not read). This only narrows which definition is asked about; it links no more
+calls than before.
+
+In Rust, C++, Kotlin, Swift and the other languages where egr links a call by its name
+alone, a file with two methods of one name gives the calls inside it to one of them.
+The answer for such a method says so.
+
+**A name close as text, with one near name, is answered for that name** (since 0.20).
+This compares text, it does not check spelling: a different function with a similar
+name (`fetch_user_account_record` → `fetch_user_account_records`) can be taken, so
+read the first line. It happens only when all of these hold: no function has the name;
+it is not written as `Class.method`; the "Did you mean" rule finds exactly one name;
+both names have at least 12 characters and the same number of words (unless only
+separators or capitals differ); at least 85% is unchanged (edit distance
+against the length of the longer name); leading underscores are the same, and so are
+all numbers in the name; and in each word that differs, the shared beginning is at
+least 70% of the longer word (`decorative` for `decorator` yes, `transfer` for
+`transform` no). With `--file`, the near name must be defined in that file. The first
+line says what was answered:
+
+```text
+no function named "_decorative_infos_for_class" is in the graph — these are the results for "_decorator_infos_for_class".
+callers(_decorator_infos_for_class):
+  uses_it (deco.py)
+```
+
+The exit code is `0`. With `--json` the output is then
+`{"requestedSymbol": "...", "symbol": "...", "graph": [...]}` and not the bare array, so
+a script cannot take the callers of one name for those of another; the sentence also
+goes to stderr. What writes to the graph (`feedback`) takes ids exactly as written.
+
+**`--text-check` searches the files for what the graph does not link** (since 0.20).
+It reads the files of the index as they are on disk and lists, after the usual answer,
+the lines that say `<symbol>(` and have no link in the graph. Without the flag the
+output does not change by a byte.
+
+```text
+$ egr callers alpha --text-check
+callers(alpha):
+  beta (a.ts)
+  ⚠ 1 more call site(s) of the name "alpha" were not linked to a function, so their callers are not listed; search the source for the name to find them.
+text check: lines that say "alpha(" and have no link in the graph. Text matches, NOT verified callers (each can be another thing of the same name):
+  top.ts:3
+  searched 2 indexed file(s), 0 of them changed since the index. Not found: files added since, not indexed or excluded; calls under another name or without parentheses.
+```
+
+**These are text matches, not callers.** A line can call another function, a method of
+the same class, or a parameter that happens to have the name. Read it before you count
+on it. An empty list does not show that nothing else calls the symbol.
+
+- At most 20 lines are listed, with the total. A file changed after the index is marked
+  `[changed since index]`; an indexed file that is gone is counted.
+- Left out: comments and strings (code inside `${...}` or an f-string is searched),
+  definitions and signatures, and calls inside a function that the graph already links
+  to the name.
+- Only counted: calls written on something (`x.alpha(`, `A::alpha(`); calls in a file
+  that imports the name from outside the project (with `import` from a built-in Node.js
+  module; in Python a module that no file of the index answers to, packages included; a
+  name from an npm package is listed); with `--file`, calls in functions that the graph
+  links to another definition.
+- Not found: a call under another name (`import { alpha as b }`), without parentheses
+  (Ruby, shell) or through a value; `alpha[int](1)` in Go, `alpha!()`, type arguments
+  that hold parentheses, and a `(` on the next line; and any call in a file that was added
+  after the index, excluded, or written in a language egr does not index.
+- A file that cannot be parsed here is counted, and its lines are listed as they are,
+  comments and strings included.
+- With `--json` the output is an object, not the bare array:
+  `{"graph": [...], "textCheck": {"name", "matches": [{"file", "line", "changedSinceIndex"}], "total", "notListed", "searched"}}`.
+  `graph` is what the array holds without the flag. `notListed` counts `onSomething`,
+  `importedFromOutside` and `linkedToAnotherDefinition`; `searched` holds `files`,
+  `changedSinceIndex`, `missing`, `unreadable`, `unparsed` and `rootsNotHere`.
+
+On 5,625 indexed JavaScript and TypeScript files, eight names took 0.75 to 1.31 s with the flag and about 0.40 s without it (macOS, one run each; every file there was at most 20 KB). Larger files take longer: on a project of only 694 files, but with much larger ones among them, one very common name took 1.2 to 1.6 s.
 
 ### `callees <symbol> [--depth N] [--file <path>]`
 
@@ -932,7 +1129,8 @@ egr callees createMcpServer
 > reused across files, all matches are considered. `callees` follows the same
 > rules as `callers` for a shared name: the output says how many definitions it
 > combines, `--file` narrows it, a file with no such definition is an error, and
-> `--json` is the bare array with the warning on stderr, as for `callers`.
+> `--json` is the bare array with the warning on stderr, as for `callers` (an
+> answer for a near name is an object there too).
 
 ### `impact <spec-id> [--max-hops N]`
 
@@ -953,7 +1151,7 @@ something else (a decision such as `ADR-001`, a doc, a function) they exit `1`,
 say which kind of node it is, and point to `egr related <id>`, which lists what
 is connected to it. An id no node has is reported as not in the graph.
 
-### `feedback <type> <node-id> [--label L]`
+### `feedback <type> <node-id> [--label L] [--source NAME]`
 
 Evolve a node's SAGE confidence from one feedback event.
 
@@ -963,11 +1161,37 @@ Evolve a node's SAGE confidence from one feedback event.
 - The node is matched by **id** (for `Decision` / `Spec` the id is e.g.
   `ADR-1` / `SPEC-1`; for `Function` it is the scope-qualified id such as
   `src/a.ts#a`).
+- `--source`: who reports. Without it, or with an empty or blank value, the
+  report belongs to the one unnamed source.
 
 ```bash
 egr feedback test_fail "src/api/server.ts#createServer"
 egr feedback human_fix ADR-002 --label Decision
+egr feedback test_pass "src/api/server.ts#createServer" --source ci
 ```
+
+**One source cannot raise a node without end.** What one source added to a node
+minus what it took away, counting only amounts that took effect, is at most
+0.25. It can give back all it took off (one exception below); another name has its own
+allowance; lowering is not limited. All reports without a name are one source,
+whether they come from the command line, the MCP tool or `POST /graph/ingest`.
+**The name is not verified:** a new name gets a new allowance, so this stops
+repetition, not someone posing as somebody else.
+
+When part of a rise is held back, the output says how much and why, and `--json`
+carries `blocked` and `blockedReason: "source-limit"`:
+
+```text
+src/api/server.ts#createServer: 0.5 → 0.5 (0.1 not added: source "ci" has reached its limit of +0.25 on this node)
+```
+
+On a graph made by an earlier version, what a node is missing from 1.0 counts as
+taken by the unnamed source, so reports without a name can bring it back to 1.0.
+The same goes for a node an earlier version writes to after this one lowered it: only
+reports without a name can give everything back, and a named source starts again
+with an allowance of 0.25.
+This adds no migration and no backup of its own. A node that never had a confidence starts at
+0.5 and one source takes it to 0.75.
 
 Prints `before → after`. An id/label the graph does not contain is an error
 (exit `1`, `no Function node with id "X" is in the graph`).
@@ -1158,7 +1382,7 @@ egr affected-tests origin/main --list    # a.test.ts   (or exactly ALL)
 - **Its accuracy has not been measured yet.** Treat the list as the tests to run first for quick feedback, and **do not skip the other tests on the strength of it**. A test that reaches the code through an HTTP route, a dynamic import, a mock or reflection is not in the call graph, and a test written as an anonymous block outside JavaScript and TypeScript files (RSpec's `it "..." do`) has no caller node, so it is not found. (In a JavaScript or TypeScript test file the callbacks of `it`, `test`, `describe` and their hooks are functions of the graph, so those are found, unless the callback is passed by reference or wrapped by something not in the list: see the CHANGELOG entry for XSPEC-544.) A missed test is a bug let through. Test files are told by path (`test/`, `tests/`, `__tests__/`, `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py` ...).
 - **Each test file** says which changed function it reaches, in how many calls (the fewest), and through which of its test functions. A changed file that is itself a test file is listed (`changed: true`), whether or not it reaches a changed function.
 - **`narrowed: true|false`**, with every reason. It is `false` (run the whole suite) when any of these holds: a changed function that is not test code and that no test reaches within the depth (`untested-function`); a changed file that is not source code egr indexes, such as configuration, dependencies, documents or prompts (`non-source-file`, except the documents described in the next paragraph); a changed line in no function, such as top-level code, an import or a constant (`outside-function`); a changed source file `diff-impact` could not analyse (`not-analysed`); a call site the call graph holds no edge for on the walk, or a walk cut short (`ambiguous-call-sites`, `top-level-call-sites`, `walk-truncated`, `call-sites-not-recorded`: next paragraph). A changed function that shares its name with another function of the same file (two classes with a `run` method) counts as reached by no test: the walk goes by name and file, so a test it finds may reach the other one; such tests are still listed.
-- **A test the call graph cannot see is a reason too** (`ambiguous-call-sites`, `top-level-call-sites`, `walk-truncated`, `call-sites-not-recorded`). The walk up from a changed function only follows the edges the index could draw, and `narrowed: true` says the walk found everything, so what the index could not draw must be able to block it. `egr index` records, per name, the call sites it could not link, in the parse manifest, and `affected-tests` checks every function the walk meets (the changed ones and every caller found): **`ambiguous-call-sites`**: several functions of the project carry that name, so calls to it from files that define none of them were skipped (`r.ServeHTTP(w, req)` with two `ServeHTTP` in the project; the reason says how many call sites), and so was a call on a receiver that landed on the calling file's own function of that name while other functions carry it too (a test file with a fake `Run` that also calls the real `a.Run()`: the receiver's type is not known). **`top-level-call-sites`**: a call to that name sits in no function (a package-level `var x = sync.OnceValue(func() T { return New() })`, module-level code, a class body outside a method; the same holds for a Python or JavaScript module's top level), so it has no caller node. The name is matched, not the function, because the index does not say which function a skipped call meant: every function of that name blocks, which can only add fallbacks, never a missed test. **`walk-truncated`**: `--depth` stopped the walk while a function at the last depth still has callers (a larger `--depth` reads further; at `--depth 10`, the default and the most, a longer chain can only be covered by the whole suite). **`call-sites-not-recorded`**: an index root has no such record (written by an older egr, or built only through the MCP `index_code` tool; run `egr index <dir>` once, with or without `--incremental`). Still not seen, as the note says: a test that reaches the function through an interface, a function value stored elsewhere, a callback or reflection.
+- **A test the call graph cannot see is a reason too** (`ambiguous-call-sites`, `top-level-call-sites`, `walk-truncated`, `call-sites-not-recorded`). The walk up from a changed function only follows the edges the index could draw, and `narrowed: true` says the walk found everything, so what the index could not draw must be able to block it. `egr index` records, per name, the call sites it could not link, in the parse manifest, and `affected-tests` checks every function the walk meets (the changed ones and every caller found): **`ambiguous-call-sites`**: several functions of the project carry that name, so calls to it from files that define none of them were skipped (`r.ServeHTTP(w, req)` with two `ServeHTTP` in the project; the reason says how many call sites), and so was a call on a receiver that landed on the calling file's own function of that name while other functions carry it too (a test file with a fake `Run` that also calls the real `a.Run()`: the receiver's type is not known). **`top-level-call-sites`**: a call to that name sits in no function (a package-level `var x = sync.OnceValue(func() T { return New() })`, module-level code, a class body outside a method; the same holds for a Python or JavaScript module's top level), so it has no caller node. The name is matched, not the function, because the index does not say which function a skipped call meant: every function of that name blocks, which can only add fallbacks, never a missed test. **`walk-truncated`**: `--depth` stopped the walk while a function at the last depth still has callers (a larger `--depth` reads further; at `--depth 10`, the default and the most, a longer chain can only be covered by the whole suite). **`call-sites-not-recorded`**: an index root has no such record (written by an older egr, or built only through the MCP `index_code` tool; run `egr index <dir>` once, with or without `--incremental`). Calls that the language rules out (see `index`) are not recorded and do not block. Still not seen, as the note says: a test that reaches the function through an interface, a function value stored elsewhere (such as a function passed into another module in an object or a field and called there), a callback or reflection.
 - **A changed import or constant is traced, not always a reason** (XSPEC-545 R1; JavaScript, TypeScript and TSX only, every other language keeps `outside-function`). A changed line outside every function that defines a name (an `import` binding, or a top-level `const` / `let` / `var`) makes the functions of the same file that use the name count as changed functions, and their tests are found with the same walk and depth. When every one of those functions is reached by a test (or is test code), the line gives no `outside-function` reason and the test files are listed. The reason stays when the line is top-level code that runs (`init()`, or an initializer with a call, `new`, `await` or a function); when the name is exported (`export const`, `export { X }`, `export default X`, `module.exports` / `exports.`), because another file may use it and that is not followed; when no function uses the name, or a use is outside every function (another top-level initializer, a top-level callback, a class field); when the hunk deletes lines; and when the line is a comment, a blank line, a class or a type. A name is found by its text, so a function with a parameter of the same name counts as a user (more tests are listed, never fewer). When in doubt it blocks.
 - **A changed document that no test and no source file mentions is not a reason** (XSPEC-545 R2). Only a file that looks like a document may be let through: `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`, `.txt`, an image (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.ico`), or a file without an extension named like `LICENSE`, `NOTICE`, `AUTHORS`, `CODEOWNERS`, `README` or `CHANGELOG`. **Every other file that egr does not index keeps `non-source-file`**: a `.sh`, `.sql`, `.css`, `.html`, `.json`, `.yml`, or a source file in a language egr does not index (`.swift`, `.lua`), because a program or a test can read it without naming it. A document gives no reason when **no test source and no source file of the program mentions its file name or the path of the folder it is in** (or of a folder above it). What is scanned is read from the work tree as it is now, from the files git lists (tracked, or untracked and not ignored; `node_modules` is skipped): every source file, meaning a file with an extension egr indexes (a program that names `readFileSync("src/prompts/x.txt")` reads it at run time, so its text counts like a test's), and the test configuration whatever its extension: `vitest.*`, `jest.*`, `playwright.*`, `cypress.*`, `karma.*`, `ava.*`, `.mocharc*`, `mocha.opts`, `pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `conftest.py`, `phpunit.xml*`, and `package.json` (only its `scripts`, `jest`, `vitest`, `mocha`, `ava`, `c8`, `nyc`, `lint-staged` and `husky` keys, because `"files": ["CHANGELOG.md"]` says nothing about a test). Other files under `test/` (data, a large fixture) are not scanned, so they cannot switch the feature off. The match is a plain substring and ignores case, so `a.md` is found inside `data.md`; that can only block more, never less. A folder of one segment is matched as `docs/` (the bare word `docs` is in every test), a folder of two or more segments as written (`docs/guide`); a file at the top of the repository is matched by name only. **The reason stays, mentioned or not,** for a fixture (`fixture` or `testdata` in the path, `__snapshots__`, `__mocks__`), a translation (a `locale`, `i18n` or `l10n` folder), configuration and dependency or build lists of any language (`package.json`, lock files, `requirements*.txt`, `constraints*.txt`, `go.mod`, `Cargo.toml`, `pom.xml`, `*.csproj`, `tsconfig*`, `*.config.*`, `.env*`, `Dockerfile*`, `docker-compose*`, `Makefile`, `CMakeLists.txt`, any dot-file or file under a dot-folder such as `.github/`), and a file in a test directory or named like a test. **If any file that has to be scanned cannot be read, or is larger than 4 MiB, the reason stays for every file in that run;** a file that git lists but that is deleted from the work tree is skipped; the reason also stays when git cannot list the files. **Not seen:** a test or program that builds the path from pieces or reads a folder without naming it, and a file named only in a language egr does not index. When in doubt it blocks. `--list` still prints only `ALL` when any reason is left.
 - **The graph's own files are not changes.** With the default graph location (`./.engram/graph.db`) the database and the files beside it sit in the work tree, untracked. They, any file beside the graph named after it, and anything under an `.engram` directory are not counted as changed files; they are named in `graphFilesIgnored`.
@@ -1302,10 +1526,10 @@ native dependencies this platform had to compile from source, whether any
 command will need network access **on this machine**, and the MCP registration
 command.
 
-**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available. A graph indexed by an egr before 0.19 is listed too (`graph-older-call-rules`, with its directories in `roots` and no language), when it holds Python, TypeScript or JavaScript: its calls can name a method of the same name in another class until you run `egr index <dir>` again. Every command that opens such a graph says the same on stderr (`[egr] warning: this graph was indexed by an older egr`), with the command to run. On Windows, a database path with characters outside ASCII is listed as well (`graph-path-non-ascii`, with no language; see [Graph DB location](#graph-db-location)).
+**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available. A graph whose calls were linked under older rules is listed too (`graph-older-call-rules`, with its directories in `roots` and no language): one indexed by egr 0.19 or earlier that holds TypeScript, JavaScript, Python or more than one language. Its calls can go to a function of the same name that the call cannot mean (a method of another class, a function private to another file, a function in another language) until you run `egr index <dir>` again. Every command that opens such a graph says the same on stderr (`[egr] warning: this graph was indexed by an older egr`), with the command to run. On Windows, a database path with characters outside ASCII is listed as well (`graph-path-non-ascii`, with no language; see [Graph DB location](#graph-db-location)).
 
 The network line is worked out from what is on disk, not from a fixed list.
-`god-nodes`, `communities` and `related` need ryugraph's ALGO extension; it
+`god-nodes` and `communities` need ryugraph's ALGO extension; it
 normally comes from inside the `ryugraph` package that `npm install` brings with
 `engramgraph` (`extensions/<platform>-<arch>/libalgo.ryu_extension`), and is loaded by path with no download.
 Without that file and without a copy in ryugraph's `~/.ryu` cache, the commands try to download it; egr first asks `extension.ryugraph.io` and gives up after 5 seconds if it does not answer, instead of waiting about 75 seconds for the download itself to fail.
@@ -1385,4 +1609,6 @@ an input the graph does not contain — a symbol (`callers`, `callees`), a spec 
 (`impact`, `implementers`), a node id (`feedback`, `related`) or a module path
 (`implemented-by`). Through 0.12.0 several of these printed a message and exited
 `0`; scripts that relied on that must now handle exit `1`. `(none)` with exit `0`
-always means "it is in the graph and has no results". `cochange` reads git, not the graph: it exits `1` with `無法判定 (cannot determine)` when the directory is not a git work tree, no commit touches the file, or every commit that did was skipped; its `(none)` means the file has usable history and nothing else ever changed with it. `diff-impact` reads the graph and git: it exits `1` with the full report when some changed source file could not be analysed (edited after the index, not in the graph, deleted, failed to parse), and `1` without a report for a ref git does not know, a directory that is not a git work tree, a locked graph, or a graph written before `Function.end_line` existed. `lint` reads documents, not the graph: it exits `0` when every document was judged, with or without findings (it reports, it does not block), and `1` with the full report when a document has no status or no spec/decision document was found (無法判定), findings or not; `1` without a report means it could not run. `setup` exits `1` when a file it would change is not valid JSON or a file it wrote does not read back valid (every file is then put back), and always for `codex` (not provided yet); `hook post-edit` exits `0` on every error and prints nothing.
+always means "it is in the graph and has no results". Exceptions (0.20):
+`Class.method`, and a long name whose one near name passes the conditions under
+`callers`, are answered and exit `0`; for a near name the first line says which. `cochange` reads git, not the graph: it exits `1` with `無法判定 (cannot determine)` when the directory is not a git work tree, no commit touches the file, or every commit that did was skipped; its `(none)` means the file has usable history and nothing else ever changed with it. `diff-impact` reads the graph and git: it exits `1` with the full report when some changed source file could not be analysed (edited after the index, not in the graph, deleted, failed to parse), and `1` without a report for a ref git does not know, a directory that is not a git work tree, a locked graph, or a graph written before `Function.end_line` existed. `lint` reads documents, not the graph: it exits `0` when every document was judged, with or without findings (it reports, it does not block), and `1` with the full report when a document has no status or no spec/decision document was found (無法判定), findings or not; `1` without a report means it could not run. `setup` exits `1` when a file it would change is not valid JSON or a file it wrote does not read back valid (every file is then put back), and always for `codex` (not provided yet); `hook post-edit` exits `0` on every error and prints nothing.

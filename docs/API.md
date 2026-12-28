@@ -61,6 +61,7 @@ NODE Module(id, path)                                             PK id
 NODE Spec(id, title, status, confidence, origin, path)            PK id
 NODE Decision(id, title, date, confidence, origin, path)          PK id
 NODE Doc(id, title, status, confidence, origin)                   PK id
+NODE FeedbackLedger(key, sources, score, node_ref)                PK key
 
 REL CALLS(Function → Function, call_count, confidence, provider)
 REL IMPORTS(Module → Module)
@@ -94,7 +95,9 @@ stable across re-indexing — `file#outer.helper`, `file#Class.method`.
   functions, classes, calls, ambiguous, unresolved }` (ambiguous = callee name
   matched > 1 function and the caller's imports did not pick one; unresolved =
   matched none, or is known not to be a project function (a method called on a
-  literal, a Python name imported from outside the project) — both skipped).
+  literal, a Python name imported from outside the project, a function in another language,
+  one private to another module, or, for a bare call in Python, TypeScript or JavaScript, a method of a class in
+  another file; see CLI.md) — both skipped).
 
 `ProjectFile = { path, source, language? }`; `language` is inferred from the
 path extension when omitted.
@@ -171,7 +174,12 @@ moves it by `weight × STEP` (`STEP` = 0.25), clamped.
 
 - `applyFeedback(conn, event: FeedbackEvent, label: ConfidenceLabel = "Function"):
   Promise<ConfidenceUpdate | null>` — apply one event; `null` if the node is
-  absent. `ConfidenceUpdate = { nodeId, label, before, after }`.
+  absent. `ConfidenceUpdate = { nodeId, label, before, after, blocked?, blockedReason? }`.
+  One `source` raises one node by at most 0.25 net (it can give back all it took
+  off, unless an earlier egr has written to the node since; lowering is not limited); what was held back is `blocked`, with
+  `blockedReason: "source-limit"`. An absent, empty or blank `source` is one
+  shared source. The name is not verified. The totals are kept in
+  `FeedbackLedger`, which no query or ranking reads.
 - `feedbackForEventType(type: IngestEventType): { signal, weight }` — maps
   `test_fail` → negative/1.0, `test_pass` → positive/0.4, `human_fix` →
   positive/0.6, `status_change` → neutral/0.
@@ -205,6 +213,7 @@ Constants `STEP`, `MIN_CONFIDENCE`, `MAX_CONFIDENCE` are exported.
 - `createServer(options?: { connection?: GraphConnection }): Hono` — always
   mounts `GET /health`. When `connection` is given, mounts the graph routes:
   `/graph/impact-analysis`, `/graph/ingest`, `/graph/call-chain`.
+  `POST /graph/ingest` takes `{ type, functionId | nodeId, nodeLabel?, weight?, source? }`.
 
 ## mcp — Model Context Protocol
 
@@ -212,9 +221,8 @@ Constants `STEP`, `MIN_CONFIDENCE`, `MAX_CONFIDENCE` are exported.
   the tools of [MCP.md](./MCP.md): 15 on a writable connection (`index_code`,
   `index_docs`, `call_chain`, `impact_analysis`, `ingest_feedback`,
   `implementers`, `implemented_specs`, `related`, `blindspots`, `signatures`,
-  `doctor`, `refs_check`, `cochange`, `lint`, `explore`), and 11 on a read-only source such as the stdio server's
-  (without the four that write: `index_code`, `index_docs`, `ingest_feedback`,
-  `related`).
+  `doctor`, `refs_check`, `cochange`, `lint`, `explore`), and 12 on a read-only source such as the stdio server's
+  (without the three that write: `index_code`, `index_docs`, `ingest_feedback`).
 
 ## embedded — in-process client
 
