@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   `egr index` now writes, in the parse manifest, which calls between two files have an import behind them; the manifest is larger for it (on this repository 104 KB became about 165 KB). Index your project again to have it: until then `egr diagram` draws `import unknown` and says which command to run.
 
+- **`egr diff-impact` lists the files that mention a changed type member**. An edit to a property, a field, a constant, an enum value or the header of a class used to end at "changed lines in no function", with nothing on who uses it. The report now has a section, and `--json` a field `typeMemberUsers`, with the files that mention the type **and** the changed member (the type alone when its own declaration line changed, or when the member cannot be told), for TypeScript / JavaScript, Python, Go, Java, C#, Rust and PHP.
+  - **It is a name match, and says so.** Things of the same name are listed too, and a use through an alias, or one that never names the type, is missed. It is kept in its own field for that reason: `functions`, `outsideFunctions`, the exit status and everything `egr affected-tests` prints are unchanged (compared with output recorded from the previous version).
+  - A deleted or renamed member is looked up by the name it had at the ref. What was not or could not be searched (an unsupported language, a file that cannot be read or has broken syntax, source files missing from the index, a deleted method, a changed file that was not analysed) is named and makes `typeMemberUsers.complete` false, so it does not read as "nobody uses it".
+  - The search runs when the question is asked: no change to the graph or to `egr index`, and a change that reaches no type reads no other file. The text lists at most 20 files per member and says how many more; `--json` has all.
+
 - **`GraphConnection.withFileReleased(fn)`**, for code that embeds egr: runs `fn` while the engine does not hold the database file, so that it can be copied (on Windows an open one cannot be read), then opens it again. The same object goes on working; a connection taken from `raw` before the call is closed.
 
 ### Changed

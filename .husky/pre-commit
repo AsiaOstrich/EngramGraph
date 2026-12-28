@@ -6,7 +6,9 @@
 # the file. Costs a few seconds.
 npm run typecheck
 
-npm test
+# With the coverage thresholds, as CI runs it: a change whose tests only start the
+# built program counts as untested there, and used to be found out by CI alone.
+npm run test:coverage
 
 # UDS Standard Check
 # Runs the UDS CLI installed in this project (node_modules/.bin) or on PATH.
