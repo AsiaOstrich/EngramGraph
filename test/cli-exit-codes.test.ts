@@ -392,43 +392,99 @@ describe("XSPEC-457 R2: the command table covers every command the CLI has", () 
   });
 });
 
-// The one run of the non-ASCII path advice against the real engine on the system it is about. The same entry points are
+// The one run of a non-ASCII path against the real engine on the system it is about. The same entry points are
 // run on every system, with the refusal supplied, in test/open-error-non-ascii-path.test.ts.
-describe.skipIf(process.platform !== "win32")("Windows only: egr index in a folder with a Chinese name", () => {
-  it("says to set ENGRAM_DB, and with ENGRAM_DB on an ASCII path the same folder indexes and answers [open-error-windows-real]", () => {
-    const root = mkdtempSync(join(tmpdir(), "egr-nonascii-"));
-    try {
-      // The temporary folder itself can hold such characters (the user's name); the ASCII arm needs one that does not.
-      if (/[^\x00-\x7f]/.test(root)) throw new Error(`set TEMP to a folder with an ASCII path to run this test: ${root}`);
-      const folder = join(root, "中文資料夾");
-      mkdirSync(folder);
-      writeFileSync(join(folder, "a.ts"), "export function alpha() { return beta(); }\nexport function beta() { return 1; }\n");
-      const env = { ...process.env };
-      for (const k of ["ENGRAM_DB", "CODESAGE_DB", "ENGRAM_ISOLATION", "CODESAGE_ISOLATION"]) delete env[k];
-      const run = (args: string[], extra: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } => {
-        const r = spawnSync(process.execPath, [built.cli, ...args], { cwd: folder, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000 });
-        return { status: r.status, stdout: r.stdout, stderr: r.stderr };
-      };
+// The engine converts the full path to the system's ANSI code page, so what opens depends on the machine: the folder
+// name is chosen for the code page it has, and a name that no such code page can write is the other arm.
+const NAME_IN_CODE_PAGE: Readonly<Record<string, string>> = {
+  "1250": "café",
+  "1252": "café",
+  "932": "日本語フォルダ",
+  "936": "中文文件夹",
+  "949": "한국어폴더",
+  "950": "中文資料夾",
+  "65001": "中文資料夾",
+};
+const IN_NO_ANSI_CODE_PAGE = "中文 한국어 ไทย";
 
-      const direct = run(["index", "."]);
-      if (direct.status === 0) {
-        throw new Error(
-          "egr index succeeded in a folder with a Chinese name: the engine opens such a path on this machine. " +
-            "If that is so for the released engine, the advice and the limit in docs/CLI.md are out of date. " +
-            `(database written: ${existsSync(join(folder, ".engram", "graph.db"))})`,
-        );
-      }
+/** The system's ANSI code page (not the console's, which `chcp` reports). */
+function ansiCodePage(): string {
+  const key = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage";
+  const r = spawnSync("reg", ["query", key, "/v", "ACP"], { encoding: "utf8" });
+  const found = /\bACP\s+REG_SZ\s+(\d+)/.exec(r.stdout ?? "")?.[1];
+  if (!found) throw new Error(`could not read the ANSI code page: ${r.stdout}${r.stderr}`);
+  return found;
+}
+
+describe.skipIf(process.platform !== "win32")("Windows only: egr index in a folder with a non-English name", () => {
+  let root: string;
+  let codePage: string;
+  const project = (name: string): string => {
+    const folder = join(root, name);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "a.ts"), "export function alpha() { return beta(); }\nexport function beta() { return 1; }\n");
+    return folder;
+  };
+  const run = (cwd: string, args: string[], extra: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } => {
+    const env = { ...process.env };
+    for (const k of ["ENGRAM_DB", "CODESAGE_DB", "ENGRAM_ISOLATION", "CODESAGE_ISOLATION"]) delete env[k];
+    const r = spawnSync(process.execPath, [built.cli, ...args], { cwd, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000 });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "egr-nonascii-"));
+    // The temporary folder itself can hold such characters (the user's name); the ASCII arm needs one that does not.
+    if (/[^\x00-\x7f]/.test(root)) throw new Error(`set TEMP to a folder with an ASCII path to run this test: ${root}`);
+    codePage = ansiCodePage();
+    console.log(`ANSI code page: ${codePage}`);
+  });
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("the machine's code page is one these tests have a name for, and on GitHub's runners it is the one both arms were written for", () => {
+    expect(NAME_IN_CODE_PAGE[codePage], `add a folder name that code page ${codePage} can write`).toBeTruthy();
+    if (process.env.GITHUB_ACTIONS) expect(codePage).toBe("1252");
+  });
+
+  it("a name the code page can write: indexes and answers in that folder; from outside it says to set ENGRAM_DB [open-error-windows-real]", () => {
+    const folder = project(NAME_IN_CODE_PAGE[codePage]!);
+    const direct = run(folder, ["index", "."]);
+    expect(direct.status, direct.stderr).toBe(0);
+    const inside = join(folder, ".engram", "graph.db");
+    expect(existsSync(inside)).toBe(true);
+    const here = run(folder, ["callers", "beta"]);
+    expect(here.status, here.stderr).toBe(0);
+    expect(here.stdout).toContain("alpha");
+    // A second index opens a graph that exists, and backs it up or replaces it where it needs to.
+    const again = run(folder, ["index", "."]);
+    expect(again.status, again.stderr).toBe(0);
+
+    // From outside, the graph has no ASCII path: the engine refuses it. If this starts to pass, the engine opens such
+    // a path on this machine, and the advice and the limit in docs/CLI.md are out of date.
+    if (codePage === "65001") return;
+    const outside = run(root, ["callers", "beta"], { ENGRAM_DB: inside });
+    expect(outside.status, outside.stderr).toBe(1);
+    expect(outside.stderr).toContain("$env:ENGRAM_DB");
+  }, 300_000);
+
+  it("a name the code page cannot write: says to set ENGRAM_DB, and an ASCII path works [open-error-windows-code-page]", () => {
+    const folder = project(IN_NO_ANSI_CODE_PAGE);
+    const direct = run(folder, ["index", "."]);
+    if (codePage === "65001") {
+      expect(direct.status, direct.stderr).toBe(0); // UTF-8 writes every name
+    } else {
+      // If this starts to pass, the engine no longer goes through the code page: take the limit out of docs/CLI.md.
       expect(direct.status, direct.stderr).toBe(1);
-      expect(direct.stderr).toContain("ENGRAM_DB");
-
-      const elsewhere = { ENGRAM_DB: join(root, "db", "graph.db") };
-      const indexed = run(["index", "."], elsewhere);
-      expect(indexed.status, indexed.stderr).toBe(0);
-      const callers = run(["callers", "beta"], elsewhere);
-      expect(callers.status, callers.stderr).toBe(0);
-      expect(callers.stdout).toContain("alpha");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+      expect(direct.stderr).toContain("$env:ENGRAM_DB");
+      expect(direct.stderr).not.toContain("run egr from");
     }
+    const elsewhere = { ENGRAM_DB: join(root, "db", "graph.db") };
+    const indexed = run(folder, ["index", "."], elsewhere);
+    expect(indexed.status, indexed.stderr).toBe(0);
+    const callers = run(folder, ["callers", "beta"], elsewhere);
+    expect(callers.status, callers.stderr).toBe(0);
+    expect(callers.stdout).toContain("alpha");
   }, 300_000);
 });

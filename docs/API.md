@@ -16,7 +16,8 @@ The package is ESM-first with a CJS build; types are bundled. Runtime: Node ≥ 
 ### `class GraphConnection`
 
 - `static open(dbPath: string): GraphConnection` — open (or create) a Kuzu
-  database at `dbPath`.
+  database at `dbPath`. On Windows, when the path has non-ASCII characters, do not
+  change the working directory until the graph is closed.
 - `query(cypher: string, params?: Record<string, KuzuValue>): Promise<GraphRow[]>`
 - `close(): Promise<void>` — see the teardown caveat in
   [CONTRIBUTING.md](../CONTRIBUTING.md); prefer a long-lived connection.

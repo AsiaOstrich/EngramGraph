@@ -30,9 +30,13 @@ egr <command> [args] [options]
 目錄會在需要時建立，且每次開啟都會確保 schema 存在（冪等），因此首次 `index` 也能在空 repo 上運作。
 見下方[分支 / 專案隔離](#分支--專案隔離)。
 
-**Windows：路徑含非英文字元。** 資料庫的完整路徑含 ASCII 以外的字元時（中文或
-日文資料夾、帶重音的字母，使用者自己的家目錄名稱也算），這個版本可能開不了它。
-專案可以留在原處，用 `ENGRAM_DB` 把資料庫放到只含英文字元的路徑：
+**Windows：路徑含非英文字元。** 在專案自己的資料夾裡執行 egr，預設的資料庫就開得起
+來，條件是專案資料夾和上層資料夾的名稱，都用 Windows「非 Unicode 程式的語言」（系統
+地區設定）裡有的字：例如繁體中文 Windows 上的繁體中文資料夾。MCP server 看的是啟動它
+的資料夾。有兩種情況，這個版本可能開不了：名稱裡有那個語言沒有的字（例如英文 Windows
+上的中文資料夾）；或是從外面的資料夾開圖譜（例如 `ENGRAM_DB` 指向中文資料夾裡的檔案，
+你卻在別處執行 egr），從那裡算起的路徑仍含 ASCII 以外的字元。
+這時用 `ENGRAM_DB` 把資料庫放到只含英文字元的路徑：
 
 ```powershell
 $env:ENGRAM_DB = "C:\egr\my-project\graph.db"
@@ -41,8 +45,8 @@ egr index .
 
 每個專案用一個路徑。上面這個變數只在那個 PowerShell 視窗裡有效，開新視窗要再設
 一次。MCP server 讀的是它自己的環境變數，要在 AI 助理的設定裡給。這種資料庫開不
-起來時，egr 會在引擎自己的訊息後面印出這段建議；不論資料庫開不開得起來，
-`egr doctor` 都會列出它（`graph-path-non-ascii`）。
+起來時，egr 會在引擎自己的訊息後面印出這段建議。第二種情況，不論資料庫開不開得起來，
+`egr doctor` 都會列出（`graph-path-non-ascii`）；第一種它不檢查。
 
 ## 全域選項
 
@@ -1056,7 +1060,7 @@ egr doctor --json
 回報 egr／Node 版本與平台、圖譜 DB 路徑、每個語言的原生模組是否載入成功（失敗則附原因）、
 這個平台有哪些原生相依必須從原始碼編譯、**這台機器上**是否有指令需要連外，以及 MCP 的註冊指令。
 
-**`problems`。** 語言表之後，`egr doctor` 會列出需要處理的事，每個語言一筆：一種是這台機器沒裝該語言的文法（`language-unavailable`：索引時會略過它的檔案，圖譜裡沒有這些檔案），另一種是文法現在裝好了、但圖譜是在沒有它的情況下建立的，所以圖譜仍缺那些檔案（`graph-needs-reindex`：再跑一次 `egr index <dir>`）。每一筆都說明是什麼狀況與該執行什麼（`fix`：安裝 Python 3、make 與 C++ 編譯器，然後重新安裝 engramgraph）；圖譜的 parse manifest 知道有多少檔案被漏掉時，也會一併說出來（`filesNotInGraph`）。同一份清單是 `doctor --json` 與 MCP `doctor` 工具裡的 `problems`，沒有事要處理時是空的。**有 problems 時 `doctor` 仍以 0 結束**：它回報的是安裝狀況，腳本與 MCP 工具都依賴這一點，所以要看 `problems`，不要看結束碼。在沒有編譯器的 Linux ARM64 上，九個文法套件（`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`）沒有裝，會出現在這裡；Dart 在除了 `linux-x64` 以外的每個平台、沒有 C/C++ 編譯器時也一樣：有 Python 3、`make` 與 C++ 編譯器時，npm 會建出 Dart 文法，它就可用。用舊規則連結呼叫的圖也會列出來（`graph-older-call-rules`，目錄寫在 `roots`，沒有語言欄位）：0.19 或更早的 egr 建的、含有 TypeScript、JavaScript、Python 或一種以上語言的圖。在你重跑 `egr index <dir>` 之前，它的呼叫可能連到同名但不可能是它的函式（別的類別的方法、別的檔案自用的函式、別種語言的函式）。每個會開啟這張圖的指令也會在 stderr 說同一件事（`[egr] warning: this graph was indexed by an older egr`），並附上要跑的指令。 在 Windows 上，資料庫路徑含 ASCII 以外的字元也會列出（`graph-path-non-ascii`，沒有語言欄位；見[圖譜資料庫位置](#圖譜資料庫位置)）。
+**`problems`。** 語言表之後，`egr doctor` 會列出需要處理的事，每個語言一筆：一種是這台機器沒裝該語言的文法（`language-unavailable`：索引時會略過它的檔案，圖譜裡沒有這些檔案），另一種是文法現在裝好了、但圖譜是在沒有它的情況下建立的，所以圖譜仍缺那些檔案（`graph-needs-reindex`：再跑一次 `egr index <dir>`）。每一筆都說明是什麼狀況與該執行什麼（`fix`：安裝 Python 3、make 與 C++ 編譯器，然後重新安裝 engramgraph）；圖譜的 parse manifest 知道有多少檔案被漏掉時，也會一併說出來（`filesNotInGraph`）。同一份清單是 `doctor --json` 與 MCP `doctor` 工具裡的 `problems`，沒有事要處理時是空的。**有 problems 時 `doctor` 仍以 0 結束**：它回報的是安裝狀況，腳本與 MCP 工具都依賴這一點，所以要看 `problems`，不要看結束碼。在沒有編譯器的 Linux ARM64 上，九個文法套件（`bash`、`c-sharp`、`cpp`、`go`、`java`、`javascript`、`python`、`ruby`、`typescript`）沒有裝，會出現在這裡；Dart 在除了 `linux-x64` 以外的每個平台、沒有 C/C++ 編譯器時也一樣：有 Python 3、`make` 與 C++ 編譯器時，npm 會建出 Dart 文法，它就可用。用舊規則連結呼叫的圖也會列出來（`graph-older-call-rules`，目錄寫在 `roots`，沒有語言欄位）：0.19 或更早的 egr 建的、含有 TypeScript、JavaScript、Python 或一種以上語言的圖。在你重跑 `egr index <dir>` 之前，它的呼叫可能連到同名但不可能是它的函式（別的類別的方法、別的檔案自用的函式、別種語言的函式）。每個會開啟這張圖的指令也會在 stderr 說同一件事（`[egr] warning: this graph was indexed by an older egr`），並附上要跑的指令。 在 Windows 上，資料庫從目前資料夾算起的路徑仍含 ASCII 以外的字元時，也會列出（`graph-path-non-ascii`，沒有語言欄位；見[圖譜資料庫位置](#圖譜資料庫位置)）。
 
 連外那一行是看磁碟上實際有什麼算出來的，不是一份固定清單。`god-nodes`、`communities`
 需要 ryugraph 的 ALGO 擴充；它通常放在 `npm install` 隨 `engramgraph` 一起裝進來的 `ryugraph` 套件裡

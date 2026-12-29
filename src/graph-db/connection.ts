@@ -1,7 +1,7 @@
 import type { Database, Connection, QueryResult } from "ryugraph";
 
 import { loadRyugraph } from "./native.js";
-import { describeOpenError } from "./open-error.js";
+import { describeOpenError, enginePath } from "./open-error.js";
 
 import type { EngineValue, GraphRow } from "./types.js";
 
@@ -44,8 +44,8 @@ export class GraphConnection {
     const readOnly = opts.readOnly === true;
     this.dbFilePath = dbPath;
     this.readOnlyMode = readOnly;
-    this.newHandles(dbPath, readOnly);
     this.platform = opts.platform ?? process.platform;
+    this.newHandles(dbPath, readOnly);
     this.openDatabase = opts.openDatabase ?? ((db) => db.init());
   }
 
@@ -54,7 +54,7 @@ export class GraphConnection {
     // 4th positional arg is ryugraph's readOnly flag.
     // Loaded here, not at import: a system the engine cannot load on still runs `egr --help` (see native.ts).
     const ryu = loadRyugraph();
-    this.db = new ryu.Database(dbPath, undefined, undefined, readOnly);
+    this.db = new ryu.Database(enginePath(dbPath, this.platform), undefined, undefined, readOnly);
     this.conn = new ryu.Connection(this.db);
   }
 

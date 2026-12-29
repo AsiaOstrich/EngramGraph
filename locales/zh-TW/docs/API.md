@@ -23,6 +23,7 @@ import { /* ... */ } from "engramgraph";
 ### `class GraphConnection`
 
 - `static open(dbPath: string): GraphConnection` — 在 `dbPath` 開啟（或建立）Kuzu 資料庫。
+  在 Windows 上，路徑含 ASCII 以外的字元時，圖譜關閉前不要改變工作目錄。
 - `query(cypher: string, params?: Record<string, KuzuValue>): Promise<GraphRow[]>`
 - `close(): Promise<void>` — 拆除注意事項見 [CONTRIBUTING.md](../CONTRIBUTING.md)；
   建議使用長生命連線。

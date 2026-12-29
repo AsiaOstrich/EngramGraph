@@ -1454,8 +1454,8 @@ export interface DoctorProblem {
    * `graph-needs-reindex`: the grammar is here now, but the graph was indexed without it and still lacks those files.
    * `graph-older-call-rules`: the graph was indexed by an egr that chose the target of a call by older rules, so
    * `callers` can name the wrong function; it is about directories and not about a language.
-   * `graph-path-non-ascii`: Windows only: the database path has characters outside ASCII, which this version may not be
-   * able to open. It is listed whether or not the database opens.
+   * `graph-path-non-ascii`: Windows only: the database path has characters outside ASCII and so has its path relative to
+   * the working directory, which this version may not be able to open. It is listed whether or not the database opens.
    */
   kind: "language-unavailable" | "graph-needs-reindex" | "graph-older-call-rules" | "graph-path-non-ascii";
   /** The three below are absent for `graph-older-call-rules` and `graph-path-non-ascii`. */

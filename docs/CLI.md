@@ -25,10 +25,16 @@ The directory is created on demand and the schema is ensured on every open
 (idempotent), so the first `index` works against an empty repo. See
 [Branch / project isolation](#branch--project-isolation) below.
 
-**Windows: a path with non-English characters.** This version may not be able to
-open a database whose full path has characters outside ASCII (a folder named in
-Chinese or Japanese, an accented letter, your own user folder included). The
-project can stay where it is; put the database on an ASCII path with
+**Windows: a path with non-English characters.** Run egr from the project's own
+folder and the default database opens, as long as the names of that folder and the
+folders above it are in the language Windows uses for non-Unicode programs (the
+system locale): a folder named in Traditional Chinese opens on a Traditional
+Chinese Windows. For an MCP server, that folder is the one the server was started
+from. This version may not be able to open the database in two cases: the names
+have characters that language does not have (a Chinese name on an English Windows,
+for example), or the graph is opened from a folder outside (`ENGRAM_DB` points into
+a folder with such a name while you run egr somewhere else, for example), so that
+its path from there still has non-ASCII characters. Then put the database on an ASCII path with
 `ENGRAM_DB`:
 
 ```powershell
@@ -39,8 +45,9 @@ egr index .
 Use one path for each project. The variable above lasts as long as that
 PowerShell window; set it again in a new one. An MCP server takes it from its
 own environment, set in your assistant's configuration. When such a database
-cannot be opened, egr prints this advice after the engine's own message, and
-`egr doctor` lists it (`graph-path-non-ascii`) whether or not the database opens.
+cannot be opened, egr prints this advice after the engine's own message. `egr
+doctor` lists the second case (`graph-path-non-ascii`) whether or not the database
+opens; it does not check for the first.
 
 ## Global options
 
@@ -1549,7 +1556,7 @@ native dependencies this platform had to compile from source, whether any
 command will need network access **on this machine**, and the MCP registration
 command.
 
-**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available. A graph whose calls were linked under older rules is listed too (`graph-older-call-rules`, with its directories in `roots` and no language): one indexed by egr 0.19 or earlier that holds TypeScript, JavaScript, Python or more than one language. Its calls can go to a function of the same name that the call cannot mean (a method of another class, a function private to another file, a function in another language) until you run `egr index <dir>` again. Every command that opens such a graph says the same on stderr (`[egr] warning: this graph was indexed by an older egr`), with the command to run. On Windows, a database path with characters outside ASCII is listed as well (`graph-path-non-ascii`, with no language; see [Graph DB location](#graph-db-location)).
+**`problems`.** After the language table, `egr doctor` lists what has to be dealt with, one entry per language: a language whose grammar is not installed on this machine (`language-unavailable`: its files are skipped at index time and are not in the graph), and a language whose grammar is installed now but whose files the graph still lacks because it was indexed without it (`graph-needs-reindex`: run `egr index <dir>` again). Each entry says what it is and what to run (`fix`: install Python 3, make and a C++ compiler, then reinstall engramgraph), and when the graph's parse manifest knows how many files were left out, it says that too (`filesNotInGraph`). The same list is `problems` in `doctor --json` and in the MCP `doctor` tool, and it is empty when nothing needs doing. **`doctor` still exits 0 with problems**: it reports the installation, and scripts and the MCP tool rely on that, so read `problems`, not the exit status. On Linux ARM64 without a compiler, nine grammar packages (`bash`, `c-sharp`, `cpp`, `go`, `java`, `javascript`, `python`, `ruby`, `typescript`) are not installed and show up here; Dart does too on every platform but `linux-x64` when there is no C/C++ compiler: with Python 3, `make` and a C++ compiler, npm builds the Dart grammar and it is available. A graph whose calls were linked under older rules is listed too (`graph-older-call-rules`, with its directories in `roots` and no language): one indexed by egr 0.19 or earlier that holds TypeScript, JavaScript, Python or more than one language. Its calls can go to a function of the same name that the call cannot mean (a method of another class, a function private to another file, a function in another language) until you run `egr index <dir>` again. Every command that opens such a graph says the same on stderr (`[egr] warning: this graph was indexed by an older egr`), with the command to run. On Windows, a database whose path still has non-ASCII characters when written relative to the current folder is listed as well (`graph-path-non-ascii`, with no language; see [Graph DB location](#graph-db-location)).
 
 The network line is worked out from what is on disk, not from a fixed list.
 `god-nodes` and `communities` need ryugraph's ALGO extension; it
