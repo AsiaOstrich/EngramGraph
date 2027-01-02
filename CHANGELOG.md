@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0-beta.1] - 2027-01-02
+
+*Preview on the `next` dist-tag. New since 0.19.0: a call is no longer linked to a function the calling file cannot name, so `callers` and `god-nodes` carry far fewer wrong links; in C#, Java, PHP and Ruby a call goes to the method of its own class, not to the last one of that name in the file; `egr diff-impact` lists the files that mention a changed property, constant or type; `egr diagram` draws which directories call which; `egr callers` reads `Class.method`, and with `--text-check` also searches the files; `related` only reads the graph; indexing a large project is much faster; on Windows a project in a folder with a non-English name opens when the system locale has its characters (Chinese on an English Windows may still need `ENGRAM_DB`). **Index your project again (`egr index <dir>`): a graph made by an older egr keeps the old links, and commands that open one say so. Scripts: a misspelt long function name that is close to exactly one other now exits 0 and answers for that one (see "Changed").***
+
 ### Added
 
 - **`egr callers`, `egr callees` and the MCP tool `call_chain` read `Class.method`** (also `Class::method` and `Class#method`) and answer for that class's method only; before, it was `no function named "Class.method"` (it used to exit 1). A class without the method is told apart from a missing class, with the methods it has or the classes that have the method. Go methods are not tied to their type in the graph, so `Type.method` there is refused and says it cannot tell; the same goes for a C++ out-of-line definition or a Kotlin extension function, and only when the class also has the method inside its body is that one answered, with a line saying what is left out. No index change.
