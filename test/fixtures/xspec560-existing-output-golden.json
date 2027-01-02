@@ -1,0 +1,75 @@
+{
+ "commands": {
+  "callers --json": {
+   "status": 0,
+   "stdout": "[\n  {\n    \"id\": \"src/app.ts#start\",\n    \"name\": \"start\",\n    \"file\": \"src/app.ts\"\n  },\n  {\n    \"id\": \"src/core.ts#loadPage\",\n    \"name\": \"loadPage\",\n    \"file\": \"src/core.ts\"\n  },\n  {\n    \"id\": \"src/core.ts#Core.run\",\n    \"name\": \"run\",\n    \"file\": \"src/core.ts\"\n  }\n]\n",
+   "stderr": ""
+  },
+  "callers": {
+   "status": 0,
+   "stdout": "callers(leaf):\n  start (src/app.ts)\n  loadPage (src/core.ts)\n  run (src/core.ts)\n",
+   "stderr": ""
+  },
+  "callees --json": {
+   "status": 0,
+   "stdout": "[\n  {\n    \"id\": \"src/core.ts#leaf\",\n    \"name\": \"leaf\",\n    \"file\": \"src/core.ts\"\n  },\n  {\n    \"id\": \"src/core.ts#loadPage\",\n    \"name\": \"loadPage\",\n    \"file\": \"src/core.ts\"\n  }\n]\n",
+   "stderr": ""
+  },
+  "callees": {
+   "status": 0,
+   "stdout": "callees(start):\n  leaf (src/core.ts)\n  loadPage (src/core.ts)\n",
+   "stderr": ""
+  },
+  "implementers --json": {
+   "status": 1,
+   "stdout": "",
+   "stderr": "egr: no spec with id \"XSPEC-000\" is in the graph. Check the id, or index the directory that contains it (`egr index <dir> --docs`).\n"
+  },
+  "explore --json": {
+   "status": 0,
+   "stdout": "{\n  \"status\": \"ok\",\n  \"topic\": \"load page\",\n  \"keywords\": [\n    \"load\",\n    \"page\"\n  ],\n  \"matches\": {\n    \"total\": 1,\n    \"seeds\": 1\n  },\n  \"maxChars\": 6000,\n  \"truncated\": false,\n  \"symbols\": [\n    {\n      \"name\": \"loadPage\",\n      \"kind\": \"Function\",\n      \"file\": \"src/core.ts\",\n      \"line\": 10,\n      \"role\": \"seed\",\n      \"rank\": 0.321,\n      \"snippet\": \"export function loadPage(name: string): string {\\n  return name + leaf();\\n}\",\n      \"impact\": {\n        \"callers\": [\n          \"start (src/app.ts:2)\"\n        ],\n        \"callersTotal\": 1,\n        \"tests\": [\n          \"testStart (test/app.test.ts:2)\"\n        ],\n        \"testsTotal\": 1\n      }\n    },\n    {\n      \"name\": \"leaf\",\n      \"kind\": \"Function\",\n      \"file\": \"src/core.ts\",\n      \"line\": 7,\n      \"role\": \"neighbor\",\n      \"rank\": 0.278,\n      \"snippet\": \"export function leaf(): number {\\n  return 2;\\n}\",\n      \"impact\": {\n        \"callers\": [\n          \"start (src/app.ts:2)\",\n          \"loadPage (src/core.ts:10)\",\n          \"run (src/core.ts:5)\"\n        ],\n        \"callersTotal\": 3,\n        \"tests\": [\n          \"testStart (test/app.test.ts:2)\"\n        ],\n        \"testsTotal\": 1\n      }\n    },\n    {\n      \"name\": \"start\",\n      \"kind\": \"Function\",\n      \"file\": \"src/app.ts\",\n      \"line\": 2,\n      \"role\": \"neighbor\",\n      \"rank\": 0.021,\n      \"noise\": \"generic-name\",\n      \"snippet\": \"export function start(): string {\\n  leaf();\\n  return loadPage(\\\"home\\\");\\n}\"\n    },\n    {\n      \"name\": \"run\",\n      \"kind\": \"Function\",\n      \"file\": \"src/core.ts\",\n      \"line\": 5,\n      \"role\": \"neighbor\",\n      \"rank\": 0.009,\n      \"noise\": \"generic-name\",\n      \"snippet\": \"  run(): number { return leaf(); }\\n}\"\n    }\n  ],\n  \"callPaths\": [\n    \"start → loadPage → leaf\",\n    \"start → leaf\",\n    \"run → leaf\"\n  ],\n  \"note\": \"Each snippet is the file's own text starting at that line (up to 40 lines, to the next definition); it is not the whole file — open the file for the rest. What was not shown is named under notExpanded. impact comes from the graph's call edges: \\\"none found\\\" is not \\\"nobody calls it\\\" when the call goes through an interface, a callback passed as an argument or reflection, or is made inside an anonymous callback outside a JavaScript or TypeScript test file. 1 test function(s) were left out on purpose; pass `--include-tests` to list them.\",\n  \"testsLeftOut\": 1,\n  \"next\": [\n    \"call_chain {\\\"symbol\\\": \\\"loadPage\\\", \\\"file\\\": \\\"src/core.ts\\\"}\",\n    \"call_chain {\\\"symbol\\\": \\\"leaf\\\", \\\"file\\\": \\\"src/core.ts\\\"}\"\n  ]\n}\n",
+   "stderr": ""
+  },
+  "explore": {
+   "status": 0,
+   "stdout": "explore \"load page\": 4 symbol(s) — words: load, page\n\nSymbols (most relevant first):\n  loadPage  Function  src/core.ts:10  seed\n  leaf  Function  src/core.ts:7  neighbor\n  start  Function  src/app.ts:2  neighbor  (pushed down: generic-name)\n  run  Function  src/core.ts:5  neighbor  (pushed down: generic-name)\n\nCall paths:\n  start → loadPage → leaf\n  start → leaf\n  run → leaf\n\nImpact (who is affected if a symbol changes; tests are those that reach it through up to 3 calls):\n  loadPage (src/core.ts:10)\n    callers: start (src/app.ts:2)\n    tests: testStart (test/app.test.ts:2)\n  leaf (src/core.ts:7)\n    callers: start (src/app.ts:2), loadPage (src/core.ts:10), run (src/core.ts:5)\n    tests: testStart (test/app.test.ts:2)\n\nSource:\n--- loadPage (src/core.ts:10)\nexport function loadPage(name: string): string {\n  return name + leaf();\n}\n--- leaf (src/core.ts:7)\nexport function leaf(): number {\n  return 2;\n}\n--- start (src/app.ts:2)\nexport function start(): string {\n  leaf();\n  return loadPage(\"home\");\n}\n--- run (src/core.ts:5)\n  run(): number { return leaf(); }\n}\n\nEach snippet is the file's own text starting at that line (up to 40 lines, to the next definition); it is not the whole file — open the file for the rest. What was not shown is named under notExpanded. impact comes from the graph's call edges: \"none found\" is not \"nobody calls it\" when the call goes through an interface, a callback passed as an argument or reflection, or is made inside an anonymous callback outside a JavaScript or TypeScript test file. 1 test function(s) were left out on purpose; pass `--include-tests` to list them.\n\nNext:\n  egr callers loadPage  |  egr callees loadPage  (add --file src/core.ts if the name is shared)\n  egr callers leaf  |  egr callees leaf  (add --file src/core.ts if the name is shared)\n",
+   "stderr": ""
+  },
+  "explore, no match": {
+   "status": 0,
+   "stdout": "explore \"zzzznothing\": NO MATCH — words: zzzznothing\nNo symbol or file path matched the words (zzzznothing). This is not the same as \"the code does not do this\": the name may use other words, or the code may not be indexed. Try synonyms or a name you saw in a file, or lower the scope.\n",
+   "stderr": ""
+  },
+  "god-nodes --json": {
+   "status": 0,
+   "stdout": "[\n  {\n    \"id\": \"src/core.ts#leaf\",\n    \"label\": \"Function\",\n    \"name\": \"leaf\",\n    \"rank\": 0.10259901041666669\n  },\n  {\n    \"id\": \"src/core.ts#loadPage\",\n    \"label\": \"Function\",\n    \"name\": \"loadPage\",\n    \"rank\": 0.04563159722222223\n  },\n  {\n    \"id\": \"src/core.ts#class:Core\",\n    \"label\": \"Class\",\n    \"name\": \"Core\",\n    \"rank\": 0.01666666666666667\n  },\n  {\n    \"id\": \"src/app.ts\",\n    \"label\": \"Module\",\n    \"name\": \"src/app.ts\",\n    \"rank\": 0.01666666666666667\n  },\n  {\n    \"id\": \"src/core.ts\",\n    \"label\": \"Module\",\n    \"name\": \"src/core.ts\",\n    \"rank\": 0.01666666666666667\n  },\n  {\n    \"id\": \"test/app.test.ts\",\n    \"label\": \"Module\",\n    \"name\": \"test/app.test.ts\",\n    \"rank\": 0.01666666666666667\n  },\n  {\n    \"id\": \"src/app.ts#start\",\n    \"label\": \"Function\",\n    \"name\": \"start\",\n    \"rank\": 0.005704166666666668,\n    \"noise\": \"generic-name\"\n  },\n  {\n    \"id\": \"test/app.test.ts#testStart\",\n    \"label\": \"Function\",\n    \"name\": \"testStart\",\n    \"rank\": 0.0030833333333333338,\n    \"noise\": \"test-code\"\n  },\n  {\n    \"id\": \"src/core.ts#Core.run\",\n    \"label\": \"Function\",\n    \"name\": \"run\",\n    \"rank\": 0.0021388888888888894,\n    \"noise\": \"generic-name\"\n  }\n]\n",
+   "stderr": ""
+  },
+  "diff-impact --json": {
+   "status": 0,
+   "stdout": "{\n  \"ref\": \"HEAD\",\n  \"status\": \"ok\",\n  \"filesChanged\": 1,\n  \"functions\": [\n    {\n      \"id\": \"src/core.ts#leaf\",\n      \"name\": \"leaf\",\n      \"file\": \"src/core.ts\",\n      \"startLine\": 7,\n      \"endLine\": 9,\n      \"change\": \"body\",\n      \"signatureChanged\": false,\n      \"bodyChanged\": true,\n      \"added\": false,\n      \"isTest\": false,\n      \"callers\": [\n        {\n          \"id\": \"src/app.ts#start\",\n          \"name\": \"start\",\n          \"file\": \"src/app.ts\",\n          \"line\": 2,\n          \"isTest\": false,\n          \"confidence\": 0.5\n        },\n        {\n          \"id\": \"src/core.ts#Core.run\",\n          \"name\": \"run\",\n          \"file\": \"src/core.ts\",\n          \"line\": 5,\n          \"isTest\": false,\n          \"confidence\": 0.8\n        },\n        {\n          \"id\": \"src/core.ts#loadPage\",\n          \"name\": \"loadPage\",\n          \"file\": \"src/core.ts\",\n          \"line\": 10,\n          \"isTest\": false,\n          \"confidence\": 0.8\n        }\n      ],\n      \"hasTestCaller\": false\n    }\n  ],\n  \"untestedFunctions\": [\n    \"src/core.ts#leaf\"\n  ],\n  \"outsideFunctions\": [],\n  \"ignoredFiles\": [],\n  \"notAnalysed\": [],\n  \"testJudgment\": \"The test judgment is a guess from the file path (test/, tests/, __tests__/, *_test.*, *.test.*, *.spec.*, test_*.py; examples/ and benches/ count too) — the graph has no test marker. Only direct callers are looked at, and a call inside an anonymous callback is not in the graph unless the callback is a block of a JavaScript / TypeScript test file (it, test, describe and their hooks).\",\n  \"typeMemberUsers\": {\n    \"match\": \"name\",\n    \"note\": \"Matched by name, not resolved: a file that mentions another type or member of the same name is listed too, and a file that uses the member without naming the type (an inferred type), or through an alias, reflection or a string, is missed. Only files of the same language family that the index lists are searched.\",\n    \"complete\": true,\n    \"entries\": [],\n    \"notTraced\": []\n  }\n}\n",
+   "stderr": ""
+  },
+  "diff-impact": {
+   "status": 0,
+   "stdout": "diff-impact vs HEAD (working tree): 1 changed function(s) in 1 file(s); 1 file(s) differ in all\n\nsrc/core.ts\n  leaf (src/core.ts:7-9)  body only\n    direct callers (3):\n      start (src/app.ts:2)\n      run (src/core.ts:5)\n      loadPage (src/core.ts:10)\n\nno test caller: leaf\n\nSignature = the first line of the definition; a change to a later line of a multi-line parameter list counts as body.\nThe test judgment is a guess from the file path (test/, tests/, __tests__/, *_test.*, *.test.*, *.spec.*, test_*.py; examples/ and benches/ count too) — the graph has no test marker. Only direct callers are looked at, and a call inside an anonymous callback is not in the graph unless the callback is a block of a JavaScript / TypeScript test file (it, test, describe and their hooks).\n",
+   "stderr": ""
+  },
+  "affected-tests --json": {
+   "status": 0,
+   "stdout": "{\n  \"ref\": \"HEAD\",\n  \"depth\": 10,\n  \"narrowed\": true,\n  \"reasons\": [],\n  \"tests\": [\n    {\n      \"file\": \"test/app.test.ts\",\n      \"changed\": false,\n      \"reaches\": [\n        {\n          \"function\": \"leaf\",\n          \"functionId\": \"src/core.ts#leaf\",\n          \"functionFile\": \"src/core.ts\",\n          \"hops\": 2,\n          \"via\": [\n            \"testStart\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"stale\": [],\n  \"graphFilesIgnored\": [],\n  \"note\": \"Run these first. The accuracy of this list has not been measured yet: do not skip the other tests on the strength of it. The call graph does not see a test that reaches the code through an HTTP route, a dynamic import, a mock or reflection, or through an anonymous callback or block outside JavaScript and TypeScript test files (RSpec's it \\\"...\\\" do); tests are told by file path.\",\n  \"testJudgment\": \"Test files are told by path (test/, tests/, __tests__/, *_test.*, *.test.*, *.spec.*, test_*.py ...); the graph has no test marker.\"\n}\n",
+   "stderr": ""
+  },
+  "affected-tests": {
+   "status": 0,
+   "stdout": "affected-tests vs HEAD (working tree), tests within 10 call(s) of a changed function: 1 test file(s)\n  test/app.test.ts\n    reaches leaf (src/core.ts) in 2 call(s) via testStart\n\nnarrowed: true — every change the call graph can see is reached by a listed test\n\nRun these first. The accuracy of this list has not been measured yet: do not skip the other tests on the strength of it. The call graph does not see a test that reaches the code through an HTTP route, a dynamic import, a mock or reflection, or through an anonymous callback or block outside JavaScript and TypeScript test files (RSpec's it \"...\" do); tests are told by file path.\nTest files are told by path (test/, tests/, __tests__/, *_test.*, *.test.*, *.spec.*, test_*.py ...); the graph has no test marker.\n",
+   "stderr": ""
+  },
+  "blindspots --json": {
+   "status": 0,
+   "stdout": "{\n  \"filesIndexed\": 3,\n  \"partial\": 0,\n  \"failed\": 0,\n  \"blindspots\": []\n}\n",
+   "stderr": ""
+  }
+ },
+ "blindspotsText": "blindspots: none — all 3 indexed files parsed cleanly\n"
+}

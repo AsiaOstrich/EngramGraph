@@ -488,12 +488,14 @@ egr watch ./src --debounce 1000 --exclude "generated/**"
   等它结束即可：新的监看器会自己重试，那次运行结束后就继续。等待的时间约等于那一次索引的耗时，再加上至多 15 秒的重试间隔。
   管道被关闭的行为，以及 `detached` 与 Ctrl-C 的行为，在 Windows 上未测试。
 - **有语言不在图谱里吗？** 建立索引的那台机器没有某个语言的语法时，`egr index` 结尾会打印 `skipped: N <Language> file(s) — … these files are NOT in the graph …` 与要安装什么，项目里没有该语言的文件就完全不提。同一件事也记在 parse manifest 里，所以之后的回答都带得到：`egr blindspots`（MCP 工具则是 `skippedLanguages`）会说“none among the N files that were read — but the graph is not the whole project”，而不是“all parsed cleanly”（`egr signatures` 与它的 MCP 工具说的一样，同样有 `not in the graph:` 那几行，答案里也有 `skippedLanguages`）；答案落在含有这类文件的目录里或其下面的查询，则会说 `⚠ possibly incomplete: TypeScript files near this result are not in the graph …`（`indexHealth.possiblyIncomplete` 加上 `missingLanguagesNear`，整张图的则是 `indexHealth.skippedLanguages`）。`egr index --json` 带有 `code.skippedLanguages`（`language`、`label`、`package`、`reason`、`files`）；退出码与没有这项时相同，是 `0`。装好工具链后再运行 `egr index <dir>`（`--incremental`、`--changed-from` 也可以）就会把这些文件纳入并移除这条记录。
+- **egr 不读的文件类型。** 没有任何支持语言覆盖的文件（`.aspx`、`.cshtml`、`.sql`……）不在图谱里；`--docs` 读进的文档不算在内。`egr index` 结尾会说有几个，数量也按各个建索引的文件夹记在 parse manifest：`egr blindspots` 与 `egr doctor` 逐类列出非二进制文件的数量（`--json` 与 MCP 工具里是 `notIndexed`）。其中有页面、模板、样式或 SQL 时（代码可能从那里被使用），`callers`、`callees`、`implementers`、`implemented-by`、`explore`、`diff-impact`、`affected-tests`、`diagram` 也会说：`⚠ not indexed: 2 file(s) of types egr does not read (.aspx 2) — this answer did not look in them …`。文档、数据文件、图片不会让查询多这一行，它也不会设 `possiblyIncomplete`。加 `--json` 时，只有 `explore`、`diff-impact`、`affected-tests` 以数据带出（`indexHealth.notIndexed`：`files`、`extensions`）；其余命令把这行印在 stderr，stdout 的格式不变。`diagram` 不论有没有 `--json` 都印在 stderr；`affected-tests --list` 不印。旧版 egr 建的索引没有这份数量：`blindspots` 与 `doctor` 会说不知道（`unknownRoots`），不会写 0，重跑一次 `egr index <dir>` 后才有。
+- **索引的是哪一版代码？** `egr index` 按各个建索引的文件夹记下开始时检出的提交与分支、当时有没有未提交的修改（图谱自己的文件不算）；不是 git 项目、没装 git 或 git 失败时记下原因，不会让索引失败。`egr blindspots` 与 `egr doctor` 一律显示（`--json` 里是 `indexVersions`）。上面列的命令只在文件夹现在的**提交和索引时不同**时才说：`⚠ the index is of branch main at 1a2b3c4d5e6f, the working folder is now at branch next at 7f8e9d0c1b2a — run …`，同一提交的另一个分支不会多任何东西。加 `--json` 时，只有 `explore`、`diff-impact`、`affected-tests` 以数据带出（`indexHealth.indexedElsewhere`：`indexed` 与 `current`，各有 `commit` 和 `branch`）；其余命令把这行印在 stderr，stdout 的格式不变。`diagram` 不论有没有 `--json` 都印在 stderr；`affected-tests --list` 不印。每次这类查询都问本机的 `git`（不联网）。`egr watch` 在提交后也会更新记录，即使文件夹里没有文件变动。旧版 egr 建的索引会显示版本不知道（`version unknown`），重建后才有。
 - **索引现在落后了吗？** 凡是读取 parse-health manifest 的回答——`callers`、`callees`、`implementers`、`implemented-by`、
   `explore` 的文本输出，以及 `explore --json` 与 MCP 工具 `call_chain`、`implementers`、`implemented_specs`、`explore` 里的
   `indexHealth`——在有已索引的文件比索引新时都会说出来：`indexHealth.staleFiles` 是数量，`indexHealth.staleSample`
   列出最多 20 个，文本输出则是 `⚠ index is behind: 1 file(s) changed since this graph was indexed (a.ts) — …`。
   `egr watch` 运行中，它只在保存到随后那次运行结束之间不是零。这个数字是整张图谱的，不是这个答案的；
-  没有任何落后时（且图谱没有盲点），返回里完全没有 `indexHealth`。**它比较什么：** manifest 列出的每个文件，
+  没有任何落后时就没有这个数字（图谱没有其他要回报的事时，返回里完全没有 `indexHealth`）。**它比较什么：** manifest 列出的每个文件，
   以修改时间对照索引运行开始的时刻；已不存在的文件也算。**它看不到的：** 索引之后才创建的文件（它不在 manifest 里；
   监看器会索引它，但没有东西先把它算进来），以及被修改的 Markdown 文档（文档不在 manifest 里）。
   只被 touch 而内容没变的文件会一直算到下一次运行，因为那次运行比对的是哈希。检查的成本是每个已索引文件一次 `stat`
@@ -550,6 +552,33 @@ egr diagram > architecture.mmd
 - **`--json`** 给出 `depth`、`path`、`includeTests`、`nodes`（`directory`、`functionPairs`）、`edges`（`from`、`to`、`functionPairs`、`importEvidence`：`yes`｜`possible`｜`no`｜`not-applicable`｜`unknown`、`evidenceCounts`、`basisTotal`、`basis`：最多 3 组，含 `callerFunction`、`callerFile`、`callerDefinitionLine`、`calleeFunction`、`calleeFile`、`calleeDefinitionLine` 和各自的 `importEvidence`）、`omitted`、`incomplete`、`needsReindex`。图里没有调用的行号，两个行号都是函数**定义**的位置。
 - 升级后运行一次 `egr index <dir>`（加不加 `--incremental` 都可以）就会写入导入记录。`--depth` 必须是正整数；`--path` 之下没有任何索引文件是错误（exit 1）。没有任何跨目录调用时输出说明图，exit 0。
 
+### `page-refs <static-file> [--json]`
+
+查哪些页面引用这个脚本或样式表。页面是已建索引文件夹下的 `.aspx`、`.ascx`、`.master`、`.cshtml`、`.html`、`.htm`（不分大小写），沿用上次建索引的 `--exclude` 与索引一律跳过的文件夹；读的是 `<script src>` 与 `<link href>`。查询时才从磁盘读：不往图谱加东西、不增加建索引的时间、也不取锁。文件可以给相对于当前位置的路径，或相对于已建索引文件夹的路径。
+
+```bash
+egr page-refs js/x.js
+# page-refs js/x.js: 3 resolved, 1 name-only (6 page(s) read)
+#
+# resolved (the URL leads to this file):
+#   a.aspx:3  ~/js/x.js?v=3
+#   c.cshtml:2  @Url.Content("~/js/x.js")
+#   sub/b.html:1  ../js/x.js
+#
+# name-only (may be this file: part of the URL is known only at run time, or the reason after it):
+#   d.aspx:1  <%= cdn %>/x.js
+#
+# Only <script src> and <link href> written in pages are read. …
+```
+
+- **`resolved`**：相对路径、`/` 或 `~/` 开头、`<%= %>` 里的 `ResolveUrl("~/…")`、`@Url.Content("~/…")`，而且能对到这个文件。`~/` 从应用程序根目录算起，`/` 从网站根目录算起；两者都在页面与已建索引文件夹之间找（也看 `wwwroot` 下面）。只有一层有这个路径时就是它。多层都有时，`~/` 路径归应用程序根目录，由项目文件（`.csproj`、`.vbproj`）、`Global.asax` 或 `wwwroot` 文件夹标示；`/` 路径不用这个方式决定，因为这些标记看不出网站根目录在哪。决定不了的列在 `name-only` 并附原因。磁盘上没有大小写完全相同的文件名时才忽略大小写。网址照原文打印（含查询字符串），可以看版本参数有没有换。
+- **`name-only`**：网址有一部分要运行时才知道（`<%= %>`、`@Model…`、`{{ }}`、`${ }`），其余部分以这个文件名结尾；或 `~/`、`/` 路径可能是这个文件也可能是另一个（`reason` 会写明）。只是待确认的候选；分开列，不并入 `resolved`。
+- 注释里（`<!-- -->`、`<%-- --%>`、`@* *@`）和 script 内文里的引用不算。指向其他服务器的网址不列。
+- **查不到的**：打包配置（例如 `BundleConfig`）、`ScriptReference` 控件、页面运行时由代码加上的 script 或样式、CSS 或 JavaScript 里的 import。每个答案都会写这一点：**列表是空的，不代表没有人用这个文件**。
+- 读不到、或超过 2,000,000 字节的页面会列出，答案标为不完整（`status: "incomplete"`、`unreadable`）。
+- 有没有引用，退出码都是 `0`；答案不完整时仍是 `0`，并在 stderr 说明。文件不存在、不在已建索引文件夹内、给的相对路径在多个已建索引文件夹都有同名文件（而当前位置没有这个文件）、或还没建过索引时是 `1`。
+- `--json` 有 `file`、`root`、`status`、`resolved`、`nameOnly`（`page`、`line`、`url`、`match`，图谱有多个文件夹时另有 `root`；无法决定的 `~/`、`/` 路径在 `nameOnly` 里另有 `reason`）、`pagesRead`、`unreadable`、`note`。MCP 工具 `page_refs` 返回同样内容。
+
 ### `explore <topic> [--path <dir-or-file>] [--limit N] [--max-chars N] [--include-tests] [--json]`
 
 还没有符号名称时（X 怎么运作／Y 在哪里处理），先跑这个命令，再考虑 grep（XSPEC-531）。其他查询都需要你已经有的名称（函数、规格编号）；
@@ -575,6 +604,8 @@ egr explore "where is the session token validated" --path src/auth --max-chars 3
 不会静默截断。最后一节 `Next:` 给出可接着用的点查询（`egr callers <name>`），绝不从测试代码或被当成噪声排后面的符号起算。
 
 **Impact：改了一个符号会影响谁**（dev-platform #266）。前五个既不是测试代码、也没有被当成噪声排后面的符号，回答里会有一个 `Impact` 区块，分两份清单，查法与 `egr callers` 和 MCP 工具 `call_chain` 相同：`callers` 是直接调用该符号的函数（不含测试代码），`tests` 是测试文件里能走到它的函数，最多向外 3 层调用，自己直接调用它的排前面。测试文件里不只有测试函数：测试会经过的辅助函数也会列出。每一条写成 `name (file:line)`，`line` 是定义开始的行号。`--json` 把它放在符号的 `impact`：`{ "callers": ["ServeHTTP (gin.go:21)"], "callersTotal": 1, "tests": ["TestEngineServeRunsMiddleware (gin_test.go:9)", ...], "testsTotal": 3 }`，清单被截短时才有 `fullList`，内容是能拿到完整清单的 `call_chain` 调用；文本输出则是一行 `full list: egr callers <name> --depth 3 --file <file>`。清单最多 5 条，版面不够时更少；`callersTotal` 与 `testsTotal` 永远是完整数量，文本输出以 `(+N more)` 表示。这一节最多占用 `--max-chars` 在不含源代码的回答之后剩下版面的 40%，其余留给源代码；放不下的符号会在「Not expanded」写成 `impact left out for: ...`（`--json`：`notExpanded.impact`，并有 `impactTotal`），完整内容用 `egr callers <name> --depth 3` 取得（`--json`：名称有列出时，`notExpanded.impactFullList` 是同一个查询的 `call_chain` 调用）。**不论有没有 `--include-tests`，测试都会列出**：那个开关只决定测试代码要不要当成符号列出。`callers: none found in the graph` 是调用关系边的说法，不是「没有人调用」的证明：经由接口、作为参数传入的回调函数或反射的调用没有边。JavaScript 与 TypeScript 的测试文件（`test/`、`tests/`、`__tests__/`、`*.test.*`、`*.spec.*` 等，只有测试文件）里，`it`、`test`、`describe` 与它们的 hook 的回调是图里的函数（名称 `it: <标题>`、`describe: <标题>`），所以 `it("...", () => { ... })` 里的调用有调用者；旧版 egr 建的图，重新索引文件后才有。
+
+**minified（压缩过的代码）文件与单一字符的名称**也按同样方式降排名（`explore` 与 `god-nodes` 都是）：文件名是 `*.min.*` 的函数或类（`--json` 的 `noise` 是 `minified-file`），以及名称只有一个字符的，例如 `$`、`t`（`single-char-name`）。主题本身就是那个文件或那个名称时不降：主题里写了文件名（`bootstrap.bundle.min.js` 或 `bootstrap.bundle.min`）；单一字符的名称在主题里单独成词（`a` 与 `I` 只认写成代码的 `` `a` `` 或 `a()`）；两个字符以上的名称，要整个主题就是它，或在主题里写成代码（用反引号括住或后面加 `()`）。只打一个字符的主题仍然没有可搜索的字，照旧是错误。`god-nodes` 没有主题，所以一律降。
 
 **默认不列出测试代码**（`*_test.go`、`*.test.*`、`*.spec.*`，以及 `test/`、`tests/`、`__tests__/`、`__test__/`、`testdata/` 下的文件）：测试会重复它所测功能的字词，得分因此高过代码、占掉版面。它们既不列出、也不用来沿调用关系往外走，回答会说明略过了几个（`--json`：`testsLeftOut`）。`--include-tests` 则把它们当一般代码列出。名称过于泛用的函数（`has`、`get`、`save`、`error`、`config`、`init`、`new` ……）与构建／工具配置文件中的函数（`vite.config.*`、`*.config.*`、`scripts/`）排名会降为原来的十分之一（`--json`：`noise`），版面有空间时仍会列出。**这两条规则可能抓得比你预期的多：** `start`、`run`、`open` 在泛用名称清单里，`testdata/` 目录算测试代码，所以预期中的符号不见时，先看 `testsLeftOut` 与 `noise`。完整规则是 `src/code-graph/explore.ts` 的 `isTestPath` 与 `GENERIC_NAMES`，也写在 [MCP.md](./MCP.md) 的 `explore` 那一行。输出的列表之后有一句话（`--json`：`note`）：每个 snippet 是该文件从那一行开始的原文（最多 40 行、到下一个定义为止），不是整个文件；没有显示的内容由 `Not expanded` 列名。
 

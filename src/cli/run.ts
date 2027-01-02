@@ -86,6 +86,8 @@ import { checkRefs, type RefCheckResult } from "./refs-check.js";
 import { diffImpactWithTypeMembers, type DiffImpactResult } from "./diff-impact.js";
 import { affectedTests, type AffectedTestsResult } from "./affected-tests.js";
 import { readIndexHealth } from "../code-graph/index-health.js";
+import { indexVersions, readIndexState, type IndexVersion } from "../code-graph/index-state.js";
+import { notIndexedRecord, notIndexedReport, type NotIndexedReport } from "../code-graph/not-indexed.js";
 import { cleanRefusedMessage, newerGraphVersion } from "../code-graph/egr-version.js";
 import { ALGO_BACKED_COMMAND_LIST, describeAlgoSource, type AlgoSource } from "../structural-memory/algo-extension.js";
 import { unavailableGrammars } from "../code-graph/grammar-registry.js";
@@ -746,6 +748,9 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // `--exclude` applies to BOTH walks — the documents the user complained about
   // were counted by the docs walk below, not this one.
   const exclude = opts.exclude?.length ? compileExcludes(opts.exclude) : undefined;
+  // Read before the files are: a commit made while this run reads them leaves the record on the older one, and a query
+  // then says so. The graph's files (`<stem>.*`) are not an uncommitted change. Only recorded with a manifest to hold it.
+  const indexedState = opts.manifestPath ? readIndexState(resolve(opts.dir), opts.manifestPath.replace(/\.parse-manifest\.json$/, "")) : undefined;
   const codeWalk = walkFiles(opts.dir, CODE_EXTS, { detectShebangScripts: true, exclude });
   const codeFiles = codeWalk.files;
 
@@ -865,7 +870,8 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   // Seen-but-not-indexed accounting (XSPEC-414 R1). Derived from the SAME
   // walk `codeFiles` came from, so "code.files" and "unindexedCode.count"
   // describe the same tree, not two walks that could disagree.
-  const result: IndexResultSummary = { code, unindexedCode: summarizeUnindexed(codeWalk.unindexed) };
+  let unindexed = codeWalk.unindexed;
+  const result: IndexResultSummary = { code, unindexedCode: summarizeUnindexed(unindexed) };
   if (incremental) result.incremental = incremental.summary;
   if (pruned && pruned.files > 0) result.pruned = pruned;
   if (staleInFiles && staleInFiles.nodes + staleInFiles.edges > 0) result.prunedInFiles = staleInFiles;
@@ -912,7 +918,8 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
     // without `--docs` nothing took it in and it stays listed. Paths are
     // relative to the same root in both walks.
     const taken = new Set(docFiles.map((f) => f.path));
-    result.unindexedCode = summarizeUnindexed(codeWalk.unindexed.filter((u) => !taken.has(u.path)));
+    unindexed = codeWalk.unindexed.filter((u) => !taken.has(u.path));
+    result.unindexedCode = summarizeUnindexed(unindexed);
     // A document that could not be read is not in the graph either, and only the docs walk tries to read it.
     const said = new Set(codeWalk.unreadable.map((u) => u.path));
     const more = unreadDocs.filter((u) => !said.has(u.path));
@@ -935,7 +942,7 @@ async function indexBody(conn: GraphConnection, opts: CmdIndexOptions, startedAt
   result.code = { ...code, skippedLanguages: code.skippedLanguages.map(({ dirs: _dirs, ...rest }) => rest) };
   // After the pruning and the SCIP overlay, so that it covers the edges the graph ends with (EGR-SPEC-001 R2).
   const importEvidence = opts.manifestPath ? await recordImportEvidence(conn, allFacts, root) : undefined;
-  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt, droppedCalls, skippedForManifest, importEvidence);
+  const nextManifest = upsertRun(upsertBase, root, new Date().toISOString(), parseHealth, EGR_VERSION, opts.exclude, remembered?.token, assignment.rootLabel, startedAt, droppedCalls, skippedForManifest, importEvidence, notIndexedRecord(unindexed), indexedState);
   if (opts.manifestPath) {
     try {
       writeManifest(opts.manifestPath, nextManifest);
@@ -1193,6 +1200,13 @@ export interface BlindspotsResult {
    * so the answer of a graph with nothing skipped keeps the shape it had before.
    */
   skippedLanguages?: Array<{ language: string; label: string; package: string; files: number; reason: string; fix: string }>;
+  /**
+   * The files the index saw and did not read because no supported language covers their type (every type, documents
+   * included), or that it is not known for a graph an older egr indexed. Absent when every root read everything.
+   */
+  notIndexed?: NotIndexedReport;
+  /** The commit, branch and uncommitted changes each indexed folder had when it was indexed. Absent with no indexed folder. */
+  indexVersions?: IndexVersion[];
 }
 
 /**
@@ -1374,7 +1388,9 @@ export function cmdBlindspots(manifestPath: string): BlindspotsResult {
   const blindspots: Blindspot[] = unhealthy
     .map((f) => ({ path: f.id ?? f.path, language: f.language, errorNodes: f.errorNodes, failed: f.failed !== undefined }))
     .sort((a, b) => Number(b.failed) - Number(a.failed) || b.errorNodes - a.errorNodes || a.path.localeCompare(b.path));
-  return { filesIndexed: files.length, partial, failed, blindspots, ...(skipped.length > 0 ? { skippedLanguages: skipped } : {}) };
+  const notIndexed = notIndexedReport(manifest);
+  const versions = indexVersions(manifest);
+  return { ...(versions.length > 0 ? { indexVersions: versions } : {}), filesIndexed: files.length, partial, failed, blindspots, ...(skipped.length > 0 ? { skippedLanguages: skipped } : {}), ...(notIndexed ? { notIndexed } : {}) };
 }
 
 export interface GcResult {
@@ -1501,6 +1517,10 @@ export interface DoctorResult {
   networkStatus: "none" | "needed" | "undetermined";
   /** Where the ALGO extension (god-nodes, communities) comes from on this machine. */
   algo: AlgoSource;
+  /** As in `egr blindspots`: the files of this graph's folders that the index did not read. Absent when there are none. */
+  notIndexed?: NotIndexedReport;
+  /** As in `egr blindspots`: which version of each indexed folder the graph holds. */
+  indexVersions?: IndexVersion[];
 }
 
 export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeAlgoSource>[0], platform: string = process.platform): DoctorResult {
@@ -1565,6 +1585,7 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
   // (XSPEC-457 R3): the list said "needs network" on machines where it never did.
   const algo = describeAlgoSource(algoDeps);
   const local = algo.source === "bundled-package" || algo.source === "user-cache";
+  const notIndexed = notIndexedReport(manifest);
 
   return {
     egrVersion: EGR_VERSION,
@@ -1583,6 +1604,8 @@ export function cmdDoctor(dbPath: string, algoDeps?: Parameters<typeof describeA
     networkCommands: local ? [] : [...ALGO_BACKED_COMMAND_LIST],
     networkStatus: local ? "none" : algo.source === "download" ? "needed" : "undetermined",
     algo,
+    ...(notIndexed ? { notIndexed } : {}),
+    ...(manifest && indexVersions(manifest).length > 0 ? { indexVersions: indexVersions(manifest) } : {}),
   };
 }
 

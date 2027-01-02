@@ -36,14 +36,47 @@ export function isToolingPath(file: string): boolean {
   return TOOLING_FILE_PATTERNS.some((re) => re.test(p));
 }
 
-export type NoiseKind = "generic-name" | "build-tooling";
+/**
+ * A minified build output, by its own name: `bootstrap.bundle.min.js`, `site.min.css`. The pattern allows no `/` after
+ * `.min.`, so it can only match in the file's name: a folder named `x.min.y` does not count.
+ */
+export function isMinifiedPath(file: string): boolean {
+  return /\.min\.[^./]*(?:\.[^./]*)*$/i.test(toPosixPath(file));
+}
+
+/** One character (code point): what a minifier names things. */
+export function isSingleCharName(name: string): boolean {
+  return [...name].length === 1;
+}
+
+export type NoiseKind = "generic-name" | "build-tooling" | "minified-file" | "single-char-name";
+
+/** What a topic forgives; see {@link noiseKind}. */
+export interface Forgiven {
+  tooling?: boolean;
+  genericName?: boolean;
+  minified?: boolean;
+  singleChar?: boolean;
+}
+
+/**
+ * The two rules about what a file or a name looks like, whatever it means: a minified file and a one-character name.
+ * They are apart from {@link noiseKind} because a class is judged by these two only (a class called `Config` or `Error`
+ * is a real part of a project, a class of a minified bundle is not).
+ */
+export function shapeNoiseKind(name: string, file: string | null, forgive: Forgiven = {}): NoiseKind | undefined {
+  if (file !== null && isMinifiedPath(file) && !forgive.minified) return "minified-file";
+  if (isSingleCharName(name) && !forgive.singleChar) return "single-char-name";
+  return undefined;
+}
 
 /**
  * Why a function is pushed down, or `undefined` when it is not. `forgive` is for a caller that was asked about
- * something (`explore` with a topic); a ranking with no question forgives nothing.
+ * something (`explore` with a topic); a ranking with no question forgives nothing. The first rule that holds is the one
+ * named.
  */
-export function noiseKind(name: string, file: string | null, forgive: { tooling?: boolean; genericName?: boolean } = {}): NoiseKind | undefined {
+export function noiseKind(name: string, file: string | null, forgive: Forgiven = {}): NoiseKind | undefined {
   if (file !== null && isToolingPath(file) && !forgive.tooling) return "build-tooling";
   if (GENERIC_NAMES.has(name.toLowerCase()) && !forgive.genericName) return "generic-name";
-  return undefined;
+  return shapeNoiseKind(name, file, forgive);
 }

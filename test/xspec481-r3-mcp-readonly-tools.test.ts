@@ -25,7 +25,7 @@ import { runEgr } from "./helpers/run-egr.js";
  * that "not a refusal" is not satisfied by an error of another kind.
  */
 
-const READ_ONLY_TOOLS = ["blindspots", "call_chain", "cochange", "doctor", "explore", "impact_analysis", "implemented_specs", "implementers", "lint", "refs_check", "related", "signatures"];
+const READ_ONLY_TOOLS = ["blindspots", "call_chain", "cochange", "doctor", "explore", "impact_analysis", "implemented_specs", "implementers", "lint", "page_refs", "refs_check", "related", "signatures"];
 const WRITING_TOOLS = ["index_code", "index_docs", "ingest_feedback"];
 
 let built: BuiltEgr;
@@ -89,7 +89,7 @@ async function connect(args: string[]): Promise<Client> {
 type ToolResult = { isError?: boolean; content: Array<{ text: string }> };
 
 describe("XSPEC-481 R3: tools/list of the read-only stdio server", () => {
-  it("lists the twelve tools that work and none of the three that cannot, over egr-mcp and over egr mcp [xspec481-r3-list]", async () => {
+  it("lists the thirteen tools that work and none of the three that cannot, over egr-mcp and over egr mcp [xspec481-r3-list]", async () => {
     for (const args of [[built.mcp], [built.cli, "mcp"]]) {
       const client = await connect(args);
       try {
@@ -113,6 +113,7 @@ describe("XSPEC-481 R3: tools/list of the read-only stdio server", () => {
       implemented_specs: { moduleId: "a.ts" },
       implementers: { specId: "XSPEC-7" },
       lint: { dir: lintDir },
+      page_refs: { file: "a.ts" },
       refs_check: { paths: [note] },
       related: { seedId: "a.ts#beta" },
       signatures: {},

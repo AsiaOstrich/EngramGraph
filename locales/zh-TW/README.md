@@ -68,7 +68,7 @@ claude mcp list   # egr … ✓ Connected
 
 若希望整個團隊都拿得到，改用 `--scope project`：它會寫出一份可以進版控的 `.mcp.json`，每個人首次使用時被提示核准一次。**設定內容要保持可攜**——把某台機器的 Node 絕對路徑寫死，正是一份進了版控的 `.mcp.json` 在別人電腦上靜靜失效的常見原因。`ENGRAM_DB` 預設是 `./.engram/graph.db`，通常可以整個省略。
 
-Codex／Cursor／Windsurf、12 個工具的完整清單與範例流程：**[docs/MCP.md](./docs/MCP.md)**。
+Codex／Cursor／Windsurf、13 個工具的完整清單與範例流程：**[docs/MCP.md](./docs/MCP.md)**。
 
 > **建索引是終端機的工作，不是助理的工作。** stdio server 是唯讀的，所以不提供會寫入的工具——`index_code`、`index_docs`、`ingest_feedback`（見下方「MCP」）。請用 `egr index ./src`（加 `--docs` 索引規格與決策）建索引；它在 server 執行期間也能跑，server 下一次查詢就看得到結果。
 
@@ -259,6 +259,9 @@ egr watch .
 # 7.「不用開口問，就讓助理看到誰呼叫誰。」依圖譜在每個函式上方寫一段註解區塊，
 #    也能逐位元組拿掉（需要最新的圖譜；見 docs/CLI.md 的 `anchor`）
 egr anchor src/ && egr anchor --strip src/
+
+# 8. 「哪些頁面載入了這支 script 或樣式表？」（讀磁碟上的頁面，不讀圖譜）
+egr page-refs js/x.js
 ```
 
 圖譜資料庫位於 `ENGRAM_DB`（預設 `./.engram/graph.db`）。
@@ -301,13 +304,13 @@ const app = createServer({ connection: conn });   // Hono app；路由在 /graph
 ## MCP — 在程式助理中使用 EngramGraph
 
 EngramGraph 內附一個 MCP server（stdio），讓任何支援 MCP 的助理都能把它當成程式碼 + 知識圖譜使用。
-無 LLM、確定性、**免 Docker**。共有 15 個工具，分兩組，而且**stdio server（`egr-mcp`、`egr mcp`）是唯讀的，
-只列出會讀取的 12 個**——圖譜查詢（`call_chain`、`impact_analysis`、`implementers`、`implemented_specs`，以及 `explore`：
+無 LLM、確定性、**免 Docker**。共有 16 個工具，分兩組，而且**stdio server（`egr-mcp`、`egr mcp`）是唯讀的，
+只列出會讀取的 13 個**——圖譜查詢（`call_chain`、`impact_analysis`、`implementers`、`implemented_specs`，以及 `explore`：
 輸入「它怎麼轉送請求」這類白話問題，一次回傳相符的符號、呼叫路徑、原始碼，以及改了它們會影響誰（呼叫者與測試）；還沒有符號名稱時，先於 grep 呼叫它）、
 診斷（`blindspots`、`signatures`、`doctor`）、一個 Markdown 引用查核員（`refs_check`，DEC-115，見下），
 一個找出「一起改過的檔案」的 git 歷史查詢（`cochange`，XSPEC-514——它讀 git，不讀圖），
 以及一個文件一致性檢查（`lint`，DEC-140——它讀 Markdown，不讀圖）。
-另有 `related`：依節點 id 排出與它最有關的節點，只讀不寫。其餘 3 個會寫入圖——`index_code`、`index_docs`、`ingest_feedback`——所以 stdio 的
+另有 `related`：依節點 id 排出與它最有關的節點，只讀不寫；`page_refs` 查哪些頁面（`.aspx`、`.cshtml`、`.html`……）引用某支 script 或樣式表。其餘 3 個會寫入圖——`index_code`、`index_docs`、`ingest_feedback`——所以 stdio 的
 `tools/list` 不含它們，server 的 `instructions` 會寫明各自對應的終端機指令：`egr index <dir>`、
 `egr index <dir> --docs`、`egr feedback <type> <node-id>`。它們只存在於以可寫入連線建立的 server
 （嵌入式使用 `createMcpServer(conn)`）。每個工具都宣告了 MCP 標註（`readOnlyHint`／`destructiveHint`／
@@ -406,7 +409,7 @@ egr refs check MEMORY.md
       排序的改善已在手工建立、附人工回饋的測試圖上驗證；兩次在真實決策紀錄歷史
       （2026 年 11 月）上的回放，找到的過時事件太少，無法公平檢驗，因此暫緩
 - [x] **Phase 5** — REST 路由（`/graph/call-chain`、`/graph/impact-analysis`、
-      `/graph/ingest`）、MCP server（當時 5 個工具；現在 15 個，其中 12 個在 stdio server 上，見 [MCP](#mcp--在程式助理中使用-engramgraph)）、獨立 `egr` CLI
+      `/graph/ingest`）、MCP server（當時 5 個工具；現在 16 個，其中 13 個在 stdio server 上，見 [MCP](#mcp--在程式助理中使用-engramgraph)）、獨立 `egr` CLI
 
 ## 參與貢獻
 

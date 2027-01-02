@@ -54,6 +54,8 @@ import { realPath, toPosixPath } from "../code-graph/path-utils.js";
 import { findTypeMemberUsers, formatTypeMemberUsers, type ChangedSource, type TypeMemberUsers } from "./type-member-users.js";
 import { MCP_INDEX_ROOT, type ManifestRun, type ParseManifest } from "../code-graph/parse-manifest.js";
 import { attemptNote, incompleteNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
+import { indexedElsewhereNote } from "../code-graph/index-state.js";
+import { notIndexedNote } from "../code-graph/not-indexed.js";
 import { detectLanguage } from "../code-graph/extractor.js";
 import { isLanguageAvailable, labelFor } from "../code-graph/grammar-registry.js";
 import { TOOLCHAIN_FIX } from "../../language-support.js";
@@ -667,6 +669,8 @@ export function formatDiffImpact(r: DiffImpactResult): string {
   else if (h) {
     if (h.staleFiles) lines.push("", staleNote(h));
     if (h.lastIndexAttempts?.length) lines.push(attemptNote(h));
+    if (h.notIndexed) lines.push("", notIndexedNote(h.notIndexed));
+    if (h.indexedElsewhere) lines.push("", indexedElsewhereNote(h.indexedElsewhere));
     if (h.possiblyIncomplete) lines.push(incompleteNote(h));
   }
   lines.push("", "Signature = the first line of the definition; a change to a later line of a multi-line parameter list counts as body.", r.testJudgment);

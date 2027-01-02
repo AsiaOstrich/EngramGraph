@@ -48,6 +48,8 @@ import type { SkippedLanguage } from "./types.js";
 import type { DroppedCalls } from "./extractor.js";
 import type { ImportEvidenceRecord } from "./import-evidence.js";
 import { graphVersionAfterWrite } from "./egr-version.js";
+import type { IndexState } from "./index-state.js";
+import type { NotIndexedRecord } from "./not-indexed.js";
 
 /**
  * The tree-sitter grammar packages whose resolved versions fingerprint the
@@ -218,6 +220,18 @@ export interface ManifestRun {
    * "not recorded", which is NOT "none".
    */
   skippedLanguages?: SkippedLanguage[];
+  /**
+   * The files this root's last index run saw and did not read because no supported language covers their type, counted
+   * by extension (`not-indexed.ts`). Written by every `egr index` run, also when there are none. Absent in a section an
+   * older egr wrote and in the MCP `index_code` record: "not recorded", which is NOT 0.
+   */
+  notIndexed?: NotIndexedRecord;
+  /**
+   * The commit, branch and uncommitted changes the folder had when this root's last index run began, or why there is
+   * none (`index-state.ts`). Written by every `egr index` run. Absent in a section an older egr wrote and in the MCP
+   * `index_code` record: "not recorded".
+   */
+  indexedState?: IndexState;
 }
 
 /**
@@ -297,6 +311,8 @@ export function upsertRun(
   droppedCalls?: DroppedCalls,
   skippedLanguages?: readonly SkippedLanguage[],
   importEvidence?: ImportEvidenceRecord,
+  notIndexed?: NotIndexedRecord,
+  indexedState?: IndexState,
 ): ParseManifest {
   const runs = { ...(prev?.runs ?? {}) };
   runs[root] = {
@@ -308,6 +324,8 @@ export function upsertRun(
     ...(rootLabel ? { rootLabel } : {}),
     ...(droppedCalls ? { droppedCalls } : {}),
     ...(importEvidence ? { importEvidence } : {}),
+    ...(notIndexed ? { notIndexed } : {}),
+    ...(indexedState ? { indexedState } : {}),
     callRules: CALL_RULES,
     ...(skippedLanguages && skippedLanguages.length > 0 ? { skippedLanguages: skippedLanguages.map((l) => ({ ...l, dirs: [...(l.dirs ?? [])] })) } : {}),
   };

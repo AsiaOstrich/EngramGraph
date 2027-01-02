@@ -63,7 +63,6 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { basename, dirname, join, resolve, sep } from "node:path";
 
 import type { GraphConnection } from "../graph-db/connection.js";
 import { isTestPath, type ReachingCaller } from "../code-graph/explore.js";
@@ -71,9 +70,11 @@ import { callers } from "../code-graph/query.js";
 import { MCP_INDEX_ROOT } from "../code-graph/parse-manifest.js";
 import type { DroppedCalls } from "../code-graph/extractor.js";
 import { cleanGitEnv } from "../code-graph/incremental.js";
-import { realPath, toPosixPath } from "../code-graph/path-utils.js";
+import { realPath } from "../code-graph/path-utils.js";
 import type { ParseManifest } from "../code-graph/parse-manifest.js";
 import { attemptNote, incompleteNote, staleNote, type IndexHealth } from "../code-graph/index-health.js";
+import { graphFileTest, indexedElsewhereNote } from "../code-graph/index-state.js";
+import { notIndexedNote } from "../code-graph/not-indexed.js";
 import { diffImpact, groupDefinitions, locate, type DiffImpactResult } from "./diff-impact.js";
 import { clearableNonSourceFiles } from "./non-source-mentions.js";
 import { isTraceableFile, traceOutsideLines, type UsingFunction } from "./top-level-uses.js";
@@ -234,30 +235,6 @@ async function traceOutsideEntries(conn: GraphConnection, manifest: ParseManifes
     if (result.traced) traced.set(o, result.users);
   }
   return traced;
-}
-
-/**
- * Whether a changed path (relative to the work tree's top) is one of the graph's own files: the database, a file beside
- * it named after it (`graph.db.wal`, `graph.parse-manifest.json`, `graph.incremental-state.json`), or anything under an
- * `.engram` directory (egr's own, skipped by every index walk).
- */
-function graphFileTest(top: string, graphPath: string | undefined): (rel: string) => boolean {
-  const real = (p: string): string => {
-    try {
-      return realPath(p);
-    } catch {
-      return resolve(p);
-    }
-  };
-  const topReal = real(top);
-  const graph = graphPath === undefined ? undefined : join(real(dirname(resolve(graphPath))), basename(graphPath));
-  const stem = graph?.replace(/\.db$/, "");
-  return (rel) => {
-    if (toPosixPath(rel).split("/").slice(0, -1).includes(".engram")) return true;
-    if (graph === undefined || stem === undefined) return false;
-    const abs = join(topReal, rel);
-    return abs === graph || abs.startsWith(graph + ".") || abs.startsWith(stem + ".") || abs.startsWith(graph + sep);
-  };
 }
 
 function gitTop(repoDir: string): string {
@@ -491,6 +468,8 @@ export function formatAffectedTests(r: AffectedTestsResult): string {
   else if (h) {
     if (h.staleFiles) lines.push("", staleNote(h));
     if (h.lastIndexAttempts?.length) lines.push(attemptNote(h));
+    if (h.notIndexed) lines.push("", notIndexedNote(h.notIndexed));
+    if (h.indexedElsewhere) lines.push("", indexedElsewhereNote(h.indexedElsewhere));
     if (h.possiblyIncomplete) lines.push(incompleteNote(h));
   }
   lines.push("", r.note, r.testJudgment);

@@ -21,6 +21,9 @@ import { asConfidenceLabel } from "../sage/index.js";
 import { SOURCE_LIMIT, sourceName, type ConfidenceUpdate } from "../sage/writer.js";
 import { toPosixPath } from "../code-graph/path-utils.js";
 import { attemptNote, incompleteNote, readIndexHealth, staleNote, describeDefinitionScope, explore, formatExplore, DEFAULT_EXPLORE_LIMIT, DEFAULT_EXPLORE_MAX_CHARS, type IndexHealth } from "../code-graph/index.js";
+import { indexedElsewhereNote, indexVersionLines } from "../code-graph/index-state.js";
+import { notIndexedLines, notIndexedNote } from "../code-graph/not-indexed.js";
+import { formatPageRefs, pageRefs, type PageRefsResult } from "./page-refs.js";
 import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
 import { olderCallRulesNotice } from "./call-rules.js";
 import { newerGraphVersion, newerGraphWarning } from "../code-graph/egr-version.js";
@@ -155,7 +158,9 @@ Commands:
                                   source. The name is not verified: this stops
                                   repetition, not impersonation
   top <label> [--limit N]         Highest-confidence nodes (label: Function|Spec|Decision|Doc)
-  god-nodes [--limit N]           Highest-importance nodes across code + knowledge (PageRank; generic names, build files, test code last)
+  god-nodes [--limit N]           Highest-importance nodes across code + knowledge
+                                  (PageRank; generic and one-character names, build
+                                  and minified files, test code last)
   communities [--limit N] [--include-unclustered]
                                   Function-call clusters (Louvain over CALLS edges);
                                   --limit keeps the N largest communities (all
@@ -385,9 +390,19 @@ Commands:
                                   with the full report, findings or not. --json adds
                                   status: findings | undetermined | clean
   gc [--dry-run]                  Remove per-branch graphs for deleted branches
+  page-refs <static-file> [--json]
+                                  Which pages (.aspx .ascx .master .cshtml .html
+                                  .htm) pull in this script or stylesheet with
+                                  <script src> or <link href>: "resolved" when the
+                                  URL leads to the file, "name-only" when part of
+                                  it is only known at run time. Bundling
+                                  configuration and scripts added by code are not
+                                  found. Reads the pages, never the graph.
   blindspots                      Files that parsed partially or failed (from
                                   the parse-health manifest) — where the graph
-                                  may be missing nodes/edges
+                                  may be missing nodes/edges — the types of
+                                  file that were not read at all, and the
+                                  commit and branch that were indexed
   signatures                      Unparsed files grouped by cause — hard
                                   failures by error, partial parses by
                                   structural signature (turns "584 files" into
@@ -622,7 +637,11 @@ function healthNote(h: IndexHealth | null): string {
     return `\n⚠ index health unknown: the parse-health manifest could not be read (${h.unavailable}) — this result is unannotated, not verified`;
   }
   // A graph that is behind its files says so first: it applies to every answer, not only the ones near a blindspot.
-  const behind = (h?.staleFiles ? `\n${staleNote(h)}` : "") + (h?.lastIndexAttempts?.length ? `\n${attemptNote(h)}` : "");
+  const behind =
+    (h?.staleFiles ? `\n${staleNote(h)}` : "") +
+    (h?.lastIndexAttempts?.length ? `\n${attemptNote(h)}` : "") +
+    (h?.notIndexed ? `\n${notIndexedNote(h.notIndexed)}` : "") +
+    (h?.indexedElsewhere ? `\n${indexedElsewhereNote(h.indexedElsewhere)}` : "");
   if (!h?.possiblyIncomplete) return behind;
   return `${behind}\n${incompleteNote(h)}`;
 }
@@ -852,6 +871,15 @@ async function main(): Promise<void> {
     await exitAfterFlush(0);
   }
 
+  // page-refs reads the parse-health manifest and the pages on disk: above `openGraph` too, so it takes no lock.
+  if (cmd === "page-refs") {
+    if (!a1) throw new Error("page-refs requires a <static-file>");
+    const r = pageRefs(manifestPathForDb(resolveDbPath(loc)), a1);
+    out(r, values.json, (d) => formatPageRefs(d as PageRefsResult));
+    if (r.status === "incomplete") process.stderr.write(`egr: page-refs: incomplete — ${r.unreadable.length} page(s) not read (first: ${r.unreadable[0]!.page}); the lists may be short\n`);
+    return;
+  }
+
   // blindspots reads the parse-health manifest, not a graph connection.
   if (cmd === "blindspots") {
     const r = cmdBlindspots(manifestPathForDb(resolveDbPath(loc)));
@@ -860,17 +888,19 @@ async function main(): Promise<void> {
       // Files that were never parsed because the grammar is missing are in neither count above; saying "all parsed
       // cleanly" without them would be true of the files read and false of the project.
       const missing = notInGraphLines(b.skippedLanguages);
+      // The types no language covers, which are not blindspots either: nothing tried to parse them.
+      const unread = [...notIndexedLines(b.notIndexed), ...indexVersionLines(b.indexVersions ?? [])].map((line) => `\n${line}`).join("");
       if (b.blindspots.length === 0) {
-        if (b.filesIndexed === 0 && (b.skippedLanguages ?? []).length === 0) return "blindspots: no parse-health manifest yet (run `egr index <dir>` first)";
+        if (b.filesIndexed === 0 && (b.skippedLanguages ?? []).length === 0 && !b.notIndexed && !b.indexVersions) return "blindspots: no parse-health manifest yet (run `egr index <dir>` first)";
         return (b.skippedLanguages ?? []).length
-          ? `blindspots: none among the ${b.filesIndexed} files that were read — but the graph is not the whole project:${missing}`
-          : `blindspots: none — all ${b.filesIndexed} indexed files parsed cleanly`;
+          ? `blindspots: none among the ${b.filesIndexed} files that were read — but the graph is not the whole project:${missing}${unread}`
+          : `blindspots: none — all ${b.filesIndexed} indexed files parsed cleanly${unread}`;
       }
       const head = `blindspots: ${b.blindspots.length} of ${b.filesIndexed} files (${b.partial} partial, ${b.failed} failed) — the graph may be missing nodes/edges here:`;
       const body = b.blindspots
         .map((f) => `  ${f.path} [${f.language}] ${f.failed ? "FAILED" : `partial (${f.errorNodes} error node${f.errorNodes === 1 ? "" : "s"})`}`)
         .join("\n");
-      return `${head}\n${body}${missing}`;
+      return `${head}\n${body}${missing}${unread}`;
     });
     return;
   }
@@ -937,6 +967,8 @@ async function main(): Promise<void> {
           : t.networkStatus === "needed"
             ? `needs network: ${t.networkCommands.join(", ")} — ${t.algo.detail} (every other command works offline)`
             : `needs network: cannot be determined — ${t.algo.detail}. ${t.networkCommands.join(", ")} are the commands affected.`;
+      const unread = [...indexVersionLines(t.indexVersions ?? []), ...notIndexedLines(t.notIndexed)];
+      if (unread.length > 0) lines.push("", ...unread);
       lines.push("", network, "connect an assistant: claude mcp add egr -- npx -y -p engramgraph egr-mcp");
       return lines.join("\n");
     });

@@ -158,7 +158,7 @@ export interface BudgetPlan {
 }
 
 /**
- * What the six tools that answer with a list say about `maxTokens` and `budget` in their descriptions (DEC-146). Short on
+ * What the seven tools that answer with a list say about `maxTokens` and `budget` in their descriptions (DEC-146). Short on
  * purpose: a client that loads every tool definition pays for these characters in every conversation; the detail is in
  * docs/MCP.md. It says that the limit is approximate (a caller that passes 20 and expects 20 would be wrong by a lot, one that
  * counts with its own tokenizer by a few percent), that it is a floor-bounded hard limit, and how to read `budget`.

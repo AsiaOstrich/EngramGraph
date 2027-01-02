@@ -196,10 +196,10 @@ YAML 解析器。嵌套在另一个键下面的键（例如 `evidence:` 列表�
 ## mcp — Model Context Protocol
 
 - `createMcpServer(conn: GraphConnection | GraphSource): McpServer` — 注册
-  [MCP.md](./MCP.md) 的工具：可写入连接上 15 个（`index_code`、`index_docs`、
+  [MCP.md](./MCP.md) 的工具：可写入连接上 16 个（`index_code`、`index_docs`、
   `call_chain`、`impact_analysis`、`ingest_feedback`、`implementers`、
   `implemented_specs`、`related`、`blindspots`、`signatures`、`doctor`、
-  `refs_check`、`cochange`、`lint`、`explore`），只读来源（如 stdio server）上 12 个（不含会写入的三个：
+  `refs_check`、`cochange`、`lint`、`explore`、`page_refs`），只读来源（如 stdio server）上 13 个（不含会写入的三个：
   `index_code`、`index_docs`、`ingest_feedback`）。
 
 ## embedded — 同进程客户端

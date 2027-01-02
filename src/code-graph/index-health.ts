@@ -54,6 +54,8 @@ import { statSync, existsSync } from "node:fs";
 
 import { TOOLCHAIN_FIX } from "../../language-support.js";
 import { allFiles, allSkippedLanguages, isHealthy, readManifest, type IndexAttempt, type ParseManifest } from "./parse-manifest.js";
+import { indexedElsewhere, type IndexedElsewhere } from "./index-state.js";
+import { codeRelatedNotIndexed, type NotIndexedRecord } from "./not-indexed.js";
 import { scanStaleFiles, type StaleScan } from "./stale-files.js";
 
 /**
@@ -77,7 +79,7 @@ export interface IndexAttemptProblem {
   fix: string;
 }
 
-/** Compact index-health surfaced on a query response (present only when there is something to say: blindspots, or files newer than the index). */
+/** Compact index-health surfaced on a query response (present only when there is something to say: blindspots, files newer than the index, or files that were not read at all). */
 export interface IndexHealth {
   /** Total files across the graph's parse manifest. */
   filesIndexed: number;
@@ -116,7 +118,7 @@ export interface IndexHealth {
   /**
    * How many indexed files are newer than the index, or gone from disk — the answer may describe their old content
    * (see `stale-files.ts` for what is compared and what is not seen). Present only when it is at least 1, so a graph
-   * that is up to date and parsed cleanly still carries no `indexHealth` at all. The cure is `egr index <dir>
+   * that is up to date, parsed cleanly and has nothing else to report carries no `indexHealth` at all. The cure is `egr index <dir>
    * --incremental`, or `egr watch <dir>` to have it done on every change. Not scoped to the answer: it counts the
    * whole graph.
    */
@@ -145,6 +147,17 @@ export interface IndexHealth {
    * not a claim that the run succeeded. States the fact and what to run; says nothing about whether the graph is old.
    */
   lastIndexAttempts?: IndexAttemptProblem[];
+  /**
+   * Pages, templates, styles and SQL that the index saw and did not read, by type, over the whole graph
+   * (`CODE_RELATED_EXTENSIONS`): the answer did not look in them. Says nothing about whether this answer is affected,
+   * so it does not set `possiblyIncomplete`. Absent when there are none, and for a graph that did not record them.
+   */
+  notIndexed?: NotIndexedRecord;
+  /**
+   * The indexed folders that are now at another commit than the one indexed, with the commit and branch of both sides.
+   * Absent when every folder is at its indexed commit, is not a git project, or was indexed without this record.
+   */
+  indexedElsewhere?: IndexedElsewhere[];
 }
 
 /** Directory part of a `/`-separated path (`""` for a top-level file). */
@@ -167,14 +180,15 @@ const MAX_BLINDSPOTS_LISTED = 20;
  * touched. Returns `null` when there is nothing to report (no manifest, or the
  * graph has zero unhealthy files) so callers attach nothing on a healthy graph.
  */
-export function computeIndexHealth(manifest: ParseManifest | null, resultFiles: string[], stale?: StaleScan): IndexHealth | null {
+export function computeIndexHealth(manifest: ParseManifest | null, resultFiles: string[], stale?: StaleScan, elsewhere: IndexedElsewhere[] = []): IndexHealth | null {
   if (!manifest) return null;
   const files = allFiles(manifest);
   const unhealthy = files.filter((f) => !isHealthy(f));
   const staleCount = stale?.count ?? 0;
   const attempts = attemptProblems(manifest);
   const skipped = allSkippedLanguages(manifest);
-  if (unhealthy.length === 0 && staleCount === 0 && attempts.length === 0 && skipped.length === 0) return null; // healthy, current graph → no field, no noise
+  const notIndexed = codeRelatedNotIndexed(manifest);
+  if (unhealthy.length === 0 && staleCount === 0 && attempts.length === 0 && skipped.length === 0 && !notIndexed && elsewhere.length === 0) return null; // healthy, current graph → no field, no noise
 
   let partial = 0;
   let failed = 0;
@@ -211,6 +225,8 @@ export function computeIndexHealth(manifest: ParseManifest | null, resultFiles: 
     health.staleSample = stale.sample;
   }
   if (attempts.length > 0) health.lastIndexAttempts = attempts;
+  if (notIndexed) health.notIndexed = notIndexed;
+  if (elsewhere.length > 0) health.indexedElsewhere = elsewhere;
   return health;
 }
 
@@ -324,6 +340,15 @@ function readManifestCached(manifestPath: string): ParseManifest | null {
 }
 
 /**
+ * What one query has already asked git. `explore` computes the health many times while it fits its answer into a size
+ * limit; handing it the same object keeps that to one question per indexed folder (84 of them without, on egr's own
+ * repository). Never shared between queries.
+ */
+export interface QueryMemo {
+  elsewhere?: IndexedElsewhere[];
+}
+
+/**
  * Convenience: read the manifest at `manifestPath` (if any) and compute health
  * for `resultFiles`. Wrapped so that ANY failure here returns rather than
  * propagating — a broken health signal must never take down the query it is
@@ -342,7 +367,7 @@ function readManifestCached(manifestPath: string): ParseManifest | null {
  * caller can say "unknown" instead of implying "fine". A missing path still
  * returns null: that is not a failure, it is a caller that never asked.
  */
-export function readIndexHealth(manifestPath: string | undefined, resultFiles: string[]): IndexHealth | null {
+export function readIndexHealth(manifestPath: string | undefined, resultFiles: string[], query: QueryMemo = {}): IndexHealth | null {
   if (!manifestPath) return null;
   const unknown = (reason: string): IndexHealth => ({
     filesIndexed: 0,
@@ -362,7 +387,9 @@ export function readIndexHealth(manifestPath: string | undefined, resultFiles: s
     }
     // The disk is looked at here, not in `computeIndexHealth` (which stays a pure function of the manifest): a manifest
     // is a record of the last index, and "is anything newer than it" is a question to the files.
-    return computeIndexHealth(manifest, resultFiles, manifest ? scanStaleFiles(manifest) : undefined);
+    // Git is asked here for the same reason, once a query: the folder can change commit between two queries.
+    const elsewhere = manifest ? (query.elsewhere ??= indexedElsewhere(manifest)) : [];
+    return computeIndexHealth(manifest, resultFiles, manifest ? scanStaleFiles(manifest) : undefined, elsewhere);
   } catch (err) {
     return unknown(err instanceof Error ? err.message : String(err));
   }

@@ -60,6 +60,7 @@ describe("EngramGraph MCP server", () => {
       "index_docs",
       "ingest_feedback",
       "lint",
+      "page_refs",
       "refs_check",
       "related",
       "signatures",

@@ -395,8 +395,18 @@ function tallyExcluded(
 export function walkFiles(
   root: string,
   exts: readonly string[],
-  opts: { detectShebangScripts?: boolean; exclude?: ExcludeMatcher } = {},
+  opts: {
+    detectShebangScripts?: boolean;
+    exclude?: ExcludeMatcher;
+    /** Match `exts` without regard to letter case (`Default.ASPX`). */
+    foldCase?: boolean;
+    /** How a matched file is read; a file it throws for is listed in `unreadable`. */
+    read?: (path: string) => string;
+    /** Only the matched files are wanted: do not look into the others to count what is `unindexed`. */
+    onlyMatching?: boolean;
+  } = {},
 ): WalkResult {
+  const read = opts.read ?? ((path: string): string => readFileSync(path, "utf8"));
   const detectShebangScripts = opts.detectShebangScripts ?? false;
   const files: Array<{ path: string; source: string; language?: SupportedLanguage }> = [];
   const skippedSymlinkDirs: string[] = [];
@@ -454,10 +464,11 @@ export function walkFiles(
         continue;
       }
       const isDts = entry.name.endsWith(".d.ts");
-      if (exts.some((e) => entry.name.endsWith(e)) && !isDts) {
+      const named = opts.foldCase ? entry.name.toLowerCase() : entry.name;
+      if (exts.some((e) => named.endsWith(e)) && !isDts) {
         const path = toPosixPath(relative(root, full));
         try {
-          files.push({ path, source: readFileSync(full, "utf8") });
+          files.push({ path, source: read(full) });
         } catch (err) {
           // Discovery runs BEFORE `extractProject`'s per-file resilience
           // (XSPEC-334 R1a), so an unreadable file used to abort the entire
@@ -475,7 +486,7 @@ export function walkFiles(
       // `.d.ts` is skipped here too: it's an existing, deliberate exclusion
       // (declaration files carry no runtime code), not something a user needs
       // told about as unsupported.
-      if (isDts) continue;
+      if (isDts || opts.onlyMatching) continue;
       // XSPEC-414 R4 OQ2: an extension-less file gets ONE extra chance —
       // check its shebang in the SAME read the binary probe below already
       // does — before falling through to the generic "unindexed" bucket.

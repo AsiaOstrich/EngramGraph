@@ -303,6 +303,14 @@ if (WRITE_BASELINE) {
           expect(Math.abs(n.rank - w.rank)).toBeLessThan(1e-9);
         }
         expect(now.map((n) => n.id)).toEqual([...now].sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1)).map((n) => n.id));
+      } else if (name === "blindspots") {
+        // XSPEC-560: blindspots also says what was not indexed; this manifest, written without that record, is "unknown".
+        // It also says which version of each indexed folder the graph holds: none was recorded here.
+        const { notIndexed, indexVersions, ...before } = withoutBudget(name, r.json) as { notIndexed?: { unknownRoots?: string[]; files?: number }; indexVersions?: unknown };
+        expect(indexVersions).toEqual([{ root: dir }]);
+        expect(notIndexed).toMatchObject({ unknownRoots: [dir] });
+        expect(notIndexed?.files).toBeUndefined();
+        expect(before).toEqual(baseline[name]);
       } else {
         expect(withoutBudget(name, r.json)).toEqual(baseline[name]);
       }

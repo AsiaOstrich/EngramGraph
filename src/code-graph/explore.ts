@@ -60,8 +60,10 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 
 import type { GraphConnection } from "../graph-db/connection.js";
-import { attemptNote, incompleteNote, readIndexHealth, staleNote, type IndexHealth } from "./index-health.js";
-import { GENERIC_NAMES, isToolingPath, NOISE_FACTOR, noiseKind, type NoiseKind } from "./noise.js";
+import { attemptNote, incompleteNote, readIndexHealth, staleNote, type IndexHealth, type QueryMemo } from "./index-health.js";
+import { indexedElsewhereNote } from "./index-state.js";
+import { notIndexedNote } from "./not-indexed.js";
+import { GENERIC_NAMES, isSingleCharName, isToolingPath, NOISE_FACTOR, noiseKind, shapeNoiseKind, type Forgiven, type NoiseKind } from "./noise.js";
 import { MCP_INDEX_ROOT, readManifest, type ParseManifest } from "./parse-manifest.js";
 import { toPosixPath } from "./path-utils.js";
 import { isTestPath } from "./test-path.js";
@@ -193,17 +195,66 @@ export { GENERIC_NAMES, isToolingPath, NOISE_FACTOR, type NoiseKind };
 /** A topic that is itself about build or tool configuration; then tooling files are the answer, not noise. */
 const TOOLING_TOPIC_STEMS: ReadonlySet<string> = new Set(["vite", "vitest", "webpack", "rollup", "eslint", "babel", "jest", "build", "config", "script", "bundl", "lint", "tooling"]);
 
+/** Punctuation a topic may wrap a name in: quotes, backticks, brackets, and what ends a sentence. */
+const unwrapped = (token: string): string => token.replace(/^["'`([{<]+/, "").replace(/["'`)\]}>.,;:?!]+$/, "");
+
+/**
+ * Whether the topic is about this one function or class, by its name: the whole topic is the name, or the name is
+ * written as code in it (in backticks, or followed by `()`). A one-character name also counts as a word of its own,
+ * since such a word is not ordinary English (`$`, `t`), except `a` and `I`, which are.
+ */
+function topicIsSymbol(topic: string, name: string): boolean {
+  if (unwrapped(topic.trim()) === name) return true;
+  if (topic.includes(`\`${name}\``)) return true;
+  const call = `${name}()`;
+  return topic.split(/\s+/).some((t) => {
+    const bare = t.replace(/^["'`([{<]+/, "").replace(/["'`\]}>.,;:?!]+$/, "");
+    if (bare === call) return true;
+    return isSingleCharName(name) && !/^[aAI]$/.test(name) && unwrapped(t) === name;
+  });
+}
+
+/** Whether the topic names this file: its name, with or without the last extension (`bootstrap.bundle.min`), as a word of its own. */
+function topicNamesFile(topic: string, file: string): boolean {
+  const p = toPosixPath(file);
+  const base = p.slice(p.lastIndexOf("/") + 1).toLowerCase();
+  const stem = base.replace(/\.[^.]+$/, "");
+  const text = topic.toLowerCase();
+  // Without the extension only a name that still says what it is (`x.min`): `util` alone is a word, not a file.
+  return [base, ...(stem.includes(".") ? [stem] : [])].some((n) => {
+    for (let at = text.indexOf(n); at >= 0; at = text.indexOf(n, at + 1)) {
+      // A letter, digit, `_`, `-` or `.` before it makes it the tail of another name; after it, so does a letter or a
+      // digit (and `.x`, another extension). A full stop that ends the sentence does not.
+      if (!/[\p{L}\p{N}_.-]/u.test(text.charAt(at - 1)) && !/^(?:[\p{L}\p{N}_-]|\.[\p{L}\p{N}])/u.test(text.slice(at + n.length))) return true;
+    }
+    return false;
+  });
+}
+
+/** What the topic forgives of the two rules about a file's and a name's shape. */
+function forgivenShape(name: string, file: string | null, topic: string): Forgiven {
+  const asked = (file !== null && topicNamesFile(topic, file)) || topicIsSymbol(topic, name);
+  return asked ? { minified: true, singleChar: true } : {};
+}
+
 /**
  * Why a function is pushed down, or `undefined` when it is not: the shared rule ({@link noiseKind}), with what the
  * topic forgives. A generic name is forgiven when the file path carries one of the topic's words (`save` in
- * `scene/save.ts` for "save the scene"); a tooling file is forgiven when the topic is about tooling.
+ * `scene/save.ts` for "save the scene"); a tooling file is forgiven when the topic is about tooling; a minified file
+ * and a one-character name are forgiven when the topic is that file or that name.
  */
-export function noiseOf(name: string, file: string | null, stems: readonly string[]): NoiseKind | undefined {
+export function noiseOf(name: string, file: string | null, stems: readonly string[], topic = ""): NoiseKind | undefined {
   const pathStems = file === null ? [] : nameStems(file);
   return noiseKind(name, file, {
     tooling: stems.some((q) => TOOLING_TOPIC_STEMS.has(q)),
     genericName: stems.some((q) => pathStems.some((n) => stemsMatch(q, n))),
+    ...forgivenShape(name, file, topic),
   });
+}
+
+/** For a class, only the two rules about shape apply (see {@link shapeNoiseKind}). */
+function classNoiseOf(name: string, file: string | null, topic: string): NoiseKind | undefined {
+  return shapeNoiseKind(name, file, forgivenShape(name, file, topic));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -354,6 +405,7 @@ export async function findSeeds(
   stems: readonly string[],
   scope?: string,
   includeTests = true,
+  topic = "",
 ): Promise<{ seeds: Seed[]; total: number; testMatches: string[] }> {
   const byId = new Map<string, Found>();
   for (const stem of stems) {
@@ -391,7 +443,7 @@ export async function findSeeds(
       continue;
     }
     // A seed that is noise starts the random walk with a tenth of the weight, so it neither takes a seed place from real matches nor drags its callers up.
-    const noise = c.kind === "Function" ? noiseOf(c.name, c.file, stems) : undefined;
+    const noise = c.kind === "Function" ? noiseOf(c.name, c.file, stems, topic) : classNoiseOf(c.name, c.file, topic);
     if (noise) score *= NOISE_FACTOR;
     scored.push({ ...c, score, coverage: nameT.length === 0 ? 0 : nameHits / nameT.length, ...(noise ? { noise } : {}) });
   }
@@ -701,6 +753,8 @@ export function formatExplore(r: ExploreResult): string {
   if (r.message) lines.push(r.message);
   if (r.indexHealth?.staleFiles) lines.push(staleNote(r.indexHealth));
   if (r.indexHealth?.lastIndexAttempts?.length) lines.push(attemptNote(r.indexHealth));
+  if (r.indexHealth?.notIndexed) lines.push(notIndexedNote(r.indexHealth.notIndexed));
+  if (r.indexHealth?.indexedElsewhere) lines.push(indexedElsewhereNote(r.indexHealth.indexedElsewhere));
   if (r.indexHealth?.unavailable) lines.push(`⚠ index health unknown: the parse-health manifest could not be read (${r.indexHealth.unavailable}) — this result is unannotated, not verified`);
   else if (r.indexHealth?.possiblyIncomplete) lines.push(incompleteNote(r.indexHealth));
   if (r.symbols.length > 0) {
@@ -811,7 +865,7 @@ export async function explore(conn: GraphConnection, opts: ExploreOptions): Prom
 
   const includeTests = opts.includeTests === true;
   const includeTestsFlag = opts.includeTestsFlag ?? "`includeTests: true`";
-  const { seeds, total, testMatches } = await findSeeds(conn, stems, opts.path, includeTests);
+  const { seeds, total, testMatches } = await findSeeds(conn, stems, opts.path, includeTests, topic);
   const frame = { topic, keywords: words, matches: { total, seeds: seeds.length }, maxChars } as const;
 
   if (seeds.length === 0) {
@@ -843,7 +897,7 @@ export async function explore(conn: GraphConnection, opts: ExploreOptions): Prom
       message:
         `No symbol or file path matched the words (${words.join(", ")})${scope}. This is not the same as "the code does not do this": ` +
         `the name may use other words, or the code may not be indexed. Try synonyms or a name you saw in a file, or lower the scope.${englishHint}${onlyTests}`,
-      ...(behind?.staleFiles || behind?.lastIndexAttempts?.length ? { indexHealth: behind } : {}),
+      ...(behind?.staleFiles || behind?.lastIndexAttempts?.length || behind?.notIndexed || behind?.indexedElsewhere ? { indexHealth: behind } : {}),
     };
   }
 
@@ -880,13 +934,15 @@ export async function explore(conn: GraphConnection, opts: ExploreOptions): Prom
     id: f.id,
     sym: withNoise(
       { name: f.name, kind: "Function", file: f.file ?? "(unknown)", ...(f.line !== null ? { line: f.line } : {}), role: seedIds.has(f.id) ? "seed" : "neighbor", rank: pr.get(`fn:${f.id}`) ?? 0 } as ExploreSymbol,
-      noiseOf(f.name, f.file, stems),
+      noiseOf(f.name, f.file, stems, topic),
     ),
   }));
   fnEntries.sort((a, b) => b.sym.rank - a.sym.rank || (a.sym.role === b.sym.role ? 0 : a.sym.role === "seed" ? -1 : 1) || (a.sym.name < b.sym.name ? -1 : a.sym.name > b.sym.name ? 1 : 0) || (a.id < b.id ? -1 : 1));
   for (const e of fnEntries) idOfSymbol.set(e.sym, e.id);
   const fnSymbols = fnEntries.map((e) => e.sym);
-  const classSymbols: ExploreSymbol[] = classSeeds.map((c): ExploreSymbol => ({ name: c.name, kind: "Class", file: c.file ?? "(unknown)", role: "seed", rank: pr.get(`cls:${c.id}`) ?? 0 }));
+  const classSymbols: ExploreSymbol[] = classSeeds
+    .map((c) => withNoise({ name: c.name, kind: "Class", file: c.file ?? "(unknown)", role: "seed", rank: pr.get(`cls:${c.id}`) ?? 0 }, classNoiseOf(c.name, c.file, topic)))
+    .sort((a, b) => b.rank - a.rank); // stable: classes nothing pushes down keep the order the words gave them
   const ranked = [...fnSymbols, ...classSymbols];
 
   // --- source, read once per symbol; which of it fits is decided below
@@ -915,8 +971,9 @@ export async function explore(conn: GraphConnection, opts: ExploreOptions): Prom
   /** The `impact` each symbol carries in the answer, and the symbols whose impact did not fit (named under `notExpanded.impact`). */
   const impactOf = new Map<ExploreSymbol, Impact>();
   const skippedImpact: ExploreSymbol[] = [];
+  const asked: QueryMemo = {};
   const health = (): IndexHealth | null =>
-    readIndexHealth(opts.manifestPath, [...new Set(shown.map((s) => s.file).filter((f) => f !== "(unknown)"))]);
+    readIndexHealth(opts.manifestPath, [...new Set(shown.map((s) => s.file).filter((f) => f !== "(unknown)"))], asked);
   const idsShown = (): string[] => shown.filter((s) => s.kind === "Function").map((s) => idOfSymbol.get(s)!);
   const labels = (): ((id: string) => string) => {
     const fns = shown.filter((s) => s.kind === "Function");

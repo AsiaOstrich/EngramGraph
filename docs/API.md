@@ -219,10 +219,10 @@ Constants `STEP`, `MIN_CONFIDENCE`, `MAX_CONFIDENCE` are exported.
 ## mcp — Model Context Protocol
 
 - `createMcpServer(conn: GraphConnection | GraphSource): McpServer` — registers
-  the tools of [MCP.md](./MCP.md): 15 on a writable connection (`index_code`,
+  the tools of [MCP.md](./MCP.md): 16 on a writable connection (`index_code`,
   `index_docs`, `call_chain`, `impact_analysis`, `ingest_feedback`,
   `implementers`, `implemented_specs`, `related`, `blindspots`, `signatures`,
-  `doctor`, `refs_check`, `cochange`, `lint`, `explore`), and 12 on a read-only source such as the stdio server's
+  `doctor`, `refs_check`, `cochange`, `lint`, `explore`, `page_refs`), and 13 on a read-only source such as the stdio server's
   (without the three that write: `index_code`, `index_docs`, `ingest_feedback`).
 
 ## embedded — in-process client

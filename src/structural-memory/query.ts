@@ -42,7 +42,7 @@ import {
 } from "./algo-extension.js";
 import { NODE_TABLES, REL_TABLES, REL_TABLE_DDL } from "../graph-db/schema.js";
 import { seededPageRank } from "./seeded-pagerank.js";
-import { NOISE_FACTOR, noiseKind, type NoiseKind } from "../code-graph/noise.js";
+import { NOISE_FACTOR, noiseKind, shapeNoiseKind, type NoiseKind } from "../code-graph/noise.js";
 import { isTestPath } from "../code-graph/test-path.js";
 
 const PROJECTED_GRAPH = "egr_structural";
@@ -278,6 +278,20 @@ async function resolveNames(
 }
 
 /**
+ * The classes the two rules about shape push down (a minified file, a one-character name), by id, with the reason. The
+ * other rules are about functions only.
+ */
+async function noisyClasses(conn: GraphConnection): Promise<Map<string, NoiseKind>> {
+  const rows = await conn.query(`MATCH (c:Class) RETURN c.id AS id, c.name AS name, c.file AS file`);
+  const noisy = new Map<string, NoiseKind>();
+  for (const r of rows) {
+    const kind = shapeNoiseKind(String(r.name), typeof r.file === "string" ? r.file : null);
+    if (kind) noisy.set(String(r.id), kind);
+  }
+  return noisy;
+}
+
+/**
  * The functions the shared noise rule pushes down, by id, with the reason. Test code is added here: `explore` leaves it
  * out of its answer, this list keeps it and says so.
  */
@@ -298,7 +312,8 @@ async function noisyFunctions(conn: GraphConnection): Promise<Map<string, NoiseK
  * by PageRank. This is graphify's "god_nodes" concept, but weighted by
  * importance (PageRank) rather than raw degree.
  *
- * A function with a generic name, in a build/tool file or in test code has its rank cut as in `explore` (`noise.ts`). That happens
+ * A function with a generic name, in a build/tool file or in test code has its rank cut as in `explore` (`noise.ts`), and so
+ * does a function or class of a minified file or with a one-character name. That happens
  * to the whole ranking, before the list is cut to `limit`: cut first and those names would only swap places among
  * themselves.
  */
@@ -317,12 +332,13 @@ export async function godNodes(
     { dampingFactor },
   );
   const noisy = await noisyFunctions(conn);
+  const noisyClass = await noisyClasses(conn);
 
   const top = rows
     .map((r) => {
       const id = String(r.id);
       const label = String(r.label);
-      const noise = label === "Function" ? noisy.get(id) : undefined;
+      const noise = label === "Function" ? noisy.get(id) : label === "Class" ? noisyClass.get(id) : undefined;
       return { id, label, rank: Number(r.rank) * (noise ? NOISE_FACTOR : 1), noise };
     })
     .sort((a, b) => b.rank - a.rank) // stable: equal ranks keep the engine's order

@@ -196,10 +196,10 @@ YAML 解析器。巢狀在另一個鍵底下的鍵（例如 `evidence:` 清單�
 ## mcp — Model Context Protocol
 
 - `createMcpServer(conn: GraphConnection | GraphSource): McpServer` — 註冊
-  [MCP.md](./MCP.md) 的工具：可寫入連線上 15 個（`index_code`、`index_docs`、
+  [MCP.md](./MCP.md) 的工具：可寫入連線上 16 個（`index_code`、`index_docs`、
   `call_chain`、`impact_analysis`、`ingest_feedback`、`implementers`、
   `implemented_specs`、`related`、`blindspots`、`signatures`、`doctor`、
-  `refs_check`、`cochange`、`lint`、`explore`），唯讀來源（如 stdio server）上 12 個（不含會寫入的三個：
+  `refs_check`、`cochange`、`lint`、`explore`、`page_refs`），唯讀來源（如 stdio server）上 13 個（不含會寫入的三個：
   `index_code`、`index_docs`、`ingest_feedback`）。
 
 ## embedded — 同行程用戶端

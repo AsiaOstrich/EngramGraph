@@ -84,7 +84,8 @@ import { CODE_EXTS } from "./run.js";
 import { isLinkedWorktree, SKIP_DIRS } from "./walk.js";
 import { watchTree, type TreeWatch } from "./watch-tree.js";
 import { statePathForManifest } from "../code-graph/incremental.js";
-import { manifestPathForDb } from "../code-graph/parse-manifest.js";
+import { manifestPathForDb, readManifest } from "../code-graph/parse-manifest.js";
+import { gitDirOf, headState } from "../code-graph/index-state.js";
 import { isLockContention } from "../graph-db/lease.js";
 
 export const DEFAULT_DEBOUNCE_MS = 500;
@@ -414,9 +415,47 @@ export function startWatch(opts: WatchOptions): Watcher {
 
   let tree: TreeWatch | undefined;
   let head: FSWatcher | undefined;
+  const commitWatches: FSWatcher[] = [];
+  let commitCheck: NodeJS.Timeout | undefined;
   const closeWatches = (): void => {
     tree?.close();
     head?.close();
+    for (const w of commitWatches.splice(0)) w.close();
+    if (commitCheck) clearTimeout(commitCheck);
+  };
+
+  // A commit changes no file of the folder, so the watch above sees nothing and the index would go on saying it is of the
+  // old commit. Run once when the commit the last run recorded is no longer the one checked out.
+  const checkCommit = (): void => {
+    if (stopping) return;
+    // A run that is due or in progress records the commit itself: look again after it.
+    if (running || pending.size > 0) {
+      commitCheck = setTimeout(checkCommit, opts.debounceMs + 200);
+      return;
+    }
+    const db = opts.branchGraph?.currentDbPath() ?? opts.dbPath;
+    const recorded = db === undefined ? undefined : readManifest(manifestPathForDb(db))?.runs[dir]?.indexedState;
+    if (!recorded || "unavailable" in recorded) return;
+    const current = headState(dir);
+    if ("unavailable" in current || current.commit === recorded.commit) return;
+    changed("git commit"); // watch-commit
+  };
+  /** Git writes in its own folder (`logs/HEAD` on every commit, checkout and reset). Best-effort: without it a commit is seen at the next file change. */
+  const watchCommits = (): void => {
+    const gitDir = gitDirOf(dir);
+    if (gitDir === undefined) return;
+    for (const at of [gitDir, join(gitDir, "logs")]) {
+      try {
+        const w = fsWatch(at, () => {
+          if (commitCheck) clearTimeout(commitCheck);
+          commitCheck = setTimeout(checkCommit, 200);
+        });
+        w.on("error", () => w.close());
+        commitWatches.push(w);
+      } catch {
+        // `logs` is not there before the first commit; the git folder itself covers that.
+      }
+    }
   };
 
   /** The files can no longer be watched: say so and end, instead of running on without seeing anything. */
@@ -436,6 +475,7 @@ export function startWatch(opts: WatchOptions): Watcher {
 
   try {
     tree = watchTree({ dir, enters: (rel) => indexEnters(dir, rel, exclude), onChange: onEvent, onBlind });
+    watchCommits();
     if (opts.branchGraph) {
       const { gitDir, currentDbPath } = opts.branchGraph;
       let indexed = opts.dbPath;

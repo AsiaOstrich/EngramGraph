@@ -130,7 +130,7 @@ describe("MCP diagnostics tools (XSPEC-373 B6)", () => {
       expect(instructions, `the instructions do not name the command for ${tool}`).toContain(cli);
     }
     expect(offered).toContain("related"); // reads with plain MATCH queries
-    expect(offered).toHaveLength(12); // the ten that read the graph or its manifest (incl. `explore`), `cochange`, which reads git, and `lint`, which reads documents
+    expect(offered).toHaveLength(13); // `page_refs` (XSPEC-560), the ten that read the graph or its manifest (incl. `explore`), `cochange`, which reads git, and `lint`, which reads documents
   });
 
   it("doctor answers without a manifest, and without opening the graph", async () => {

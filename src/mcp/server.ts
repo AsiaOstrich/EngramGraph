@@ -8,9 +8,9 @@
  *
  * Tools: index_code, index_docs, call_chain, impact_analysis, ingest_feedback,
  * implementers, implemented_specs, related, blindspots, signatures, doctor,
- * refs_check, cochange, lint, explore.
+ * refs_check, cochange, lint, explore, page_refs.
  *
- * ## A read-only server offers twelve tools, not fifteen
+ * ## A read-only server offers thirteen tools, not sixteen
  *
  * `index_code`, `index_docs` and `ingest_feedback` write to the graph, and the
  * stdio server never writes. 0.13.0-beta.4 listed them anyway and
@@ -19,7 +19,7 @@
  * Now a read-only source (`GraphSource.readOnly`, which is what stdio uses) does
  * not offer them at all, and says in the server `instructions` which `egr`
  * command does each job. A writable source — a bare connection, tests,
- * embedding — still has all fifteen (`cochange` reads git and `lint` reads
+ * embedding — still has all sixteen (`cochange` reads git and `lint` reads
  * documents, not the graph, so both kinds of server have them). `explore`
  * (XSPEC-531) reads the graph with plain MATCH queries and ranks in process, so
  * it is offered on both, and so is `related`, which does the same.
@@ -78,6 +78,7 @@ import { sourceName } from "../sage/writer.js";
 import type { FeedbackEvent } from "../adapters/signal-source.js";
 import { related } from "../structural-memory/index.js";
 import { checkRefs } from "../cli/refs-check.js";
+import { PAGE_REFS_SHORT_NOTE, pageRefs } from "../cli/page-refs.js";
 import { coChange, undeterminedMessage } from "../cochange/index.js";
 import { checkServerVersion } from "./installed-version.js";
 import type { IndexHealth } from "../code-graph/index-health.js";
@@ -136,6 +137,8 @@ const READ_ONLY_INSTRUCTIONS =
 const INDEX_HEALTH_NOTE =
   "The answer may carry `indexHealth`. `indexHealth.staleFiles` is how many indexed files were changed on disk after the last index (or are gone), counted for the whole graph, not for this answer: the answer may describe their old content, so re-run `egr index <dir> --incremental` (or keep `egr watch <dir>` running) before relying on it. " +
   "`indexHealth.lastIndexAttempts` lists roots whose last `egr index` run failed or started and never ended; each carries the command to run (`fix`). " +
+  "`indexHealth.notIndexed` counts, by extension, the pages, templates, styles and SQL files that the index did not read (no supported language): the answer did not look in them, and code may be used from them; it does not set `possiblyIncomplete`. " +
+  "`indexHealth.indexedElsewhere` is there only when an indexed folder is now at another commit than the one indexed (`indexed` and `current`, each with `commit` and `branch`): the answer is about the indexed commit, so re-run `egr index <dir> --incremental` before relying on it. " +
   "`indexHealth.skippedLanguages` lists languages whose files are NOT in the graph because the machine that indexed had no grammar for them; when this answer is near such files, `possiblyIncomplete` is true and `missingLanguagesNear` names the languages (`skippedLanguagesFix` says what to do). " +
   "To judge whether the answer is complete read `indexHealth.possiblyIncomplete`, not whether `indexHealth` is present.";
 
@@ -151,6 +154,8 @@ function leanHealth(h: IndexHealth | null | undefined): Record<string, unknown> 
     ...near,
     ...(h.unavailable !== undefined ? { unavailable: clip(h.unavailable, 80) } : {}),
     ...(h.staleFiles ? { staleFiles: h.staleFiles } : {}),
+    ...(h.notIndexed ? { notIndexed: { files: h.notIndexed.files } } : {}),
+    ...(h.indexedElsewhere ? { indexedAtAnotherCommit: true } : {}),
   };
   return Object.keys(lean).length > 0 ? lean : undefined;
 }
@@ -194,10 +199,11 @@ const ROUTING_INSTRUCTIONS =
   "- Which spec constrains this code, or which code implements this spec: `implemented_specs` (code to spec), `implementers` (spec to code), `impact_analysis` (what changing a spec touches).\n" +
   "- Do the documents still match the code (the file paths and symbols they name still exist): `refs_check`.\n" +
   "- Which files change together in git history: `cochange`.\n" +
+  "- Which pages pull in this script or stylesheet: `page_refs` (it takes the file's path).\n" +
   "The index is a snapshot and can be out of date or partly parsed. If an answer is empty or surprising, check before trusting it: " +
   "`doctor` says whether the index exists, is current, and belongs to this checkout; `blindspots` lists the files that did not parse fully, which makes answers near them possibly incomplete. " +
   "A result that carries `possiblyIncomplete` or `truncated: true` says so itself — read that before relying on the list. " +
-  "The list tools (`call_chain`, `impact_analysis`, `related`, `implementers`, `implemented_specs`, `blindspots`) carry `budget.truncated`: false is a complete list. For a popular function give `maxTokens`.";
+  "The list tools (`call_chain`, `impact_analysis`, `related`, `implementers`, `implemented_specs`, `blindspots`, `page_refs`) carry `budget.truncated`: false is a complete list. For a popular function give `maxTokens`.";
 
 /**
  * The environment variable that lists the tools to load at the start of every conversation instead of on demand
@@ -658,7 +664,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         "when it does not fit, `impact` lists are shortened and source is left out from the least relevant symbol first, and `notExpanded` names everything left out — `truncated: true` means look there. An `impact` with `fullList` was cut: that is the `call_chain` call (direction `callers`) with the whole list. " +
         "`status: \"no-match\"` means no symbol or file path carried the words (not that the code does not exist). A symbol with no `snippet` carries a `snippetNote` saying why (file not known, moved, or changed since it was indexed). " +
         "Test code (`*_test.go`, `*.test.*`, `*.spec.*`, `test/`, `tests/`, `__tests__/`) is left out and only counted in `testsLeftOut`, because tests repeat the topic's words and crowd out the code they test; pass `includeTests: true` to list them like any other code. The tests in `impact` are listed either way: they are the point of it. " +
-        "Symbols with a very generic name (`has`, `get`, `save` ...) or in build/tool configuration files are ranked low and marked with `noise`. " +
+        "Symbols with a very generic name (`has`, `get`, `save` ...) or a one-character name, and symbols in build/tool configuration files or minified files (`*.min.*`), are ranked low and marked with `noise` (not lowered when the topic is that file or name). " +
         "`next` lists point queries (`call_chain`) to continue from the symbols found, never from test code or `noise`. A topic with no searchable word, or an empty graph, is an error result. " +
         INDEX_HEALTH_NOTE,
       inputSchema: {
@@ -695,6 +701,8 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
       description:
         "Files that parsed partially or failed outright, from the parse-health manifest — the places the graph may be missing nodes/edges. Use this after a query returns `indexHealth.possiblyIncomplete` to find out WHAT is missing. " +
         "`skippedLanguages` lists the languages whose files are not in the graph at all (no grammar installed on the machine that indexed), with how many files and what to do; they are in neither `partial` nor `failed`. With a small `maxTokens` they are only named, in `missingLanguages` (`missingLanguagesNotShown` counts the names left out). " +
+        "`indexVersions` says for each indexed folder the commit, branch and whether there were uncommitted changes when it was indexed (or why there is none, such as not a git project). " +
+        "`notIndexed` counts every type of file the index saw and did not read because no supported language covers it (`unknownRoots` names folders indexed by an egr that did not record this: unknown, not 0). " +
         "Failed files first, then by number of error nodes. " +
         MAX_TOKENS_NOTE,
       inputSchema: { maxTokens: maxTokensInput },
@@ -714,9 +722,13 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
         // reading `blindspots: []` would otherwise conclude the graph is clean
         // when in fact nothing has ever been measured (XSPEC-373).
         const spots = cmdBlindspots(manifestPath);
+        // Only the totals in a cut answer: the list of types is the detail.
+        const unread = spots.notIndexed
+          ? { notIndexed: { ...(spots.notIndexed.files !== undefined ? { files: spots.notIndexed.files } : {}), ...(spots.notIndexed.unknownRoots ? { rootsUnknown: spots.notIndexed.unknownRoots.length } : {}) } }
+          : {};
         const blindspotsPlan: BudgetAnswerOptions = {
           base: { ...spots, manifestPresent: existsSync(manifestPath) },
-          lean: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], ...(spots.skippedLanguages ? { skippedLanguages: spots.skippedLanguages } : {}), manifestPresent: existsSync(manifestPath) },
+          lean: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], ...(spots.skippedLanguages ? { skippedLanguages: spots.skippedLanguages } : {}), ...unread, manifestPresent: existsSync(manifestPath) },
           // When even that does not fit (the detail of a missing language is a package, a reason and a fix), the answer still says
           // WHICH languages are not in the graph: a limited answer that names none reads as a graph with nothing missing.
           smallest: { filesIndexed: spots.filesIndexed, partial: spots.partial, failed: spots.failed, blindspots: [], ...(spots.skippedLanguages ? shortNames(spots.skippedLanguages.map((l) => l.label), "missingLanguages") : {}), manifestPresent: existsSync(manifestPath) },
@@ -761,7 +773,7 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
     {
       title: "What this installation can do on this machine",
       description:
-        "Which languages are available and why any are not, what had to be compiled here, and which commands need network access. Also says whether this running server is the version that is installed (`server`): after an upgrade, a server that was started earlier keeps serving the old version until its MCP client restarts it. Answers WITHOUT opening the graph, so it still works when indexing is what is broken.",
+        "Which languages are available and why any are not, what had to be compiled here, and which commands need network access. Also says which commit and branch each indexed folder was at (`indexVersions`), and whether this running server is the version that is installed (`server`): after an upgrade, a server that was started earlier keeps serving the old version until its MCP client restarts it. Answers WITHOUT opening the graph, so it still works when indexing is what is broken.",
       inputSchema: {},
       // cmdDoctor (run.ts) only inspects local module resolution/platform
       // info; it REPORTS which OTHER commands need network, it does not
@@ -892,6 +904,46 @@ export function createMcpServer(graph: GraphConnection | GraphSource, opts: { ma
           return { content: [{ type: "text" as const, text: JSON.stringify(r, null, 2) + "\n無法判定 (cannot determine) — " + r.undeterminedReason }], isError: true };
         }
         return ok(r);
+      } catch (e) {
+        return failFrom(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "page_refs",
+    {
+      title: "Which pages pull in a script or stylesheet",
+      description:
+        "Which pages (.aspx, .ascx, .master, .cshtml, .html, .htm) reference a static file with `<script src>` or `<link href>`. Give the file's path. Each entry has `page`, `line`, `url` as written (query string kept) and `match`, in two separate lists: `resolved`, the URL leads to this file (relative, `/`, `~/`, `ResolveUrl(\"~/…\")`, `Url.Content(\"~/…\")`), and `nameOnly`, candidates rather than findings: the URL has a part only known at run time and ends in this file's name, or it is a `/` or `~/` path that could be this file or another (`reason` says so). Read from the pages on disk when asked, within the indexed folders and their `--exclude`. `note` says what cannot be found (bundling configuration, scripts added by code): an empty list is not proof that nothing uses the file. `status: \"incomplete\"` with `unreadable` when a page could not be read. " +
+        MAX_TOKENS_NOTE,
+      inputSchema: { file: z.string().describe("The script or stylesheet, absolute or relative to the indexed folder"), maxTokens: maxTokensInput },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ file, maxTokens }) => {
+      try {
+        if (!manifestPath) {
+          return fail(
+            "page_refs needs the parse-health manifest, which says what folders were indexed, and this server was started without a manifestPath. " +
+              "Start the server with manifestPath set.",
+          );
+        }
+        const found = pageRefs(manifestPath, file);
+        const entries = (refs: typeof found.resolved): BudgetEntry[] =>
+          refs.map((r) => ({ key: `${r.root ?? ""}:${r.page}:${r.line}:${r.url}`, full: r, locator: locatorOf({ id: r.page, file: r.root ? `${r.root}/${r.page}` : r.page, line: r.line }) }));
+        const head = { file: clip(found.file, 60), status: found.status, resolved: [], nameOnly: [] };
+        return ok(
+          budgetAnswer({
+            base: { ...found },
+            lean: { ...head, pagesRead: found.pagesRead, unreadableCount: found.unreadable.length, note: found.note },
+            smallest: { ...head, note: PAGE_REFS_SHORT_NOTE },
+            lists: [
+              { field: "resolved", entries: entries(found.resolved) },
+              { field: "nameOnly", entries: entries(found.nameOnly) },
+            ],
+            maxTokens,
+          }),
+        );
       } catch (e) {
         return failFrom(e);
       }
